@@ -1,9 +1,9 @@
-# xfwm_decorators 1.0.17
+# xfwm_decorators 1.0.18
 
-Window decorators for Haiku made from xfwm4 themes. One decorator draws any xfwm4 theme, and the package carries 98 of them. Pick one in **Appearance > Decorator** (entries named "xfwm4: <theme>"), for example `xfwm4: b6`.
+Window decorators for Haiku made from xfwm4 themes. One decorator draws any xfwm4 theme, and the package carries 102 of them. Pick one in **Appearance > Decorator** (entries named "xfwm4: <theme>"), for example `xfwm4: b6`.
 
 ## Install
-Two packages are attached: `xfwm_decorators-1.0.17-1-x86_64.hpkg` for 64-bit Haiku and `xfwm_decorators-1.0.17-1-x86_gcc2.hpkg` for 32-bit Haiku (gcc 2 / hybrid). Download the one for your system and install it **for the whole system**, not for "home". A home install is silently ignored, because app_server only loads decorators from the system location.
+Two packages are attached: `xfwm_decorators-1.0.18-1-x86_64.hpkg` for 64-bit Haiku and `xfwm_decorators-1.0.18-1-x86_gcc2.hpkg` for 32-bit Haiku (gcc 2 / hybrid). Download the one for your system and install it **for the whole system**, not for "home". A home install is silently ignored, because app_server only loads decorators from the system location.
 
 ## Hover effect (on by default)
 The close, zoom and minimize buttons light up under the pointer. app_server tells a decorator nothing while the pointer only moves over it, so the effect is done from outside and is still young: fast pointer movement over the buttons has occasionally been seen to misdraw on real hardware, and in one or two themes the minimize button stopped answering after its window had been minimized and brought back. If you see either, turn it off:
@@ -15,6 +15,10 @@ xfwm-hover status
 ```
 
 It takes effect within a second, with no restart. Themes that ship hover pictures (`default-4.6`, `default-4.8`) use them; for the others the button's own picture is tinted, and the tint follows the button's shape: a round button gets a round highlight and a square one a square highlight, while a button that is only a symbol on the title bar gets the whole box. A dark button gets lighter and a light one darker; the symbol keeps its colors. (`galaxy`'s round buttons still get a square highlight: their pictures have a shadow behind them that can't be told from the button.)
+
+## Changes since 1.0.17
+- **Four new themes:** `xp` and `xp-dark`, window frames in the look of Windows XP, and `11` and `11-dark`, in the look of Windows 11, each light and dark, to go with the "XP style" and "11 style" themes of hDesktop. While one of them is in use, hDesktop 1.4.0 and newer changes it to match as you change its theme. They are drawn from scratch and are not made by or connected with Microsoft.
+- **The decorator itself is unchanged.**
 
 ## Changes since 1.0.16
 - **Two new themes, `qnx` and `qnx-dark`:** window frames in the look of the QNX Neutrino 6 desktop, light and dark, to go with the QNX themes of hDesktop. While one of the two is in use, hDesktop (the version with those themes, or newer) changes between them as you change its theme. They are drawn from scratch and are not made by or connected with QNX or BlackBerry.
