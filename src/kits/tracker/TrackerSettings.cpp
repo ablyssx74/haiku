@@ -88,6 +88,7 @@ private:
 	BooleanValueSetting* fSortFolderNamesFirst;
 	BooleanValueSetting* fHideDotFiles;
 	BooleanValueSetting* fHideDesktopIcons;
+	BooleanValueSetting* fSnakeHideTrashIcon;
 	BooleanValueSetting* fTypeAheadFiltering;
 	BooleanValueSetting* fGenerateImageThumbnails;
 	BooleanValueSetting* fSnakeTrail;
@@ -95,12 +96,15 @@ private:
 	BooleanValueSetting* fSnakeLook;
 	BooleanValueSetting* fSnakeRoundCorners;
 	BooleanValueSetting* fSnakeDeskbarRoundCorners;
+	BooleanValueSetting* fSnakeWallpaperDeskbar;
+	BooleanValueSetting* fSnakeWallpaperTracker;
 	BooleanValueSetting* fSnakeSystemColorsDeskbar;
 	BooleanValueSetting* fSnakeSystemColorsTracker;
 	BooleanValueSetting* fSnakeAllApps;
 	BooleanValueSetting* fSnakeArrows;
 	BooleanValueSetting* fSnakeSidePanel;
 	BooleanValueSetting* fSnakeSidePanelTrash;
+	ScalarValueSetting* fSnakeSidePanelIconSize;
 	HexScalarValueSetting* fSnakeAccent;
 
 	ScalarValueSetting* fRecentApplicationsCount;
@@ -164,6 +168,7 @@ TTrackerState::TTrackerState()
 	fSortFolderNamesFirst(NULL),
 	fHideDotFiles(NULL),
 	fHideDesktopIcons(NULL),
+	fSnakeHideTrashIcon(NULL),
 	fTypeAheadFiltering(NULL),
 	fGenerateImageThumbnails(NULL),
 	fSnakeTrail(NULL),
@@ -171,12 +176,15 @@ TTrackerState::TTrackerState()
 	fSnakeLook(NULL),
 	fSnakeRoundCorners(NULL),
 	fSnakeDeskbarRoundCorners(NULL),
+	fSnakeWallpaperDeskbar(NULL),
+	fSnakeWallpaperTracker(NULL),
 	fSnakeSystemColorsDeskbar(NULL),
 	fSnakeSystemColorsTracker(NULL),
 	fSnakeAllApps(NULL),
 	fSnakeArrows(NULL),
 	fSnakeSidePanel(NULL),
 	fSnakeSidePanelTrash(NULL),
+	fSnakeSidePanelIconSize(NULL),
 	fSnakeAccent(NULL),
 	fRecentApplicationsCount(NULL),
 	fRecentDocumentsCount(NULL),
@@ -208,6 +216,7 @@ TTrackerState::TTrackerState(const TTrackerState&)
 	fSortFolderNamesFirst(NULL),
 	fHideDotFiles(NULL),
 	fHideDesktopIcons(NULL),
+	fSnakeHideTrashIcon(NULL),
 	fTypeAheadFiltering(NULL),
 	fGenerateImageThumbnails(NULL),
 	fSnakeTrail(NULL),
@@ -215,12 +224,15 @@ TTrackerState::TTrackerState(const TTrackerState&)
 	fSnakeLook(NULL),
 	fSnakeRoundCorners(NULL),
 	fSnakeDeskbarRoundCorners(NULL),
+	fSnakeWallpaperDeskbar(NULL),
+	fSnakeWallpaperTracker(NULL),
 	fSnakeSystemColorsDeskbar(NULL),
 	fSnakeSystemColorsTracker(NULL),
 	fSnakeAllApps(NULL),
 	fSnakeArrows(NULL),
 	fSnakeSidePanel(NULL),
 	fSnakeSidePanelTrash(NULL),
+	fSnakeSidePanelIconSize(NULL),
 	fSnakeAccent(NULL),
 	fRecentApplicationsCount(NULL),
 	fRecentDocumentsCount(NULL),
@@ -287,6 +299,7 @@ TTrackerState::LoadSettingsIfNeeded()
 	Add(fHideDotFiles = new BooleanValueSetting("HideDotFiles", kDefaultHideDotFiles));
 	fSnake.Add(fHideDesktopIcons
 		= new BooleanValueSetting("HideDesktopIcons", kDefaultHideDesktopIcons));
+	fSnake.Add(fSnakeHideTrashIcon = new BooleanValueSetting("SnakeHideTrashIcon", false));
 	Add(fTypeAheadFiltering
 		= new BooleanValueSetting("TypeAheadFiltering", kDefaultTypeAheadFiltering));
 	Add(fGenerateImageThumbnails
@@ -298,12 +311,18 @@ TTrackerState::LoadSettingsIfNeeded()
 	fSnake.Add(fSnakeRoundCorners = new BooleanValueSetting("SnakeRoundCorners", kDefaultSnakeRoundCorners));
 	fSnake.Add(fSnakeDeskbarRoundCorners
 		= new BooleanValueSetting("SnakeDeskbarRoundCorners", kDefaultSnakeDeskbarRoundCorners));
+	fSnake.Add(fSnakeWallpaperDeskbar
+		= new BooleanValueSetting("SnakeWallpaperDeskbar", kDefaultSnakeWallpaperDeskbar));
+	fSnake.Add(fSnakeWallpaperTracker
+		= new BooleanValueSetting("SnakeWallpaperTracker", kDefaultSnakeWallpaperTracker));
 	fSnake.Add(fSnakeSystemColorsDeskbar = new BooleanValueSetting("SnakeSystemColorsDeskbar", kDefaultSnakeSystemColorsDeskbar));
 	fSnake.Add(fSnakeSystemColorsTracker = new BooleanValueSetting("SnakeSystemColorsTracker", kDefaultSnakeSystemColorsTracker));
 	fSnake.Add(fSnakeAllApps = new BooleanValueSetting("SnakeAllApps", kDefaultSnakeAllApps));
 	fSnake.Add(fSnakeArrows = new BooleanValueSetting("SnakeArrows", kDefaultSnakeArrows));
 	fSnake.Add(fSnakeSidePanel = new BooleanValueSetting("SnakeSidePanel", kDefaultSnakeSidePanel));
 	fSnake.Add(fSnakeSidePanelTrash = new BooleanValueSetting("SnakeSidePanelTrash", kDefaultSnakeSidePanelTrash));
+	fSnake.Add(fSnakeSidePanelIconSize = new ScalarValueSetting("SnakeSidePanelIconSize", kDefaultSnakeSidePanelIconSize,
+		"", "", 16, 96));
 	fSnake.Add(fSnakeAccent
 		= new HexScalarValueSetting("SnakeAccent", RGBTOHEX(kDefaultSnakeAccent), "", ""));
 
@@ -337,8 +356,24 @@ TTrackerState::LoadSettingsIfNeeded()
 }
 
 
+// whether the hDesktop dock, which has a Trash of its own, is installed (for the whole system, or for the user)
+static bool
+HDesktopInstalled()
+{
+	static const directory_which kFolders[] = { B_SYSTEM_APPS_DIRECTORY, B_USER_APPS_DIRECTORY };
+	for (size_t i = 0; i < sizeof(kFolders) / sizeof(kFolders[0]); i++) {
+		BPath path;
+		if (find_directory(kFolders[i], &path) == B_OK && path.Append("hdesktop") == B_OK && BEntry(path.Path()).Exists())
+			return true;
+	}
+	return false;
+}
+
+
 // The first time with a separate file: the values SnakeTracker 1.0.67 and older kept in TrackerSettings are taken
-// over, and TrackerSettings is written again without them.
+// over, and TrackerSettings is written again without them. Where SnakeTracker was never used before and hDesktop is
+// installed, the Desktop starts without the Trash's icon (the Desktop's menu brings it back); whoever had SnakeTracker
+// keeps what they had.
 void
 TTrackerState::_MigrateSnakeSettings()
 {
@@ -346,6 +381,17 @@ TTrackerState::_MigrateSnakeSettings()
 	if (find_directory(B_USER_SETTINGS_DIRECTORY, &snakePath) != B_OK
 		|| snakePath.Append("Tracker/SnakeSettings") != B_OK || BEntry(snakePath.Path()).Exists()) {
 		return;
+	}
+
+	// (what an earlier SnakeTracker leaves behind, besides its lines in TrackerSettings)
+	static const char* const kTraces[] = { "Tracker/SnakeFavorites", "snaketracker_wallpaper", "snaketracker_workspaces",
+		"snaketracker_header" };
+	bool usedBefore = false;
+	for (size_t i = 0; i < sizeof(kTraces) / sizeof(kTraces[0]); i++) {
+		BPath trace;
+		if (find_directory(B_USER_SETTINGS_DIRECTORY, &trace) == B_OK && trace.Append(kTraces[i]) == B_OK
+			&& BEntry(trace.Path()).Exists())
+			usedBefore = true;
 	}
 
 	BPath oldPath;
@@ -368,12 +414,16 @@ TTrackerState::_MigrateSnakeSettings()
 					if (strcmp(snake[i]->Name(), name) == 0) {
 						const char* argv[] = { name, value, NULL };
 						snake[i]->Handle(argv);
+						usedBefore |= strncmp(name, "Snake", 5) == 0;
 					}
 				}
 			}
 			fclose(file);
 		}
 	}
+
+	if (!usedBefore && HDesktopInstalled())
+		fSnakeHideTrashIcon->SetValue(true);
 
 	_inherited::SaveSettings(true);
 	fSnake.SaveSettings(true);
@@ -583,6 +633,20 @@ TrackerSettings::SetHideDesktopIcons(bool hide)
 
 
 bool
+TrackerSettings::SnakeHideTrashIcon()
+{
+	return gTrackerState.fSnakeHideTrashIcon->Value();
+}
+
+
+void
+TrackerSettings::SetSnakeHideTrashIcon(bool hide)
+{
+	gTrackerState.fSnakeHideTrashIcon->SetValue(hide);
+}
+
+
+bool
 TrackerSettings::TypeAheadFiltering()
 {
 	return gTrackerState.fTypeAheadFiltering->Value();
@@ -663,6 +727,34 @@ void
 TrackerSettings::SetSnakeDeskbarRoundCorners(bool value)
 {
 	gTrackerState.fSnakeDeskbarRoundCorners->SetValue(value);
+}
+
+
+bool
+TrackerSettings::SnakeWallpaperDeskbar()
+{
+	return gTrackerState.fSnakeWallpaperDeskbar->Value();
+}
+
+
+void
+TrackerSettings::SetSnakeWallpaperDeskbar(bool value)
+{
+	gTrackerState.fSnakeWallpaperDeskbar->SetValue(value);
+}
+
+
+bool
+TrackerSettings::SnakeWallpaperTracker()
+{
+	return gTrackerState.fSnakeWallpaperTracker->Value();
+}
+
+
+void
+TrackerSettings::SetSnakeWallpaperTracker(bool value)
+{
+	gTrackerState.fSnakeWallpaperTracker->SetValue(value);
 }
 
 
@@ -761,6 +853,20 @@ void
 TrackerSettings::SetSnakeSidePanelTrash(bool show)
 {
 	gTrackerState.fSnakeSidePanelTrash->SetValue(show);
+}
+
+
+int32
+TrackerSettings::SnakeSidePanelIconSize()
+{
+	return gTrackerState.fSnakeSidePanelIconSize->Value();
+}
+
+
+void
+TrackerSettings::SetSnakeSidePanelIconSize(int32 size)
+{
+	gTrackerState.fSnakeSidePanelIconSize->ValueChanged(size);
 }
 
 

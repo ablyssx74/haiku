@@ -110,7 +110,7 @@ static bigtime_t sLastCheck = -kCheckInterval;
 // Tracker's settings file is plain text, one "Name value" per line.
 static void
 ReadTrackerSettings(rgb_color& accent, bool& trail, bool& flat, bool& arrows, bool& look, bool& round, bool& sysDeskbar,
-	bool& sysTracker, bool& allApps)
+	bool& sysTracker, bool& allApps, bool& wallDeskbar, bool& wallTracker)
 {
 	// (SnakeSettings; TrackerSettings in the versions before it had a file of its own)
 	BPath path;
@@ -141,6 +141,12 @@ ReadTrackerSettings(rgb_color& accent, bool& trail, bool& flat, bool& arrows, bo
 				&& strncmp(line + 12, "false", 5) != 0;
 		} else if (strncmp(line, "SnakeRoundCorners ", 18) == 0) {
 			round = strncmp(line + 18, "on", 2) == 0 || strncmp(line + 18, "1", 1) == 0 || strncmp(line + 18, "true", 4) == 0;
+		} else if (strncmp(line, "SnakeWallpaperDeskbar ", 22) == 0) {
+			wallDeskbar = strncmp(line + 22, "off", 3) != 0 && strncmp(line + 22, "0", 1) != 0
+				&& strncmp(line + 22, "false", 5) != 0;
+		} else if (strncmp(line, "SnakeWallpaperTracker ", 22) == 0) {
+			wallTracker = strncmp(line + 22, "off", 3) != 0 && strncmp(line + 22, "0", 1) != 0
+				&& strncmp(line + 22, "false", 5) != 0;
 		} else if (strncmp(line, "SnakeSystemColorsDeskbar ", 25) == 0) {
 			sysDeskbar = strncmp(line + 25, "on", 2) == 0 || strncmp(line + 25, "1", 1) == 0
 				|| strncmp(line + 25, "true", 4) == 0;
@@ -162,6 +168,25 @@ ReadTrackerSettings(rgb_color& accent, bool& trail, bool& flat, bool& arrows, bo
 }
 
 
+// The colour Tracker's Desktop found in the wallpaper.
+static bool
+ReadWallpaperColor(rgb_color* color)
+{
+	BPath path;
+	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK || path.Append("Tracker/SnakeWallpaperColor") != B_OK)
+		return false;
+	FILE* file = fopen(path.Path(), "r");
+	if (file == NULL)
+		return false;
+	unsigned long value = 0;
+	const bool found = fscanf(file, "0x%lx", &value) == 1;
+	fclose(file);
+	if (found)
+		*color = make_color((value >> 16) & 0xFF, (value >> 8) & 0xFF, value & 0xFF);
+	return found;
+}
+
+
 static void
 RefreshSettings()
 {
@@ -176,7 +201,18 @@ RefreshSettings()
 	bool flat = true;
 	bool arrows = false;
 	bool look = true, round = false, sysDeskbar = false, sysTracker = false, allApps = true;
-	ReadTrackerSettings(accent, trail, flat, arrows, look, round, sysDeskbar, sysTracker, allApps);
+	bool wallDeskbar = true, wallTracker = true;
+	ReadTrackerSettings(accent, trail, flat, arrows, look, round, sysDeskbar, sysTracker, allApps, wallDeskbar,
+		wallTracker);
+	// whether this program's colors follow the wallpaper (the Deskbar has a setting; the others go with Tracker's)
+	bool wallpaper = wallTracker;
+	{
+		app_info info;
+		if (be_app != NULL && be_app->GetAppInfo(&info) == B_OK && strcmp(info.signature, "application/x-vnd.Be-TSKB") == 0)
+			wallpaper = wallDeskbar;
+	}
+	rgb_color wallpaperColor = make_color(0, 0, 0);
+	bool haveWallpaperColor = ReadWallpaperColor(&wallpaperColor);
 
 	BPath path;
 	if (be_roster != NULL && be_roster->IsRunning(kHDesktopSignature)
@@ -195,15 +231,28 @@ RefreshSettings()
 				trail = value;
 			if (settings.FindBool("nav_snake_flat", &value) == B_OK)
 				flat = value;
-			// hDesktop's own Use System Colors (Selector Color) decides the colours of its own Tracker menu
-			if (be_app != NULL) {
+			// (an hDesktop without the setting leaves the preference here as it is)
+			if (settings.FindBool("nav_follow_wallpaper", &value) == B_OK) {
+				wallpaper = value;
+				haveWallpaperColor = settings.FindInt32("nav_wallpaper_accent", &packed) == B_OK;
+				if (haveWallpaperColor)
+					wallpaperColor = make_color((packed >> 16) & 0xFF, (packed >> 8) & 0xFF, packed & 0xFF);
+			}
+			// hDesktop's own Use System Colors (Selector/Deskbar Color) decides the colours of its own Tracker menu, and
+			// turns them on for the Deskbar and Tracker while it runs
+			if (settings.FindBool("nav_use_system_colors", &value) == B_OK) {
 				app_info info;
-				if (be_app->GetAppInfo(&info) == B_OK && strcmp(info.signature, kHDesktopSignature) == 0
-					&& settings.FindBool("nav_use_system_colors", &value) == B_OK)
+				const bool hDesktop = be_app != NULL && be_app->GetAppInfo(&info) == B_OK
+					&& strcmp(info.signature, kHDesktopSignature) == 0;
+				if (hDesktop)
 					sysTracker = value;
+				else if (value)
+					sysDeskbar = sysTracker = true;
 			}
 		}
 	}
+	if (wallpaper && haveWallpaperColor)
+		accent = wallpaperColor;
 	sAccent = accent;
 	sTrail = trail;
 	sFlat = flat;

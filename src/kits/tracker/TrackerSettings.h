@@ -94,6 +94,8 @@ public:
 	void SetHideDotFiles(bool hide);
 	bool HideDesktopIcons();
 	void SetHideDesktopIcons(bool hide);
+	bool SnakeHideTrashIcon();
+	void SetSnakeHideTrashIcon(bool hide);
 	bool TypeAheadFiltering();
 	void SetTypeAheadFiltering(bool enabled);
 	bool GenerateImageThumbnails();
@@ -108,6 +110,11 @@ public:
 	void SetSnakeRoundCorners(bool value);
 	bool SnakeDeskbarRoundCorners();
 	void SetSnakeDeskbarRoundCorners(bool value);
+	// Colors that follow the wallpaper (Haiku's own colors, when chosen, come first).
+	bool SnakeWallpaperDeskbar();
+	void SetSnakeWallpaperDeskbar(bool value);
+	bool SnakeWallpaperTracker();
+	void SetSnakeWallpaperTracker(bool value);
 	bool SnakeSystemColorsDeskbar();
 	void SetSnakeSystemColorsDeskbar(bool value);
 	bool SnakeSystemColorsTracker();
@@ -120,6 +127,8 @@ public:
 	void SetSnakeSidePanel(bool show);
 	bool SnakeSidePanelTrash();
 	void SetSnakeSidePanelTrash(bool show);
+	int32 SnakeSidePanelIconSize();
+	void SetSnakeSidePanelIconSize(int32 size);
 	rgb_color SnakeAccent();
 	void SetSnakeAccent(rgb_color color);
 

@@ -231,6 +231,8 @@ TBarWindow::MessageReceived(BMessage* message)
 			break;
 
 		case kMsgSnakeWallpaper:
+			if (fBarView != NULL)
+				fBarView->UpdateWallpaperPanel(true);
 			if (fCorners != NULL) {
 				fCorners->WallpaperChanged();
 				fCorners->Update(fBarApp->Settings()->autoHide && fBarView->IsHidden());
@@ -238,6 +240,8 @@ TBarWindow::MessageReceived(BMessage* message)
 			break;
 
 		case kMsgSnakeCorners:
+			if (fBarView != NULL)
+				fBarView->UpdateWallpaperPanel(false);
 			if (fCorners != NULL) {
 				fCorners->Update(fBarApp->Settings()->autoHide && fBarView->IsHidden());
 			}

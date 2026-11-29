@@ -77,6 +77,7 @@ protected:
 
 private:
 	void ApplyHideIcons();
+			void				ApplyHideTrashIcon();
 
 
 	typedef BPoseView _inherited;

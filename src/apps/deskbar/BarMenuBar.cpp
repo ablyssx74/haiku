@@ -270,8 +270,7 @@ TBarMenuBar::DrawBackground(BRect updateRect)
 		rgb_color fill;
 		fBarView->PillColors(&fill, NULL, NULL, NULL, NULL);
 		BRect bounds(Bounds());
-		SetHighColor(fill);
-		FillRect(bounds);
+		fBarView->FillPanel(this, bounds, fill);
 		// the snake joins the block at the edge nearest the menu: the left one, except for a Deskbar on the left side of
 		// the screen (the round corner is the one on the far side; a horizontal Deskbar has none)
 		const bool joinOnRight = fBarView->Vertical() && fBarView->Left();

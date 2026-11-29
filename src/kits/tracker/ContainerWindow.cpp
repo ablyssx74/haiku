@@ -2246,7 +2246,9 @@ BContainerWindow::SetupMountMenu(BMenu* parent, MenuContext context, const entry
 			mountIndex = parent->IndexOf(selectAll) + 2;
 				// skip separator
 	} else if (model.IsRoot() || model.IsVolume()) {
-		BMenuItem* editName = parent->FindItem(kEditName);
+		BMenuItem* editName = parent->FindItem(kSnakeEditIcon);
+		if (editName == NULL)
+			editName = parent->FindItem(kEditName);
 		if (editName != NULL)
 			mountIndex = parent->IndexOf(editName) + 2;
 				// skip separator
@@ -2636,6 +2638,7 @@ BContainerWindow::AddPoseContextMenu(BMenu* menu)
 	// see UpdateMenu(), SetupEditQueryItem() and SetupOpenWithMenu()
 	menu->AddItem(Shortcuts()->GetInfoItem());
 	menu->AddItem(Shortcuts()->EditNameItem());
+	menu->AddItem(new SnakeMenuItem("Edit icon" B_UTF8_ELLIPSIS, new BMessage(kSnakeEditIcon)));
 
 	if (TargetModel()->InTrash()) {
 		menu->AddItem(Shortcuts()->DeleteItem());
@@ -2669,6 +2672,8 @@ BContainerWindow::AddVolumeContextMenu(BMenu* menu)
 	menu->AddItem(Shortcuts()->OpenItem());
 	menu->AddItem(Shortcuts()->GetInfoItem());
 	menu->AddItem(Shortcuts()->EditNameItem());
+	// (a disk, or a folder that is a volume of its own, as config is)
+	menu->AddItem(new SnakeMenuItem("Edit icon" B_UTF8_ELLIPSIS, new BMessage(kSnakeEditIcon)));
 	menu->AddItem(new SnakeSeparatorItem());
 
 	// "Mount >", "Unmount" and a separator are inserted here,
@@ -2702,6 +2707,9 @@ BContainerWindow::AddWindowContextMenu(BMenu* menu)
 			new BMessage(kHideDesktopIcons), '3');
 		hideIcons->SetTarget(PoseView());
 		menu->AddItem(hideIcons);
+		BMenuItem* hideTrash = new SnakeMenuItem(B_TRANSLATE("Hide Trash Icon"), new BMessage(kSnakeHideTrashIcon));
+		hideTrash->SetTarget(PoseView());
+		menu->AddItem(hideTrash);
 
 		// the window of the SnakeTracker settings (the core settings, the wallpaper, the workspaces and the Deskbar's header icon)
 		BMenuItem* snakeSettings = new SnakeMenuItem(B_TRANSLATE("SnakeTracker Settings" B_UTF8_ELLIPSIS),
@@ -2771,6 +2779,13 @@ BContainerWindow::AddTrashContextMenu(BMenu* menu)
 	menu->AddItem(Shortcuts()->EmptyTrashItem());
 	menu->AddItem(Shortcuts()->OpenItem());
 	menu->AddItem(Shortcuts()->GetInfoItem());
+	menu->AddItem(new SnakeSeparatorItem());
+	for (int full = 0; full < 2; full++) {
+		BMessage* message = new BMessage(kSnakeEditTrashIcon);
+		message->AddBool("full", full != 0);
+		menu->AddItem(new SnakeMenuItem(full != 0 ? "Edit full icon" B_UTF8_ELLIPSIS : "Edit empty icon" B_UTF8_ELLIPSIS,
+			message));
+	}
 }
 
 
@@ -3000,6 +3015,20 @@ BContainerWindow::UpdateFileMenuOrPoseContextMenu(BMenu* menu, MenuContext conte
 		SetupMountMenu(menu, kFileMenuContext, ref);
 	}
 
+	// "Edit icon": not for the root of the file system or the Trash
+	BMenuItem* editIcon = menu->FindItem(kSnakeEditIcon);
+	if (editIcon != NULL) {
+		Model model(ref);
+		editIcon->SetTarget(PoseView());
+		editIcon->SetEnabled(!model.IsRoot() && !model.IsTrash());
+	}
+
+	for (int32 i = 0; i < menu->CountItems(); i++) {
+		BMenuItem* item = menu->ItemAt(i);
+		if (item->Command() == kSnakeEditTrashIcon)
+			item->SetTarget(PoseView());
+	}
+
 	// "Edit query" inserted before "Open with..."
 	if (ShouldHaveEditQueryItem(ref))
 		SetupEditQueryItem(menu, ref);
@@ -3089,6 +3118,10 @@ BContainerWindow::UpdateWindowMenuOrWindowContextMenu(BMenu* menu, MenuContext c
 	if (PoseView()->IsDesktopView()) {
 		const bool hidden = TrackerSettings().HideDesktopIcons();
 		MarkNamedMenuItem(menu, kHideDesktopIcons, hidden);
+		MarkNamedMenuItem(menu, kSnakeHideTrashIcon, TrackerSettings().SnakeHideTrashIcon());
+		BMenuItem* trashItem = menu->FindItem(kSnakeHideTrashIcon);
+		if (trashItem != NULL)
+			trashItem->SetEnabled(!hidden);		// (all icons are hidden then)
 		// (there is nothing to arrange while the icons are hidden)
 		BMenuItem* arrangeItem = menu->FindItem(kArrangeDesktopColumns);
 		if (arrangeItem != NULL)

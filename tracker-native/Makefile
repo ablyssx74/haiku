@@ -18,7 +18,7 @@ CXXLIBS  := $(if $(GCC2),,-lsupc++ -lstdc++)   # gcc 2 links its own libstdc++ (
 
 TRACKER_SRCS := $(filter-out $(KIT)/FilePanel.cpp,$(wildcard $(KIT)/*.cpp))
 # libtracker.so's own list (see src/kits/tracker/Jamfile) -- the wildcard above is trimmed to it below.
-LISTED := SidePanel SnakeSelector SnakeMenuItem SnakeWallpaperView SnakeWorkspacesView SnakeHeaderIconView SnakeSettingsWindow SnakeFade AttributeStream AutoMounterSettings BackgroundImage Bitmaps ContainerWindow CountView DeskWindow \
+LISTED := SidePanel SnakeCustomIcons SnakeSelector SnakeMenuItem SnakeWallpaperView SnakeWorkspacesView SnakeHeaderIconView SnakeSettingsWindow SnakeFade AttributeStream AutoMounterSettings BackgroundImage Bitmaps ContainerWindow CountView DeskWindow \
   DesktopPoseView DraggableContainerIcon DialogPane DirMenu EntryIterator FBCPadding FSClipboard FSUndoRedo \
   FSUtils FavoritesMenu FilePanel FilePanelPriv FindPanel GroupedMenu IconCache IconMenuItem LiveMenu \
   MimeTypeList MiniMenuField Model MountMenu Navigator NavMenu NodePreloader NodeWalker OpenWithWindow \
@@ -91,7 +91,7 @@ DESK := $(TOP)/src/apps/deskbar
 DESK_SRCS := BarApp BarMenuBar BarMenuTitle BarView BarWindow DeskbarMenu DeskbarUtils ExpandoMenuBar \
   InlineScrollView PreferencesWindow ScreenCornerSelector HeaderIcon ShowHideMenuItem StatusView StatusViewShelf \
   TeamMenu TeamMenuItem TimeView TruncatableMenuItem WindowMenu WindowMenuItem ResourceSet Switcher \
-  CalendarMenuWindow SnakeCorners
+  CalendarMenuWindow SnakeCorners SnakeWallpaperPanel
 DESK_OBJS := $(addprefix $(OUT)/deskbar/,$(addsuffix .o,$(DESK_SRCS)))
 DESK_FLAGS := -DDB_ADDONS -D_INCLUDES_CLASS_DEVICE_MAP=1 -D_SUPPORTS_RESOURCES=1 \
   -D_SUPPORTS_FEATURE_SCRIPTING=1 -D_SHOW_CALENDAR_MENU_WINDOW=1 -DMOUNT_MENU_IN_DESKBAR=1 \
@@ -138,13 +138,21 @@ look: $(OUT)/SnakeControlLook
 # could not use it)
 SERVER_CXX := $(if $(GCC2),g++-x86,$(CXX))
 SERVER_LIBS := $(if $(GCC2),-L/boot/system/lib/x86,$(CXXLIBS) -L$(DEV)/lib)
-$(OUT)/snaketracker_server: snaketracker_server.cpp snaketracker_server.rdef VERSION $(KIT)/SnakeWallpaper.h
+$(OUT)/snaketracker_server: snaketracker_server.cpp snaketracker_server.rdef VERSION $(KIT)/SnakeWallpaper.h $(KIT)/SnakeBackup.h
 	@mkdir -p $(OUT)
 	$(SERVER_CXX) -O2 -Wno-multichar -DSNAKETRACKER_VERSION=\"$(PKG_VERSION)\" -DSNAKE_BUILD_ID=\"$(SNAKE_BUILD_ID)\" -I$(DEV)/headers/private/app -I$(DEV)/headers/private/shared -I$(KIT) -o $@ snaketracker_server.cpp -lbe -lnetwork -lcurl $(SERVER_LIBS)
 	rc -o $(OUT)/snaketracker_server.rsrc snaketracker_server.rdef
 	xres -o $@ $(OUT)/snaketracker_server.rsrc
 	mimeset -f $@ >/dev/null 2>&1 || true
-server: $(OUT)/snaketracker_server
+server: $(OUT)/snaketracker_server $(OUT)/SnakeTrackerUpdateHelper
+
+# The window that offers an update of SnakeTracker, downloads and installs it (built like the server).
+$(OUT)/SnakeTrackerUpdateHelper: snaketracker_update.cpp snaketracker_update.rdef
+	@mkdir -p $(OUT)
+	$(SERVER_CXX) -O2 -Wall -Wno-multichar -I$(DEV)/headers/private/interface -I$(DEV)/headers/private/shared -o $@ snaketracker_update.cpp -lbe -lshared -lcurl $(SERVER_LIBS)
+	rc -o $(OUT)/snaketracker_update.rsrc snaketracker_update.rdef
+	xres -o $@ $(OUT)/snaketracker_update.rsrc
+	mimeset -f $@ >/dev/null 2>&1 || true
 install-look: look
 	mkdir -p $(CL_DIR)
 	rm -f $(CL_DIR)/SnakeControlLook
@@ -187,7 +195,7 @@ package: all app look server
 	rm -rf $(PKG)
 	mkdir -p $(PKG)/apps/SnakeTracker/lib $(PKG)/add-ons/control_look $(PKG)/data/user_launch $(PKG)/servers \
 		$(PKG)/documentation/packages/snaketracker
-	cp $(OUT)/Tracker $(OUT)/Deskbar $(PKG)/apps/SnakeTracker/
+	cp $(OUT)/Tracker $(OUT)/Deskbar $(OUT)/SnakeTrackerUpdateHelper $(PKG)/apps/SnakeTracker/
 	cp $(OUT)/snaketracker_server $(PKG)/servers/
 	cp $(OUT)/libtracker.so $(PKG)/apps/SnakeTracker/lib/
 	cp $(OUT)/SnakeControlLook $(PKG)/add-ons/control_look/

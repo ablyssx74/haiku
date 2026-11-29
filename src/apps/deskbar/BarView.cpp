@@ -60,6 +60,7 @@ All rights reserved.
 #include "InlineScrollView.h"
 #include "ResourceSet.h"
 #include "SnakeSelector.h"
+#include "SnakeWallpaperPanel.h"
 #include "StatusView.h"
 #include "TeamMenuItem.h"
 
@@ -153,7 +154,10 @@ TBarView::TBarView(BRect frame, bool vertical, bool left, bool top,
 	fMaxRecentApps(kDefaultRecentAppCount),
 	fLastDragItem(NULL),
 	fMouseFilter(NULL),
-	fTabHeight(kMenuBarHeight)
+	fTabHeight(kMenuBarHeight),
+	fWallpaperPanel(NULL),
+	fPanelChanged(false),
+	fCheckingPanel(false)
 {
 	// get window tab height
 	BWindow* tmpWindow = new(std::nothrow) BWindow(BRect(), NULL,
@@ -218,12 +222,118 @@ TBarView::~TBarView()
 	delete fDragMessage;
 	delete fCachedTypesList;
 	delete fBarMenuBar;
+	delete fWallpaperPanel;
+}
+
+
+const SnakeWallpaperPanel*
+TBarView::WallpaperPanel() const
+{
+	return fWallpaperPanel != NULL && fWallpaperPanel->Active() ? fWallpaperPanel : NULL;
+}
+
+
+void
+TBarView::FillPanel(BView* view, BRect rect, rgb_color plain) const
+{
+	if (WallpaperPanel() != NULL) {
+		fWallpaperPanel->Draw(view, rect);
+		return;
+	}
+	view->SetHighColor(plain);
+	view->FillRect(rect);
+}
+
+
+void
+TBarView::UpdateWallpaperPanel(bool force)
+{
+	if (Window() == NULL || !Window()->Lock())
+		return;
+	if (fWallpaperPanel == NULL)
+		fWallpaperPanel = new SnakeWallpaperPanel();
+	if (fWallpaperPanel->Update(Window(), force)) {
+		if (WallpaperPanel() != NULL) {
+			// (the window system keeps its own copy of the picture, and paints it where nothing else is drawn)
+			SetViewBitmap(fWallpaperPanel->Picture(), fWallpaperPanel->SourceFor(this, Bounds()), Bounds(),
+				B_FOLLOW_TOP | B_FOLLOW_LEFT, 0);
+		} else
+			ClearViewBitmap();
+		fLookFill = 0xffffffff;		// (CheckLook() paints everything again)
+		fPanelChanged = true;
+	}
+	if (fPanelChanged) {
+		fPanelChanged = false;
+		CheckLook();
+		_RefreshPanelViews(this);
+	}
+	Window()->Unlock();
+}
+
+
+// The tray's icons copy the tray's color when they come, and many keep it: as their view color (the volume control), or
+// only as the color they erase with, in a see-through view (R Weather). Any of them that has another one is given the
+// tray's and painted again.
+void
+TBarView::_MatchTrayColors(BView* parent, rgb_color color)
+{
+	for (BView* view = parent->ChildAt(0); view != NULL; view = view->NextSibling()) {
+		const rgb_color own = view->ViewColor();
+		if (own != B_TRANSPARENT_COLOR) {
+			if (own != color) {
+				view->SetViewColor(color);
+				view->SetLowColor(color);
+				view->Invalidate();
+			}
+		} else if (view->Name() == NULL || strcasecmp(view->Name(), "workspaces") != 0) {
+			// (not the Workspaces view, which the window system draws)
+			if (view->LowColor() != color && (view->Flags() & B_WILL_DRAW) != 0) {
+				view->SetLowColor(color);
+				view->Invalidate();
+			}
+		}
+		_MatchTrayColors(view, color);
+	}
+}
+
+
+// After the panel changed, everything on it is painted again, and the plain views between the menus show their part of it.
+void
+TBarView::_RefreshPanelViews(BView* parent)
+{
+	for (BView* view = parent->ChildAt(0); view != NULL; view = view->NextSibling()) {
+		if (dynamic_cast<TInlineScrollView*>(view) != NULL) {
+			rgb_color fill;
+			if (PillColors(&fill, NULL, NULL, NULL, NULL))
+				view->SetViewColor(fill);
+			if (WallpaperPanel() != NULL) {
+				view->SetViewBitmap(fWallpaperPanel->Picture(), fWallpaperPanel->SourceFor(view, view->Bounds()),
+					view->Bounds(), B_FOLLOW_TOP | B_FOLLOW_LEFT, 0);
+			} else
+				view->ClearViewBitmap();
+		}
+		view->Invalidate();
+		_RefreshPanelViews(view);
+	}
 }
 
 
 void
 TBarView::CheckLook()
 {
+	// (the wallpaper panel follows the Deskbar's place and the settings; this is called often)
+	if (!fCheckingPanel) {
+		fCheckingPanel = true;
+		UpdateWallpaperPanel(false);
+		fCheckingPanel = false;
+	}
+
+	// (asked often: icons that came or changed since the last time)
+	if (PillLook() && fReplicantTray != NULL && Window() != NULL && Window()->Lock()) {
+		_MatchTrayColors(fReplicantTray, fReplicantTray->ViewColor());
+		Window()->Unlock();
+	}
+
 	rgb_color fill = { 0, 0, 0, 255 };
 	const bool pill = PillColors(&fill, NULL, NULL, NULL, NULL);
 	const uint32 key = pill ? ((uint32)fill.red << 16 | (uint32)fill.green << 8 | fill.blue) : 0;
@@ -939,7 +1049,22 @@ bool
 TBarView::PillColors(rgb_color* fill, rgb_color* hot, rgb_color* box,
 	rgb_color* text, rgb_color* boxText) const
 {
-	return SnakeSelector::PillColors(fill, hot, box, text, boxText);
+	if (!SnakeSelector::PillColors(fill, hot, box, text, boxText))
+		return false;
+	const SnakeWallpaperPanel* panel = WallpaperPanel();
+	if (panel != NULL) {
+		// the panel is the wallpaper's: its mean where one color is wanted, and text that suits it
+		const rgb_color mean = panel->Mean();
+		if (fill != NULL)
+			*fill = mean;
+		if (box != NULL)
+			*box = make_color((uint8)(mean.red * 0.55f), (uint8)(mean.green * 0.55f), (uint8)(mean.blue * 0.55f));
+		if (text != NULL)
+			*text = panel->Dark() ? make_color(255, 255, 255) : make_color(20, 22, 28);
+		if (boxText != NULL)
+			*boxText = make_color(245, 243, 252);
+	}
+	return true;
 }
 
 

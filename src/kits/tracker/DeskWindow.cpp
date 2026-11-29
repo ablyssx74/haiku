@@ -36,6 +36,7 @@ All rights reserved.
 #include "DeskWindow.h"
 
 #include <AppFileInfo.h>
+#include <File.h>
 #include <Catalog.h>
 #include <Debug.h>
 #include <FindDirectory.h>
@@ -68,6 +69,7 @@ All rights reserved.
 #include "MountMenu.h"
 #include "PoseView.h"
 #include "Shortcuts.h"
+#include "SnakeWallpaperColor.h"
 #include "TemplatesMenu.h"
 #include "Tracker.h"
 
@@ -306,6 +308,8 @@ BDeskWindow::Init(const BMessage*)
 			PostMessage(&message, PoseView());
 		}
 	}
+
+	PostMessage(kSnakeWallpaperColor);
 }
 
 
@@ -485,6 +489,8 @@ BDeskWindow::WorkspaceActivated(int32 workspace, bool state)
 {
 	if (fBackgroundImage != NULL)
 		fBackgroundImage->WorkspaceActivated(PoseView(), workspace, state);
+	if (state)
+		PostMessage(kSnakeWallpaperColor);
 }
 
 
@@ -599,12 +605,45 @@ BDeskWindow::MessageReceived(BMessage* message)
 		case B_RESTORE_BACKGROUND_IMAGE:
 			UpdateBackgroundImage();
 			PoseView()->MessageReceived(message);
+			PostMessage(kSnakeWallpaperColor);
+			break;
+
+		case kSnakeWallpaperColor:
+			SnakeUpdateWallpaperColor();
 			break;
 
 		default:
 			_inherited::MessageReceived(message);
 			break;
 	}
+}
+
+
+// The colour the wallpaper of the workspace shown suggests for the selector, written where the menus of every program, the
+// Deskbar and Tracker read it ("none": a plain Desktop, or a wallpaper nearly without colour).
+void
+BDeskWindow::SnakeUpdateWallpaperColor()
+{
+	rgb_color color = { 0, 0, 0, 255 };
+	bool found = false;
+	if (fBackgroundImage != NULL && PoseView() != NULL) {
+		BBitmap* picture = fBackgroundImage->Pixels(PoseView(), current_workspace(), BScreen().Frame());
+		found = SnakeWallpaperColor::Suggest(picture, &color);
+		delete picture;
+	}
+	char line[32];
+	if (found)
+		snprintf(line, sizeof(line), "0x%02x%02x%02x\n", color.red, color.green, color.blue);
+	else
+		snprintf(line, sizeof(line), "none\n");
+	if (fSnakeWallpaperLine == line)
+		return;
+	BPath path;
+	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK || path.Append("Tracker/SnakeWallpaperColor") != B_OK)
+		return;
+	BFile file(path.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
+	if (file.InitCheck() == B_OK && file.Write(line, strlen(line)) > 0)
+		fSnakeWallpaperLine = line;
 }
 
 

@@ -26,6 +26,7 @@
 
 #include <Directory.h>
 #include <Entry.h>
+#include <File.h>
 #include <MessageRunner.h>
 #include <Node.h>
 #include <fs_attr.h>
@@ -51,6 +52,7 @@
 #include <string>
 #include <vector>
 
+#include "SnakeBackup.h"
 #include "SnakeWallpaper.h"
 
 
@@ -88,6 +90,8 @@ static int32 sSupervising[kProgramCount];	// 1 while a thread keeps program i ru
 // ours back until this server runs again (at the next start-up, or after an update of SnakeTracker)
 static int32 sFallback[kProgramCount];
 static int32 sFallbackTold = 0;
+// 1 while a backup of the settings is put back: Tracker and the Deskbar stay stopped
+static int32 sPaused = 0;
 
 
 // does the launch daemon start ours for this service?
@@ -184,6 +188,10 @@ SuperviseThread(void* cookie)
 	int hard = 0;
 
 	while (!sStop) {
+		if (atomic_get(&sPaused) != 0) {
+			snooze(100000);
+			continue;
+		}
 		const bool stock = sFallback[index] != 0;
 		const char* argv[] = { stock ? program->stockPath : program->path, NULL };
 		time_t started = time(NULL);
@@ -395,6 +403,65 @@ ReplaceThread(void* cookie)
 }
 
 
+// #pragma mark - putting back a backup of the settings
+
+
+// Tracker's settings window asks for it. Tracker and the Deskbar are stopped for it (they save their own settings as they
+// quit, over anything put there while they ran), the backup is put back, and they are started again.
+static int32
+RestoreBackupThread(void* cookie)
+{
+	BString* file = (BString*)cookie;
+	BMessage backup;
+	status_t result = SnakeBackup::Load(file->String(), &backup);
+	delete file;
+	BString problem;
+	if (result == B_OK) {
+		atomic_set(&sPaused, 1);
+		BLaunchRoster roster;
+		for (int i = 0; i < kProgramCount; i++) {
+			if (sSupervising[i])
+				BMessenger(kPrograms[i].signature).SendMessage(B_QUIT_REQUESTED);
+			else
+				roster.Stop(kPrograms[i].job);
+		}
+		bool running = true;
+		for (int n = 0; n < 60 && running && !sStop; n++) {
+			snooze(500000);
+			running = false;
+			for (int i = 0; i < kProgramCount; i++)
+				running |= be_roster->IsRunning(kPrograms[i].signature);
+		}
+		if (running)
+			problem = "Tracker or the Deskbar did not quit: nothing was changed.";
+		else {
+			BPath keep;
+			if (!SnakeBackup::SettingsPath("Tracker/SnakeBeforeRestore.snakebackup", &keep))
+				problem = "The present settings could not be kept: nothing was changed.";
+			else {
+				result = SnakeBackup::Apply(backup, keep.Path());
+				if (result != B_OK) {
+					problem << "Not all of the backup could be restored: " << strerror(result) << ".\n\nThe earlier "
+						"settings are in " << keep.Path() << ".";
+				}
+			}
+		}
+		atomic_set(&sPaused, 0);
+		for (int i = 0; i < kProgramCount; i++) {
+			if (!sSupervising[i])
+				roster.Start(kPrograms[i].job);
+		}
+		BMessenger(kServerSignature).SendMessage(kMsgWallpaperReload);
+	} else
+		problem << "The backup could not be read: " << strerror(result) << ".";
+	if (problem.Length() > 0) {
+		BAlert* alert = new BAlert("", problem.String(), "OK", NULL, NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
+		alert->Go();
+	}
+	return 0;
+}
+
+
 // #pragma mark - update check
 
 
@@ -421,9 +488,56 @@ VersionNumber(const char* text)
 }
 
 
+// The window that offers to download and install an update is a program of its own (snaketracker_update.cpp), beside the
+// server in a test build, else in the package's folder. It replaces itself along with the rest of the package, so a copy in
+// the cache folder is run.
+static bool
+StartUpdateHelper(const char* newVersion, const char* runningVersion)
+{
+	static const char* const kName = "SnakeTrackerUpdateHelper";
+	BString installed;
+	image_info info;
+	int32 cookie = 0;
+	while (get_next_image_info(B_CURRENT_TEAM, &cookie, &info) == B_OK) {
+		if (info.type != B_APP_IMAGE)
+			continue;
+		installed = info.name;
+		installed.Truncate(installed.FindLast('/') + 1);
+		installed << kName;
+		break;
+	}
+	if (installed.IsEmpty() || access(installed.String(), X_OK) != 0)
+		installed.SetTo(kAppFolder) << "/" << kName;
+
+	BPath copy;
+	if (find_directory(B_USER_CACHE_DIRECTORY, &copy) != B_OK || copy.Append("snaketracker") != B_OK
+		|| create_directory(copy.Path(), 0755) != B_OK || copy.Append(kName) != B_OK)
+		return false;
+	unlink(copy.Path());		// (one still open keeps its own file)
+	{
+		BFile from(installed.String(), B_READ_ONLY);
+		BFile to(copy.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
+		if (from.InitCheck() != B_OK || to.InitCheck() != B_OK)
+			return false;
+		char buffer[16384];
+		ssize_t read;
+		while ((read = from.Read(buffer, sizeof(buffer))) > 0) {
+			if (to.Write(buffer, read) != read)
+				return false;
+		}
+		if (read < 0 || to.SetPermissions(0755) != B_OK)
+			return false;
+	}
+	const char* arguments[] = { copy.Path(), newVersion, runningVersion, NULL };
+	const thread_id helper = load_image(3, arguments, (const char**)environ);
+	return helper >= 0 && resume_thread(helper) == B_OK;
+}
+
+
 // A little after the desktop is up, looks at the VERSION file of the repository on GitHub, and if there is a newer
-// SnakeTracker, says so and offers the page to download it from. Nothing else happens without a connection, and an empty
-// file ~/config/settings/snaketracker_no_update_check turns it off.
+// SnakeTracker, starts the window that offers to download and install it (should that not start: says so and offers the page
+// to download it from). Nothing else happens without a connection, and an empty file
+// ~/config/settings/snaketracker_no_update_check turns it off.
 static int32
 UpdateThread(void*)
 {
@@ -461,6 +575,14 @@ UpdateThread(void*)
 	const int32 remoteNumber = VersionNumber(remote.String());
 	const int32 localNumber = VersionNumber(SNAKETRACKER_VERSION);
 	if (remoteNumber < 0 || localNumber < 0 || remoteNumber <= localNumber)
+		return 0;
+
+	char newVersion[40], runningVersion[40];
+	snprintf(newVersion, sizeof(newVersion), "%d.%d.%d", (int)(remoteNumber / 10000), (int)(remoteNumber / 100 % 100),
+		(int)(remoteNumber % 100));
+	snprintf(runningVersion, sizeof(runningVersion), "%d.%d.%d", (int)(localNumber / 10000),
+		(int)(localNumber / 100 % 100), (int)(localNumber % 100));
+	if (StartUpdateHelper(newVersion, runningVersion))
 		return 0;
 
 	BString text("A newer version of SnakeTracker is available (");
@@ -1346,6 +1468,8 @@ ChangeWallpaper(const BMessage& settings, uint32* cursor)
 // the wallpaper; when the accent changes it is drawn again.
 
 static const uint32 kMsgWallpaperColors = 'SnWC';
+static const uint32 kMsgRenderSvg = 'SnIR';		// (from Tracker: a PNG of an SVG picture chosen as an icon)
+static const uint32 kMsgRestoreBackup = 'SnBR';	// (from Tracker: put back a backup of the settings)
 
 // ---- an update of the package ----
 // When the package is installed again (a newer version), the programs that run keep the old files until they are started again.
@@ -1354,6 +1478,7 @@ static const uint32 kMsgWallpaperColors = 'SnWC';
 static const uint32 kMsgCheckUpdate = 'SnCU';
 static const uint32 kMsgUpdateAnswer = 'SnUA';
 static const uint32 kMsgRestartServer = 'SnRS';
+static const uint32 kMsgUpdateHandled = 'SnUH';	// (from the update window: it installs, and asks about the restart)
 static const char* const kServerFile = "/boot/system/servers/snaketracker_server";
 
 struct FileId {
@@ -1561,6 +1686,31 @@ ReadWholeFile(const char* path, std::string* text)
 		return false;
 	text->resize((size_t)size);
 	return file.Read(&(*text)[0], (size_t)size) == (ssize_t)size;
+}
+
+
+// An SVG picture drawn into a square PNG file, for the 32-bit Tracker, which cannot load librsvg.
+static bool
+RenderSvgPicture(const char* from, const char* to, int32 size)
+{
+	std::string svg;
+	if (from[0] == '\0' || to[0] == '\0' || size < 16 || size > 1024 || !ReadWholeFile(from, &svg) || !LoadSvgApi())
+		return false;
+	void* handle = sSvg.newFromData((const unsigned char*)svg.data(), svg.size(), NULL);
+	if (handle == NULL)
+		return false;
+	void* surface = sSvg.surfaceCreate(0 /* ARGB32 */, size, size);
+	void* cairo = surface != NULL ? sSvg.create(surface) : NULL;
+	bool drawn = false;
+	if (cairo != NULL) {
+		const double viewport[4] = { 0, 0, (double)size, (double)size };
+		drawn = sSvg.renderDocument(handle, cairo, viewport, NULL) != 0 && sSvg.writePng(surface, to) == 0;
+		sSvg.destroy(cairo);
+	}
+	if (surface != NULL)
+		sSvg.surfaceDestroy(surface);
+	sSvg.unref(handle);
+	return drawn;
 }
 
 
@@ -1818,6 +1968,10 @@ public:
 					RestartEverything();
 				return;
 			}
+			case kMsgUpdateHandled:
+				fAsked = message->GetBool("handled", false);
+				fChanged = false;
+				return;
 			case kMsgRestartServer:
 				PostMessage(B_QUIT_REQUESTED);
 				return;
@@ -1834,6 +1988,25 @@ public:
 				if (fWallpaper.GetBool("svg", false))
 					ShowSvg(true);
 				return;
+			case kMsgRestoreBackup:
+			{
+				const char* path;
+				if (message->FindString("path", &path) != B_OK || atomic_get(&sPaused) != 0)
+					return;
+				thread_id thread = spawn_thread(RestoreBackupThread, "snaketracker restore", B_NORMAL_PRIORITY,
+					new BString(path));
+				if (thread >= 0)
+					resume_thread(thread);
+				return;
+			}
+			case kMsgRenderSvg:
+			{
+				BMessage reply('SnIr');
+				reply.AddBool("done", RenderSvgPicture(message->GetString("svg", ""), message->GetString("png", ""),
+					message->GetInt32("size", 256)));
+				message->SendReply(&reply);
+				return;
+			}
 			case kMsgWallpaperColors:
 				if (fWallpaper.GetBool("svg", false))
 					ShowSvg(false);

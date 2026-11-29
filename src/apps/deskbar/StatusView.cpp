@@ -35,6 +35,7 @@ All rights reserved.
 
 
 #include "StatusView.h"
+#include "SnakeWallpaperPanel.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -1414,6 +1415,9 @@ TDragRegion::ApplyLook()
 	if (fBarView->PillLook()) {
 		rgb_color fill;
 		fBarView->PillColors(&fill, NULL, NULL, NULL, NULL);
+		// (the tray's icons paint their own ground in its color: one color, the panel's mean behind the tray)
+		if (fBarView->WallpaperPanel() != NULL)
+			fill = fBarView->WallpaperPanel()->MeanBehind(this, Bounds());
 		SetViewColor(fill);
 	}
 }
@@ -1858,8 +1862,7 @@ TResizeControl::Draw(BRect updateRect)
 		SetHighColor(menuHilite);
 		FillRect(dragRegion);
 	} else {
-		SetHighColor(menuColor);
-		FillRect(dragRegion);
+		fBarView->FillPanel(this, dragRegion, menuColor);
 	}
 
 	rgb_color vdark = tint_color(menuHilite, B_DARKEN_3_TINT);

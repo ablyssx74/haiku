@@ -24,6 +24,7 @@ class BView;
 namespace SnakeSelector {
 
 rgb_color	Accent();
+bool		WallpaperPanel();	// (the Deskbar: the wallpaper behind it makes its panel)
 bool		TrailEnabled();
 bool		FlatFill();
 rgb_color	Light(rgb_color);

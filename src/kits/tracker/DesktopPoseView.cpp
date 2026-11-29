@@ -116,6 +116,18 @@ DesktopPoseView::MessageReceived(BMessage* message)
 				SnakeSettingsWindow::Open();
 			break;
 
+		case kSnakeHideTrashIcon:
+		{
+			if (IsFilePanel())
+				break;
+
+			TrackerSettings settings;
+			settings.SetSnakeHideTrashIcon(!settings.SnakeHideTrashIcon());
+			settings.SaveSettings(false);
+			ApplyHideTrashIcon();
+			break;
+		}
+
 		case kHideDesktopIcons:
 		{
 			if (IsFilePanel())
@@ -248,7 +260,35 @@ DesktopPoseView::AddPosesCompleted()
 
 	// Create Trash pose after other poses have been added
 	// so that it is positioned in the next available space.
-	CreateTrashPose();
+	if (IsFilePanel() || !TrackerSettings().SnakeHideTrashIcon())
+		CreateTrashPose();
+}
+
+
+// Takes the Trash's icon off the Desktop, or puts it back, as the "Hide Trash Icon" setting says.
+void
+DesktopPoseView::ApplyHideTrashIcon()
+{
+	BPath path;
+	BEntry entry;
+	node_ref trash;
+	if (IsFilePanel() || find_directory(B_TRASH_DIRECTORY, &path) != B_OK || entry.SetTo(path.Path()) != B_OK
+		|| entry.GetNodeRef(&trash) != B_OK)
+		return;
+
+	int32 index;
+	BPose* pose = fPoseList->FindPose(&trash, &index);
+	if (TrackerSettings().SnakeHideTrashIcon()) {
+		if (pose == NULL)
+			return;
+		// (its place is kept for when it comes back)
+		BDeskWindow* window = dynamic_cast<BDeskWindow*>(Window());
+		if (window != NULL)
+			window->SaveDesktopPoseLocations();
+		DeletePose(&trash, pose, index);
+	} else if (pose == NULL)
+		CreateTrashPose();
+	Invalidate();
 }
 
 

@@ -75,6 +75,8 @@ class TResizeControl;
 class TInlineScrollView;
 class TTeamMenuItem;
 
+class SnakeWallpaperPanel;
+
 class TBarView : public BView {
 public:
 							TBarView(BRect frame, bool vertical, bool left,
@@ -175,6 +177,12 @@ public:
 			// (called every second by the clock) the Snake look was switched on or off, or its color changed: the panels take
 			// the colors again and the tray is laid out again
 			void				CheckLook();
+			// "Follow wallpaper colors for Deskbar": the panel made from the wallpaper behind the Deskbar, anew when
+			// something changed (forced: the wallpaper did)
+			void				UpdateWallpaperPanel(bool force);
+			const SnakeWallpaperPanel*	WallpaperPanel() const;
+			// fills a rectangle of a view of the Deskbar with its panel: the wallpaper's, or the plain color
+			void				FillPanel(BView* view, BRect rect, rgb_color plain) const;
 			// the header's icon, height or alignment was set: laid out and drawn again
 			void				HeaderChanged();
 
@@ -182,6 +190,13 @@ public:
 			float			TabHeight() const { return fTabHeight; };
 
 private:
+			void					_RefreshPanelViews(BView* parent);
+			void					_MatchTrayColors(BView* parent, rgb_color color);
+
+			SnakeWallpaperPanel*	fWallpaperPanel;
+			bool					fPanelChanged;
+			bool					fCheckingPanel;
+
 	friend class TBarApp;
 	friend class TDeskbarMenu;
 	friend class PreferencesWindow;

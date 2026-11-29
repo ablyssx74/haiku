@@ -75,6 +75,8 @@ All rights reserved.
 #include "IconCache.h"
 #include "MimeTypes.h"
 #include "Model.h"
+#include "SnakeCustomIcons.h"
+#include "Tracker.h"
 #include "Thumbnails.h"
 
 
@@ -421,8 +423,9 @@ IconCache::GetIconFromMetaMime(const char* fileType, IconDrawMode mode,
 			__FILE__, __LINE__, fileType));
 
 		BMimeType mime(fileType);
-		// try getting the icon directly from the metamime
-		if (mime.GetIcon(lazyBitmap->Get(), icon_size_for(size)) != B_OK) {
+		// the user's own icon for the kind, drawn at this size; else the metamime's
+		BBitmap* own = lazyBitmap->Get();
+		if (!SnakeIcons::DrawTypeIcon(fileType, own) && mime.GetIcon(own, icon_size_for(size)) != B_OK) {
 			// try getting it from the preferred app of this type
 			char preferredAppSig[B_MIME_TYPE_LENGTH];
 			if (mime.GetPreferredApp(preferredAppSig) != B_OK)
@@ -496,7 +499,7 @@ IconCache::GetIconFromFileTypes(ModelNodeLazyOpener* modelOpener,
 	const char* nodePreferredApp = model->PreferredAppSignature();
 	if (source == kUnknownSource || source == kUnknownNotFromNode
 		|| source == kPreferredAppForNode) {
-		if (nodePreferredApp[0]) {
+		if (nodePreferredApp[0] && !SnakeIcons::HasTypeIcon(fileType)) {
 			// file has a locally set preferred app, try getting an icon from
 			// there
 			entry = GetIconForPreferredApp(fileType, nodePreferredApp, mode,
@@ -942,6 +945,37 @@ IconCache::Preload(AutoLock<SimpleIconCache>* nodeCacheLocker,
 			// closing it when we are done
 		LazyBitmapAllocator lazyBitmap(size);
 			// lazyBitmap manages bitmap allocation and freeing if needed
+
+		// an icon the user chose for the Trash, or for this one folder, comes before any other it has
+		const bool trash = model->IsTrash();
+		TTracker* tracker = trash ? dynamic_cast<TTracker*>(be_app) : NULL;
+		const bool full = tracker != NULL && tracker->TrashFull();
+		if (trash ? SnakeIcons::HasTrashIcon(full) : SnakeIcons::HasFolderIcon(*model->NodeRef())) {
+			BString key;
+			key.SetToFormat("snake/folder/%" B_PRId32 "/%" B_PRId32 "/%" B_PRId64 "/%d", SnakeIcons::Generation(),
+				(int32)model->NodeRef()->device, (int64)model->NodeRef()->node, (int)full);
+			sharedCacheLocker->Lock();
+			entry = fSharedCache.FindItem(key.String());
+			if (entry == NULL || !entry->HaveIconBitmap(NORMAL_ICON_ONLY, size)) {
+				if (trash ? SnakeIcons::DrawTrashIcon(full, lazyBitmap.Get())
+						: SnakeIcons::DrawFolderIcon(*model->NodeRef(), lazyBitmap.Get())) {
+					if (entry == NULL)
+						entry = fSharedCache.AddItem(key.String());
+					entry->SetIcon(lazyBitmap.Adopt(), kNormalIcon, size);
+				} else
+					entry = NULL;
+			}
+			if (entry != NULL) {
+				if (mode != kNormalIcon && !entry->HaveIconBitmap(mode, size)) {
+					entry->ConstructBitmap(mode, size, &lazyBitmap);
+					entry->SetIcon(lazyBitmap.Adopt(), mode, size);
+				}
+				if (resultingCache != NULL)
+					*resultingCache = sharedCacheLocker;
+				return entry;
+			}
+			sharedCacheLocker->Unlock();
+		}
 
 		IconSource source = model->IconFrom();
 		if (source == kUnknownSource || source == kUnknownNotFromNode) {

@@ -1,10 +1,28 @@
-# snaketracker 1.0.77
+# snaketracker 1.0.78
 
 Tracker, Deskbar and menus with the hDesktop "snake trail" look.
 
 ## What's new
+**Colors that follow the wallpaper**
+- Tracker and the Deskbar take their color from the wallpaper shown, and the Deskbar shows a blurred piece of it behind itself. "Follow wallpaper colors for Deskbar" and "for Tracker" (SnakeTracker Settings > Core settings) are on by default. While hDesktop is running, its own color choice comes first.
+
+**Your own icons**
+- **Edit icon** (right-click) takes an HVIF icon, a PNG or SVG picture, another image, or any file that has an icon. "Restore original" puts the old one back.
+  - A file, or an ordinary folder: the icon of **every** item of that kind. An HVIF icon is sharp in every program; other pictures are sharp in Tracker, and other programs get a 32 pixel copy.
+  - A **link**, a system folder (Home, config, Desktop, queries and so on), a disk, or the home folder's Documents, Downloads, Pictures, Music, Videos, Screenshots, Games, Dev or Development: that one only, in Tracker.
+  - The **Trash** (on the Desktop and in the side panel): one icon for empty, one for full.
+- **Side panel:** its icons can be sized from 16 to 96 pixels (right-click > Icon size), and each line can have an icon of its own.
+- SVG pictures need the `librsvg` package.
+
+**Also new**
+- **Hide Trash Icon** in the Desktop's menu takes only the Trash off the Desktop. It starts switched on for someone new to SnakeTracker who has hDesktop installed, as the dock has a Trash of its own; anyone who used SnakeTracker before keeps the Trash on the Desktop.
+- **Back up settings and Restore settings** in the SnakeTracker Settings: the settings and your chosen icons in one file. The present ones are kept first, and Tracker and the Deskbar restart. Keys entered for online wallpaper sources are in the file too.
+- **Updates in a window.** A newer version is now offered in a window that downloads it, checks its SHA-256 checksum, installs it when you press Install and restarts Tracker and the Deskbar. This works for updates **from** this version on.
+- The SnakeTracker Settings window opens large enough for its tabs, with related settings side by side.
+- **Otherwise the same as 1.0.77.**
+
+Since 1.0.77 (if you skipped it):
 - **No more gap in the Deskbar's system tray.** With enough icons to fill more than one row, removing any icon but the last left the tray as tall as before, with empty space under the icons, until the Deskbar was resized. The tray now shrinks to fit at once.
-- **Otherwise the same as 1.0.76.**
 
 Since 1.0.76 (if you skipped it):
 - **Smoother menus on RenkuOS with the compositor on.** A menu's window is now borderless and see-through at its rounded corners, so the corners show what is really behind them instead of a picture taken before the menu opened, and there is no black outline. The thin vertical line that flashed in Tracker's menus is gone with it. With rounded corners on, the menus of other programs are rounded too (when "Snake look in all programs" is on). These menus have no compositor shadow. Now and then a new submenu can still show as an empty outline for one frame: RenkuOS shows a menu's window with its border before the menu is first drawn.
@@ -279,4 +297,4 @@ Since 1.0.17 (if you skipped it):
 - **Flat selector.** The selector is a single flat colour inside the outline. The light top edge and dark bottom edge are still available: turn off **Tracker preferences > Windows > Flat menu selector** to bring them back. The setting applies to Tracker and Deskbar menus, to every program's menus when SnakeControlLook is the control look, to menu bar titles and to the seam between submenu windows. hDesktop can override it with its `nav_snake_flat` setting while it runs.
 
 ## Install
-Two packages are attached: `snaketracker-1.0.69-1-x86_64.hpkg` for 64-bit Haiku and `snaketracker-1.0.69-1-x86_gcc2.hpkg` for 32-bit Haiku (gcc 2 / hybrid). Download the one for your system and install it **for the whole system**, not for "home". A home install is silently ignored, because the file that tells Haiku to start the new Tracker and Deskbar is only read from the system location.
+Two packages are attached: `snaketracker-1.0.78-1-x86_64.hpkg` for 64-bit Haiku and `snaketracker-1.0.78-1-x86_gcc2.hpkg` for 32-bit Haiku (gcc 2 / hybrid). Download the one for your system and install it **for the whole system**, not for "home". A home install is silently ignored, because the file that tells Haiku to start the new Tracker and Deskbar is only read from the system location.

@@ -20,3 +20,6 @@ default control look in Appearance.
 Source: https://github.com/ablyssx74/haiku (`tracker-native/`, `src/add-ons/control_look/SnakeControlLook`).
 
 The Desktop's menu has **SnakeTracker Wallpaper...**: wallpapers from your folders or from the internet that change by themselves, a fade between them, and an SVG wallpaper that follows the accent color (that one needs the `librsvg` package).
+
+Right-click an item and choose **Edit icon** to give it, or every item of its kind, your own icon (HVIF, PNG, SVG; SVG needs
+`librsvg`). The SnakeTracker Settings can back up and restore the settings and chosen icons.

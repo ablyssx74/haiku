@@ -899,6 +899,8 @@ SnakeSettingsView::SnakeSettingsView()
 	fSnakeArrows(kDefaultSnakeArrows),
 	fSnakeRound(kDefaultSnakeRoundCorners),
 	fSnakeDeskbarRound(kDefaultSnakeDeskbarRoundCorners),
+	fSnakeWallDeskbar(kDefaultSnakeWallpaperDeskbar),
+	fSnakeWallTracker(kDefaultSnakeWallpaperTracker),
 	fSnakeSysDeskbar(kDefaultSnakeSystemColorsDeskbar),
 	fSnakeSysTracker(kDefaultSnakeSystemColorsTracker),
 	fSnakeAllApps(kDefaultSnakeAllApps),
@@ -916,6 +918,10 @@ SnakeSettingsView::SnakeSettingsView()
 		B_TRANSLATE("Enable rounded corners on Tracker"), new BMessage(kSnakeRoundChanged));
 	fSnakeDeskbarRoundCheckBox = new BCheckBox("",
 		B_TRANSLATE("Enable rounded corners on Deskbar"), new BMessage(kSnakeDeskbarRoundChanged));
+	fSnakeWallDeskbarCheckBox = new BCheckBox("",
+		B_TRANSLATE("Follow wallpaper colors for Deskbar"), new BMessage(kSnakeWallDeskbarChanged));
+	fSnakeWallTrackerCheckBox = new BCheckBox("",
+		B_TRANSLATE("Follow wallpaper colors for Tracker"), new BMessage(kSnakeWallTrackerChanged));
 	fSnakeSysDeskbarCheckBox = new BCheckBox("",
 		B_TRANSLATE("Use system colors for Deskbar"), new BMessage(kSnakeSysDeskbarChanged));
 	fSnakeSysTrackerCheckBox = new BCheckBox("",
@@ -934,33 +940,42 @@ SnakeSettingsView::SnakeSettingsView()
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
 		.AddGroup(B_VERTICAL, 0)
-			.AddGroup(B_HORIZONTAL, spacing / 2).Add(fSnakeLookCheckBox)
-				.Add(HelpMark(B_TRANSLATE("Draws the menus of Tracker and the Deskbar, the Deskbar's panel\nand program tabs, and the menu bar titles in the raised\nSnakeTracker pill look. Off, they are drawn the way Haiku\ndraws them, and rounded corners are not available; the\nsnake trail and the buttons, scroll bars and the like stay.")))
-				.AddGlue().End()
-			.AddGroup(B_HORIZONTAL, spacing / 2).Add(fSnakeTrailCheckBox)
-				.Add(HelpMark(B_TRANSLATE("The highlight stays joined through every open submenu\nof a folder menu, like a snake.")))
-				.AddGlue().End()
-			.AddGroup(B_HORIZONTAL, spacing / 2).Add(fSnakeFlatCheckBox)
-				.Add(HelpMark(B_TRANSLATE("Draws the menu selector in one flat color. Off, it has\na light top edge and a dark bottom edge.")))
-				.AddGlue().End()
-			.AddGroup(B_HORIZONTAL, spacing / 2).Add(fSnakeArrowsCheckBox)
-				.Add(HelpMark(B_TRANSLATE("Shows the arrow buttons at the ends of scroll bars.")))
-				.AddGlue().End()
-			.AddGroup(B_HORIZONTAL, spacing / 2).Add(fSnakeRoundCheckBox)
-				.Add(HelpMark(B_TRANSLATE("Rounds the corners of the menus of Tracker and the Deskbar.\nOff, the corners are square and have an outline.\nNeeds the raised Snake look.")))
-				.AddGlue().End()
-			.AddGroup(B_HORIZONTAL, spacing / 2).Add(fSnakeDeskbarRoundCheckBox)
-				.Add(HelpMark(B_TRANSLATE("Rounds the outer corners of the Deskbar's own window (not\nthose at the edge of the screen). Haiku's square window outline\nis covered with the screen behind it, so the wallpaper or the\nwindow behind shows through the corners. Off, the corners\nare square and have an outline. Needs the raised Snake look.")))
-				.AddGlue().End()
-			.AddGroup(B_HORIZONTAL, spacing / 2).Add(fSnakeSysDeskbarCheckBox)
-				.Add(HelpMark(B_TRANSLATE("On: the Deskbar uses the colors of Haiku's Appearance\nsettings (the menu background and selection colors).\nOff: it uses the SnakeTracker color.")))
-				.AddGlue().End()
-			.AddGroup(B_HORIZONTAL, spacing / 2).Add(fSnakeSysTrackerCheckBox)
-				.Add(HelpMark(B_TRANSLATE("On: Tracker uses the colors of Haiku's Appearance\nsettings (the menu background and selection colors).\nOff: it uses the SnakeTracker color.")))
-				.AddGlue().End()
-			.AddGroup(B_HORIZONTAL, spacing / 2).Add(fSnakeAllAppsCheckBox)
-				.Add(HelpMark(B_TRANSLATE("The pill look for the menus of every program that uses\nHaiku's own menus, in Haiku's Appearance colors, with\nsquare corners. Programs that draw their own menus do\nnot change. Menus pick it up as they open.")))
-				.AddGlue().End()
+			// (settings that belong together share a row)
+			.AddGrid(spacing, 0)
+				.AddGroup(B_HORIZONTAL, spacing / 2, 0, 0).Add(fSnakeLookCheckBox)
+					.Add(HelpMark(B_TRANSLATE("Draws the menus of Tracker and the Deskbar, the Deskbar's panel\nand program tabs, and the menu bar titles in the raised\nSnakeTracker pill look. Off, they are drawn the way Haiku\ndraws them, and rounded corners are not available; the\nsnake trail and the buttons, scroll bars and the like stay.")))
+					.AddGlue().End()
+				.AddGroup(B_HORIZONTAL, spacing / 2, 1, 0).Add(fSnakeAllAppsCheckBox)
+					.Add(HelpMark(B_TRANSLATE("The pill look for the menus of every program that uses\nHaiku's own menus, in Haiku's Appearance colors, with\nsquare corners. Programs that draw their own menus do\nnot change. Menus pick it up as they open.")))
+					.AddGlue().End()
+				.AddGroup(B_HORIZONTAL, spacing / 2, 0, 1).Add(fSnakeTrailCheckBox)
+					.Add(HelpMark(B_TRANSLATE("The highlight stays joined through every open submenu\nof a folder menu, like a snake.")))
+					.AddGlue().End()
+				.AddGroup(B_HORIZONTAL, spacing / 2, 1, 1).Add(fSnakeFlatCheckBox)
+					.Add(HelpMark(B_TRANSLATE("Draws the menu selector in one flat color. Off, it has\na light top edge and a dark bottom edge.")))
+					.AddGlue().End()
+				.AddGroup(B_HORIZONTAL, spacing / 2, 0, 2).Add(fSnakeRoundCheckBox)
+					.Add(HelpMark(B_TRANSLATE("Rounds the corners of the menus of Tracker and the Deskbar.\nOff, the corners are square and have an outline.\nNeeds the raised Snake look.")))
+					.AddGlue().End()
+				.AddGroup(B_HORIZONTAL, spacing / 2, 1, 2).Add(fSnakeDeskbarRoundCheckBox)
+					.Add(HelpMark(B_TRANSLATE("Rounds the outer corners of the Deskbar's own window (not\nthose at the edge of the screen). Haiku's square window outline\nis covered with the screen behind it, so the wallpaper or the\nwindow behind shows through the corners. Off, the corners\nare square and have an outline. Needs the raised Snake look.")))
+					.AddGlue().End()
+				.AddGroup(B_HORIZONTAL, spacing / 2, 0, 3).Add(fSnakeWallDeskbarCheckBox)
+					.Add(HelpMark(B_TRANSLATE("The Deskbar takes the wallpaper behind it, softly blurred,\nand its selector a color that stands out in the wallpaper.\nWhile hDesktop runs, its own setting decides.")))
+					.AddGlue().End()
+				.AddGroup(B_HORIZONTAL, spacing / 2, 1, 3).Add(fSnakeWallTrackerCheckBox)
+					.Add(HelpMark(B_TRANSLATE("Tracker's selector takes a color that stands out in the\nwallpaper. A wallpaper nearly without color leaves the\nSnakeTracker color. While hDesktop runs, its setting decides.")))
+					.AddGlue().End()
+				.AddGroup(B_HORIZONTAL, spacing / 2, 0, 4).Add(fSnakeSysDeskbarCheckBox)
+					.Add(HelpMark(B_TRANSLATE("On: the Deskbar uses the colors of Haiku's Appearance\nsettings (the menu background and selection colors).\nOff: it uses the SnakeTracker color.")))
+					.AddGlue().End()
+				.AddGroup(B_HORIZONTAL, spacing / 2, 1, 4).Add(fSnakeSysTrackerCheckBox)
+					.Add(HelpMark(B_TRANSLATE("On: Tracker uses the colors of Haiku's Appearance\nsettings (the menu background and selection colors).\nOff: it uses the SnakeTracker color.")))
+					.AddGlue().End()
+				.AddGroup(B_HORIZONTAL, spacing / 2, 0, 5).Add(fSnakeArrowsCheckBox)
+					.Add(HelpMark(B_TRANSLATE("Shows the arrow buttons at the ends of scroll bars.")))
+					.AddGlue().End()
+				.End()
 			.AddGroup(B_HORIZONTAL, spacing / 2)
 				.Add(new BStringView("", B_TRANSLATE("SnakeTracker color:")))
 				.Add(fSnakeAccentSwatch)
@@ -988,6 +1003,8 @@ SnakeSettingsView::AttachedToWindow()
 	fSnakeArrowsCheckBox->SetTarget(this);
 	fSnakeRoundCheckBox->SetTarget(this);
 	fSnakeDeskbarRoundCheckBox->SetTarget(this);
+	fSnakeWallDeskbarCheckBox->SetTarget(this);
+	fSnakeWallTrackerCheckBox->SetTarget(this);
 	fSnakeSysDeskbarCheckBox->SetTarget(this);
 	fSnakeSysTrackerCheckBox->SetTarget(this);
 	fSnakeAllAppsCheckBox->SetTarget(this);
@@ -1037,13 +1054,40 @@ SnakeSettingsView::MessageReceived(BMessage* message)
 			Window()->PostMessage(kSettingsContentsModified);
 			break;
 
+		case kSnakeWallDeskbarChanged:
+			// (the wallpaper's colors or Haiku's own, not both)
+			settings.SetSnakeWallpaperDeskbar(fSnakeWallDeskbarCheckBox->Value() == 1);
+			if (fSnakeWallDeskbarCheckBox->Value() == 1) {
+				settings.SetSnakeSystemColorsDeskbar(false);
+				fSnakeSysDeskbarCheckBox->SetValue(0);
+			}
+			Window()->PostMessage(kSettingsContentsModified);
+			break;
+
+		case kSnakeWallTrackerChanged:
+			settings.SetSnakeWallpaperTracker(fSnakeWallTrackerCheckBox->Value() == 1);
+			if (fSnakeWallTrackerCheckBox->Value() == 1) {
+				settings.SetSnakeSystemColorsTracker(false);
+				fSnakeSysTrackerCheckBox->SetValue(0);
+			}
+			Window()->PostMessage(kSettingsContentsModified);
+			break;
+
 		case kSnakeSysDeskbarChanged:
 			settings.SetSnakeSystemColorsDeskbar(fSnakeSysDeskbarCheckBox->Value() == 1);
+			if (fSnakeSysDeskbarCheckBox->Value() == 1) {
+				settings.SetSnakeWallpaperDeskbar(false);
+				fSnakeWallDeskbarCheckBox->SetValue(0);
+			}
 			Window()->PostMessage(kSettingsContentsModified);
 			break;
 
 		case kSnakeSysTrackerChanged:
 			settings.SetSnakeSystemColorsTracker(fSnakeSysTrackerCheckBox->Value() == 1);
+			if (fSnakeSysTrackerCheckBox->Value() == 1) {
+				settings.SetSnakeWallpaperTracker(false);
+				fSnakeWallTrackerCheckBox->SetValue(0);
+			}
 			Window()->PostMessage(kSettingsContentsModified);
 			break;
 
@@ -1079,6 +1123,8 @@ SnakeSettingsView::SetDefaults()
 	settings.SetSnakeArrows(kDefaultSnakeArrows);
 	settings.SetSnakeRoundCorners(kDefaultSnakeRoundCorners);
 	settings.SetSnakeDeskbarRoundCorners(kDefaultSnakeDeskbarRoundCorners);
+	settings.SetSnakeWallpaperDeskbar(kDefaultSnakeWallpaperDeskbar);
+	settings.SetSnakeWallpaperTracker(kDefaultSnakeWallpaperTracker);
 	settings.SetSnakeSystemColorsDeskbar(kDefaultSnakeSystemColorsDeskbar);
 	settings.SetSnakeSystemColorsTracker(kDefaultSnakeSystemColorsTracker);
 	settings.SetSnakeAllApps(kDefaultSnakeAllApps);
@@ -1097,6 +1143,8 @@ SnakeSettingsView::IsDefaultable() const
 		|| settings.SnakeArrows() != kDefaultSnakeArrows
 		|| settings.SnakeRoundCorners() != kDefaultSnakeRoundCorners
 		|| settings.SnakeDeskbarRoundCorners() != kDefaultSnakeDeskbarRoundCorners
+		|| settings.SnakeWallpaperDeskbar() != kDefaultSnakeWallpaperDeskbar
+		|| settings.SnakeWallpaperTracker() != kDefaultSnakeWallpaperTracker
 		|| settings.SnakeSystemColorsDeskbar() != kDefaultSnakeSystemColorsDeskbar
 		|| settings.SnakeSystemColorsTracker() != kDefaultSnakeSystemColorsTracker
 		|| settings.SnakeAllApps() != kDefaultSnakeAllApps
@@ -1114,6 +1162,8 @@ SnakeSettingsView::Revert()
 	settings.SetSnakeArrows(fSnakeArrows);
 	settings.SetSnakeRoundCorners(fSnakeRound);
 	settings.SetSnakeDeskbarRoundCorners(fSnakeDeskbarRound);
+	settings.SetSnakeWallpaperDeskbar(fSnakeWallDeskbar);
+	settings.SetSnakeWallpaperTracker(fSnakeWallTracker);
 	settings.SetSnakeSystemColorsDeskbar(fSnakeSysDeskbar);
 	settings.SetSnakeSystemColorsTracker(fSnakeSysTracker);
 	settings.SetSnakeAllApps(fSnakeAllApps);
@@ -1135,6 +1185,9 @@ SnakeSettingsView::ShowCurrentSettings()
 	fSnakeDeskbarRoundCheckBox->SetValue(settings.SnakeDeskbarRoundCorners());
 	fSnakeDeskbarRoundCheckBox->SetEnabled(settings.SnakeLook());
 	fSnakeFlatCheckBox->SetEnabled(!settings.SnakeLook());
+	// (on by default, but not beside Haiku's own colors, which come first)
+	fSnakeWallDeskbarCheckBox->SetValue(settings.SnakeWallpaperDeskbar() && !settings.SnakeSystemColorsDeskbar());
+	fSnakeWallTrackerCheckBox->SetValue(settings.SnakeWallpaperTracker() && !settings.SnakeSystemColorsTracker());
 	fSnakeSysDeskbarCheckBox->SetValue(settings.SnakeSystemColorsDeskbar());
 	fSnakeSysTrackerCheckBox->SetValue(settings.SnakeSystemColorsTracker());
 	fSnakeAllAppsCheckBox->SetValue(settings.SnakeAllApps());
@@ -1153,6 +1206,8 @@ SnakeSettingsView::RecordRevertSettings()
 	fSnakeArrows = settings.SnakeArrows();
 	fSnakeRound = settings.SnakeRoundCorners();
 	fSnakeDeskbarRound = settings.SnakeDeskbarRoundCorners();
+	fSnakeWallDeskbar = settings.SnakeWallpaperDeskbar();
+	fSnakeWallTracker = settings.SnakeWallpaperTracker();
 	fSnakeSysDeskbar = settings.SnakeSystemColorsDeskbar();
 	fSnakeSysTracker = settings.SnakeSystemColorsTracker();
 	fSnakeAllApps = settings.SnakeAllApps();
@@ -1170,6 +1225,8 @@ SnakeSettingsView::IsRevertable() const
 		|| fSnakeArrows != settings.SnakeArrows()
 		|| fSnakeRound != settings.SnakeRoundCorners()
 		|| fSnakeDeskbarRound != settings.SnakeDeskbarRoundCorners()
+		|| fSnakeWallDeskbar != settings.SnakeWallpaperDeskbar()
+		|| fSnakeWallTracker != settings.SnakeWallpaperTracker()
 		|| fSnakeSysDeskbar != settings.SnakeSystemColorsDeskbar()
 		|| fSnakeSysTracker != settings.SnakeSystemColorsTracker()
 		|| fSnakeAllApps != settings.SnakeAllApps()

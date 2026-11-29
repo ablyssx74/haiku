@@ -853,8 +853,7 @@ TExpandoMenuBar::DrawBackground(BRect updateRect)
 		// the lavender panel, and a dark rounded box under each program that shows its windows
 		rgb_color fill, box;
 		fBarView->PillColors(&fill, NULL, &box, NULL, NULL);
-		SetHighColor(fill);
-		FillRect(Bounds());
+		fBarView->FillPanel(this, Bounds(), fill);
 
 		SetDrawingMode(B_OP_ALPHA);
 		SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);

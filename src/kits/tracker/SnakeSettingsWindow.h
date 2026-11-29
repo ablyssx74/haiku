@@ -9,6 +9,7 @@
 #include <Window.h>
 
 
+class BFilePanel;
 class BTabView;
 
 
@@ -29,10 +30,14 @@ public:
 
 private:
 							SnakeSettingsWindow();
+	virtual					~SnakeSettingsWindow();
+			void			_Tell(const char* text);
 
 			BTabView*		fTabs;
 			SnakeSettingsView* fCore;
 			SnakeWallpaperView* fWallpaper;
+			BFilePanel*		fSavePanel;
+			BFilePanel*		fOpenPanel;
 			BView*				fPages[4];	// the page of each tab (what its scroll view holds)
 };
 

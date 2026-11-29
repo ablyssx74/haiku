@@ -31,12 +31,15 @@ static const bool kDefaultSnakeFlat = true;
 static const bool kDefaultSnakeLook = true;
 static const bool kDefaultSnakeRoundCorners = true;
 static const bool kDefaultSnakeDeskbarRoundCorners = true;
+static const bool kDefaultSnakeWallpaperDeskbar = true;
+static const bool kDefaultSnakeWallpaperTracker = true;
 static const bool kDefaultSnakeSystemColorsDeskbar = false;
 static const bool kDefaultSnakeSystemColorsTracker = false;
 static const bool kDefaultSnakeAllApps = true;
 static const bool kDefaultSnakeArrows = false;
 static const bool kDefaultSnakeSidePanel = true;
 static const bool kDefaultSnakeSidePanelTrash = true;
+static const int32 kDefaultSnakeSidePanelIconSize = 16;
 static const rgb_color kDefaultSnakeAccent = { 70, 110, 200, 255 };
 
 static const int32 kDefaultRecentApplications = 10;

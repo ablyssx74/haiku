@@ -83,9 +83,29 @@ SettingsLock()
 }
 
 static rgb_color sAccent = {70, 110, 200, 255};
+static bool sWallpaperPanel = false;
 static bool sTrail = true;
 static bool sFlat = true;
 static bigtime_t sLastCheck = 0;
+
+
+// The colour Tracker's Desktop found in the wallpaper (see BDeskWindow::SnakeUpdateWallpaperColor()).
+static bool
+ReadWallpaperColor(rgb_color* color)
+{
+	BPath path;
+	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK || path.Append("Tracker/SnakeWallpaperColor") != B_OK)
+		return false;
+	FILE* file = fopen(path.Path(), "r");
+	if (file == NULL)
+		return false;
+	unsigned long value = 0;
+	const bool found = fscanf(file, "0x%lx", &value) == 1;
+	fclose(file);
+	if (found)
+		*color = make_color((value >> 16) & 0xFF, (value >> 8) & 0xFF, value & 0xFF);
+	return found;
+}
 
 
 static void
@@ -104,6 +124,19 @@ RefreshSettings()
 	bool flat = tracker.SnakeFlat();
 	time_t modTime = 0;
 
+	// whether this program's colors follow the wallpaper: its own preference, hDesktop's while that runs
+	bool deskbar = false;
+	{
+		app_info info;
+		deskbar = be_app != NULL && be_app->GetAppInfo(&info) == B_OK
+			&& strcmp(info.signature, "application/x-vnd.Be-TSKB") == 0;
+	}
+	bool wallpaper = deskbar ? tracker.SnakeWallpaperDeskbar() : tracker.SnakeWallpaperTracker();
+	rgb_color wallpaperColor = { 0, 0, 0, 255 };
+	bool haveWallpaperColor = ReadWallpaperColor(&wallpaperColor);
+	// hDesktop's "Use System Colors" for its Selector/Deskbar Color goes for the Deskbar and Tracker too while it runs
+	bool systemColors = false;
+
 	BPath path;
 	if (be_roster != NULL && be_roster->IsRunning(kHDesktopSignature)
 		&& find_directory(B_USER_SETTINGS_DIRECTORY, &path) == B_OK
@@ -121,27 +154,52 @@ RefreshSettings()
 						packed & 0xFF);
 				}
 				bool value;
+				if (settings.FindBool("nav_use_system_colors", &value) == B_OK)
+					systemColors = value;
 				if (settings.FindBool("nav_snake_trail", &value) == B_OK)
 					trail = value;
 				if (settings.FindBool("nav_snake_flat", &value) == B_OK)
 					flat = value;
+				// (an hDesktop without the setting leaves the preference here as it is)
+				if (settings.FindBool("nav_follow_wallpaper", &value) == B_OK) {
+					wallpaper = value;
+					if (settings.FindInt32("nav_wallpaper_accent", &packed) == B_OK) {
+						wallpaperColor = make_color((packed >> 16) & 0xFF, (packed >> 8) & 0xFF, packed & 0xFF);
+						haveWallpaperColor = true;
+					} else
+						haveWallpaperColor = false;
+				}
 			}
 		}
 	}
+
+	if (wallpaper && haveWallpaperColor)
+		accent = wallpaperColor;
 
 	// Tracker and the Deskbar can take Haiku's own selection color in place of the SnakeTracker color
 	{
 		app_info info;
 		if (be_app != NULL && be_app->GetAppInfo(&info) == B_OK) {
 			const bool deskbar = strcmp(info.signature, "application/x-vnd.Be-TSKB") == 0;
-			if (deskbar ? tracker.SnakeSystemColorsDeskbar() : tracker.SnakeSystemColorsTracker())
+			if (systemColors || (deskbar ? tracker.SnakeSystemColorsDeskbar() : tracker.SnakeSystemColorsTracker()))
 				accent = ui_color(B_MENU_SELECTION_BACKGROUND_COLOR);
 		}
 	}
 
+	sWallpaperPanel = deskbar && wallpaper && !systemColors && !tracker.SnakeSystemColorsDeskbar();
 	sAccent = accent;
 	sTrail = trail;
 	sFlat = flat;
+}
+
+
+// Whether the Deskbar is to take the wallpaper behind it for its panel.
+bool
+WallpaperPanel()
+{
+	RefreshSettings();
+	BAutolock lock(SettingsLock());
+	return sWallpaperPanel;
 }
 
 

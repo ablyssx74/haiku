@@ -37,6 +37,7 @@ All rights reserved.
 #include <Roster.h>
 
 #include "PoseView.h"
+#include "SnakeCustomIcons.h"
 
 #include <algorithm>
 #include <functional>
@@ -2550,6 +2551,24 @@ BPoseView::MessageReceived(BMessage* message)
 		case kIdentifyEntry:
 			IdentifySelection(message->GetBool("force", false));
 			break;
+
+		case kSnakeEditTrashIcon:
+		{
+			BPose* pose = fSelectionList->FirstItem();
+			if (pose != NULL) {
+				SnakeIcons::ShowTrashIconWindow(message->GetBool("full", false),
+					*pose->TargetModel()->EntryRef());
+			}
+			break;
+		}
+
+		case kSnakeEditIcon:
+		{
+			BPose* pose = fSelectionList->FirstItem();
+			if (pose != NULL)
+				SnakeIcons::ShowItemIconWindow(*pose->TargetModel()->EntryRef());
+			break;
+		}
 
 		case kEditName:
 		{

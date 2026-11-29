@@ -11,6 +11,7 @@
 #include <Directory.h>
 #include <fs_info.h>
 #include <File.h>
+#include <fs_attr.h>
 #include <FindDirectory.h>
 #include <GroupLayout.h>
 #include <MenuItem.h>
@@ -29,10 +30,12 @@
 
 #include <vector>
 
+#include "Bitmaps.h"
 #include "Commands.h"
 #include "FSUtils.h"
 #include "ContainerWindow.h"
 #include "Model.h"
+#include "SnakeCustomIcons.h"
 #include "SnakeMenuItem.h"
 #include "SnakeSelector.h"
 #include "Tracker.h"
@@ -49,7 +52,58 @@ static const uint32 kRemoveFavorite = 'sfRm';
 static const uint32 kMoveFavorite = 'sfMv';
 static const uint32 kOpenInNewWindow = 'sfNw';
 static const uint32 kToggleTrash = 'sfTr';
-static const float kIconSize = 16;
+static const uint32 kEditIcon = 'sfIc';
+static const uint32 kIconSizeChosen = 'sfSz';
+static const int32 kIconSizes[] = { 16, 24, 32, 48, 64, 80, 96 };
+
+
+// the size of the icons, as chosen in the panel's menu
+static int32
+IconSize()
+{
+	return std::max((int32)16, std::min((int32)96, TrackerSettings().SnakeSidePanelIconSize()));
+}
+
+
+// the pictures chosen for the Trash's line: one while it is empty, one while it holds something
+static const char* const kTrashEmptyKey = "trash:empty";
+static const char* const kTrashFullKey = "trash:full";
+
+
+// A line's icon at that size: the one chosen for the line; else the one chosen for the folder; else the folder's own; else
+// the one chosen for all folders; else the system's. NULL when there is none.
+static BBitmap*
+LineIcon(const entry_ref& ref, bool trash, int32 size)
+{
+	BBitmap* bitmap = new BBitmap(BRect(0, 0, size - 1, size - 1), B_RGBA32);
+	BPath path(&ref);
+	if (trash) {
+		TTracker* tracker = dynamic_cast<TTracker*>(be_app);
+		const bool full = tracker != NULL && tracker->TrashFull();
+		if (SnakeIcons::DrawSideIcon(full ? kTrashFullKey : kTrashEmptyKey, bitmap)
+			|| SnakeIcons::DrawTrashIcon(full, bitmap))
+			return bitmap;
+	} else if (path.InitCheck() == B_OK && SnakeIcons::DrawSideIcon(path.Path(), bitmap))
+		return bitmap;
+	node_ref folder;
+	if (!trash && BEntry(&ref, true).GetNodeRef(&folder) == B_OK && SnakeIcons::DrawFolderIcon(folder, bitmap))
+		return bitmap;
+	if (!trash && SnakeIcons::HasTypeIcon("application/x-vnd.Be-directory")) {
+		BNode node(&ref);
+		attr_info attribute;
+		if (node.IsDirectory() && node.GetAttrInfo("BEOS:ICON", &attribute) != B_OK
+			&& node.GetAttrInfo("BEOS:L:STD_ICON", &attribute) != B_OK
+			&& SnakeIcons::DrawTypeIcon("application/x-vnd.Be-directory", bitmap))
+			return bitmap;
+	}
+	BNode node(&ref);
+	BNodeInfo info(&node);
+	if (node.InitCheck() != B_OK || info.InitCheck() != B_OK || info.GetTrackerIcon(bitmap, (icon_size)size) != B_OK) {
+		delete bitmap;
+		return NULL;
+	}
+	return bitmap;
+}
 
 
 // A line of the tree: a folder (a volume, or a folder on one), or the heading of a group. A folder that has not been
@@ -72,11 +126,7 @@ public:
 	{
 		if (ref != NULL) {
 			fRef = *ref;
-			fIcon = new BBitmap(BRect(0, 0, kIconSize - 1, kIconSize - 1), B_RGBA32);
-			if (BNodeInfo::GetTrackerIcon(ref, fIcon, (icon_size)(int)kIconSize) != B_OK) {
-				delete fIcon;
-				fIcon = NULL;
-			}
+			fIcon = LineIcon(fRef, false, IconSize());
 		}
 		if (heading || placeholder)
 			SetEnabled(false);
@@ -92,7 +142,8 @@ public:
 		BListItem::Update(owner, font);
 		font_height height;
 		font->GetHeight(&height);
-		SetHeight(std::max(ceilf(height.ascent + height.descent + height.leading) + 6, kIconSize + 6));
+		const float text = ceilf(height.ascent + height.descent + height.leading) + 6;
+		SetHeight(fIcon != NULL ? std::max(text, fIcon->Bounds().Height() + 7) : text);
 	}
 
 	virtual void DrawItem(BView* owner, BRect frame, bool complete)
@@ -133,8 +184,9 @@ public:
 		} else if (fIcon != NULL) {
 			owner->SetDrawingMode(B_OP_ALPHA);
 			owner->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
-			owner->DrawBitmap(fIcon, BPoint(x, frame.top + floorf((frame.Height() - kIconSize) / 2)));
-			x += kIconSize + 6;
+			const float size = fIcon->Bounds().Width() + 1;
+			owner->DrawBitmap(fIcon, BPoint(x, frame.top + floorf((frame.Height() - size) / 2)));
+			x += size + 6;
 		}
 
 		owner->SetDrawingMode(B_OP_OVER);
@@ -147,14 +199,11 @@ public:
 	// reads the icon again (the Trash's changes when it is filled or emptied); true if it is not the same now
 	bool ReloadIcon()
 	{
-		BNode node(&fRef);
-		BNodeInfo info(&node);
-		BBitmap* fresh = new BBitmap(BRect(0, 0, kIconSize - 1, kIconSize - 1), B_RGBA32);
-		if (node.InitCheck() != B_OK || info.InitCheck() != B_OK
-			|| info.GetTrackerIcon(fresh, (icon_size)(int)kIconSize) != B_OK) {
-			delete fresh;
+		if (fHeading || fPlaceholder || fHint)
 			return false;
-		}
+		BBitmap* fresh = LineIcon(fRef, fTrash, IconSize());
+		if (fresh == NULL)
+			return false;
 		if (fIcon != NULL && fIcon->BitsLength() == fresh->BitsLength()
 			&& memcmp(fIcon->Bits(), fresh->Bits(), fresh->BitsLength()) == 0) {
 			delete fresh;
@@ -225,7 +274,9 @@ public:
 		:
 		BOutlineListView("sidetree", B_SINGLE_SELECTION_LIST),
 		fTarget(target),
-		fProgrammatic(false)
+		fProgrammatic(false),
+		fIconSize(IconSize()),
+		fIconGeneration(SnakeIcons::Generation())
 	{
 		SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
 		SetLowUIColor(B_DOCUMENT_BACKGROUND_COLOR);
@@ -272,6 +323,28 @@ public:
 				break;
 			}
 		}
+	}
+
+	// the icons again, after another size or another picture was chosen (here or in another window)
+	void FollowIcons()
+	{
+		if (fIconSize == IconSize() && fIconGeneration == SnakeIcons::Generation())
+			return;
+		fIconSize = IconSize();
+		fIconGeneration = SnakeIcons::Generation();
+		BFont font;
+		GetFont(&font);
+		for (int32 i = 0; i < FullListCountItems(); i++) {
+			SideItem* item = dynamic_cast<SideItem*>(FullListItemAt(i));
+			if (item != NULL) {
+				item->ReloadIcon();
+				item->Update(this, &font);
+			}
+		}
+		// (setting the font lays the lines out again, and the scroll bar with them)
+		SetFont(&font);
+		Invalidate();
+		ScrollToSelection();
 	}
 
 	// the volumes again, after one was mounted or unmounted
@@ -468,6 +541,31 @@ public:
 					}
 				}
 				Invalidate();
+				break;
+			}
+
+			case kEditIcon:
+			{
+				const char* key;
+				const char* label;
+				entry_ref ref;
+				if (message->FindString("key", &key) == B_OK && message->FindString("label", &label) == B_OK
+					&& message->FindRef("shown", &ref) == B_OK) {
+					SnakeIcons::ShowSideIconWindow(key, label, ref, "The icon of this line in the side panel.",
+						message->GetInt32("resource", -1));
+				}
+				break;
+			}
+
+			case kIconSizeChosen:
+			{
+				int32 size;
+				if (message->FindInt32("size", &size) == B_OK) {
+					TrackerSettings settings;
+					settings.SetSnakeSidePanelIconSize(size);
+					settings.SaveSettings(false);
+					FollowIcons();
+				}
 				break;
 			}
 
@@ -735,6 +833,18 @@ private:
 			TTracker* tracker = dynamic_cast<TTracker*>(be_app);
 			menuItem->SetEnabled(tracker != NULL && tracker->TrashFull());
 			menu->AddItem(menuItem);
+			menu->AddItem(new SnakeSeparatorItem());
+			for (int full = 0; full < 2; full++) {
+				message = new BMessage(kEditIcon);
+				message->AddString("key", full != 0 ? kTrashFullKey : kTrashEmptyKey);
+				message->AddString("label", full != 0 ? "Trash, full" : "Trash, empty");
+				message->AddRef("shown", &item->Ref());
+				message->AddInt32("resource", full != 0 ? R_TrashFullIcon : R_TrashIcon);
+				menuItem = new SnakeMenuItem(full != 0 ? "Edit full icon" B_UTF8_ELLIPSIS
+					: "Edit empty icon" B_UTF8_ELLIPSIS, message);
+				menuItem->SetTarget(this);
+				menu->AddItem(menuItem);
+			}
 		} else if (usable) {
 		if (item->IsFavorite()) {
 			message = new BMessage(kRemoveFavorite);
@@ -773,6 +883,17 @@ private:
 		menuItem->SetTarget(this);
 		menu->AddItem(menuItem);
 
+		BPath chosen(&item->Ref());
+		if (chosen.InitCheck() == B_OK) {
+			message = new BMessage(kEditIcon);
+			message->AddString("key", chosen.Path());
+			message->AddString("label", item->Label());
+			message->AddRef("shown", &item->Ref());
+			menuItem = new SnakeMenuItem("Edit icon" B_UTF8_ELLIPSIS, message);
+			menuItem->SetTarget(this);
+			menu->AddItem(menuItem);
+		}
+
 		dev_t device;
 		if (_IsVolumeRoot(item->Ref(), &device) && _CanUnmount(device)) {
 			// only for disks that were connected: never the boot disk or anything that belongs to the system
@@ -789,6 +910,20 @@ private:
 		// the Trash line can be shown or hidden from anywhere in the panel
 		if (menu->CountItems() > 0)
 			menu->AddItem(new SnakeSeparatorItem());
+		SnakeMenu* sizes = new SnakeMenu("Icon size");
+		for (size_t i = 0; i < sizeof(kIconSizes) / sizeof(kIconSizes[0]); i++) {
+			message = new BMessage(kIconSizeChosen);
+			message->AddInt32("size", kIconSizes[i]);
+			BString label;
+			label << kIconSizes[i] << " px";
+			if (kIconSizes[i] == 16)
+				label << " (default)";
+			menuItem = new SnakeMenuItem(label.String(), message);
+			menuItem->SetTarget(this);
+			menuItem->SetMarked(IconSize() == kIconSizes[i]);
+			sizes->AddItem(menuItem);
+		}
+		menu->AddItem(new SnakeMenuItem(sizes));
 		menuItem = new SnakeMenuItem(TrackerSettings().SnakeSidePanelTrash() ? "Hide Trash" : "Show Trash",
 			new BMessage(kToggleTrash));
 		menuItem->SetTarget(this);
@@ -990,6 +1125,8 @@ private:
 
 	BHandler*	fTarget;
 	bool		fProgrammatic;
+	int32		fIconSize;
+	int32		fIconGeneration;
 };
 
 
@@ -1050,6 +1187,7 @@ TSidePanel::MessageReceived(BMessage* message)
 	switch (message->what) {
 		case kFollowFolder:
 		{
+			fTree->FollowIcons();
 			fTree->RefreshTrashIcon();
 			// the window shows another folder: the tree follows
 			const Model* model = fWindow->TargetModel();

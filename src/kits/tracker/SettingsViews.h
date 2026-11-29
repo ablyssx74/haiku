@@ -173,6 +173,8 @@ private:
 	BCheckBox* fSnakeArrowsCheckBox;
 	BCheckBox* fSnakeRoundCheckBox;
 	BCheckBox* fSnakeDeskbarRoundCheckBox;
+	BCheckBox* fSnakeWallDeskbarCheckBox;
+	BCheckBox* fSnakeWallTrackerCheckBox;
 	BCheckBox* fSnakeSysDeskbarCheckBox;
 	BCheckBox* fSnakeSysTrackerCheckBox;
 	BCheckBox* fSnakeAllAppsCheckBox;
@@ -186,6 +188,8 @@ private:
 	bool fSnakeArrows;
 	bool fSnakeRound;
 	bool fSnakeDeskbarRound;
+	bool fSnakeWallDeskbar;
+	bool fSnakeWallTracker;
 	bool fSnakeSysDeskbar;
 	bool fSnakeSysTracker;
 	bool fSnakeAllApps;

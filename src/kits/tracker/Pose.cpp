@@ -34,6 +34,7 @@ All rights reserved.
 
 
 #include "Pose.h"
+#include "SnakeCustomIcons.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -439,6 +440,17 @@ BPose::EditPreviousWidget(BPoseView* poseView)
 }
 
 
+// What a pose's icon is drawn for: what a link leads to, unless an icon was chosen for the link itself.
+static Model*
+IconModel(const BPose* pose)
+{
+	Model* model = pose->TargetModel();
+	if (model->IsSymLink() && SnakeIcons::HasFolderIcon(*model->NodeRef()))
+		return model;
+	return pose->ResolvedModel();
+}
+
+
 bool
 BPose::PointInPose(const BPoseView* poseView, BPoint where) const
 {
@@ -451,7 +463,7 @@ BPose::PointInPose(const BPoseView* poseView, BPoint where) const
 	if (rect.Contains(where)) {
 		// clicked on icon
 		return IconCache::sIconCache->IconHitTest(where - location,
-			ResolvedModel(), kNormalIcon, poseView->IconSize());
+			IconModel(this), kNormalIcon, poseView->IconSize());
 	} else {
 		// clicked on file name
 		BTextWidget* widget = WidgetFor(poseView->FirstColumn()->AttrHash());
@@ -746,7 +758,7 @@ BPose::WidgetFor(BColumn* column, BPoseView* poseView, ModelNodeLazyOpener& open
 void
 BPose::DrawIcon(BPoint where, BView* view, BSize size, bool drawUnselected)
 {
-	IconCache::sIconCache->Draw(ResolvedModel(), view, where,
+	IconCache::sIconCache->Draw(IconModel(this), view, where,
 		fIsSelected && !drawUnselected ? kSelectedIcon : kNormalIcon, size, true);
 
 	if (fPercent != -1)

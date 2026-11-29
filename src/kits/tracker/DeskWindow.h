@@ -38,6 +38,8 @@ All rights reserved.
 #include <Shelf.h>
 #include <set>
 
+#include <String.h>
+
 #include "ContainerWindow.h"
 #include "DesktopPoseView.h"
 
@@ -69,6 +71,7 @@ public:
 
 	// The Deskbar's rounded corners (SnakeTracker): the wallpaper's pixels under the rectangles asked for
 	void SnakeCornerPixels(const BMessage* request, BMessage* reply);
+	void SnakeUpdateWallpaperColor();
 
 	virtual bool ShouldHaveDraggableFolderIcon() { return false; };
 
@@ -79,6 +82,7 @@ protected:
 	virtual void MessageReceived(BMessage*);
 
 private:
+	BString fSnakeWallpaperLine;		// (what SnakeWallpaperColor was last written with)
 	void InitAddOnsList(bool);
 	void ApplyShortcutPreferences(bool);
 
