@@ -1,8 +1,11 @@
-# snaketracker 1.0.82
+# snaketracker 1.0.83
 
 Tracker, Deskbar and menus with the hDesktop "snake trail" look.
 
 ## What's new
+- **No more white dot from a hidden Deskbar.** With hDesktop's "Hide the Deskbar", a dot flashed in the screen's top left corner when a program such as Tracker opened or closed: the Deskbar put its hidden window back there each time it laid itself out. It stays out of sight now.
+
+Since 1.0.82 (if you skipped it):
 - **Tracker has Haiku's own icon again** (in the Deskbar's list and in hDesktop's dock), so that icon themes and your own choice start from it. The snake stays in the Deskbar's header.
 - **A theme can bring an icon for Tracker** (a picture named `tracker` in its `tracker` folder); **My icons** brings yours back.
 - **Automatically adjust Desktop font color is on by default**, also if you used SnakeTracker before, unless your saved settings have it off (SnakeTracker Settings > Core settings).

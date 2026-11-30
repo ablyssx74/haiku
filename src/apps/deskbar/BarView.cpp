@@ -881,6 +881,13 @@ TBarView::SizeWindow(BRect screenFrame)
 void
 TBarView::PositionWindow(BRect screenFrame)
 {
+	// Hidden, the window is one pixel in size, and another program may have moved it off the screen (hDesktop's "Hide the
+	// Deskbar"). It stays there when the Deskbar lays itself out again, as for a program that starts or quits: put back in
+	// its corner it showed there as a white dot until it was moved away once more.
+	if (fBarApp->Settings()->autoHide && IsHidden() && !fDragRegion->IsDragging()
+		&& !screenFrame.Intersects(Window()->Frame()))
+		return;
+
 	float windowWidth;
 	float windowHeight;
 	GetPreferredWindowSize(screenFrame, &windowWidth, &windowHeight);
@@ -968,6 +975,11 @@ TBarView::_ChangeState(BMessage* message)
 
 	if (stateChanged || vertSwap)
 		static_cast<TBarWindow*>(Window())->SetSizeLimits();
+
+	// (asked for another place: a hidden window that was off the screen comes back, to be put there)
+	if ((vertSwap || leftSwap || topSwap || stateChanged)
+		&& !(BScreen(Window())).Frame().Intersects(Window()->Frame()))
+		Window()->MoveTo(B_ORIGIN);
 
 	if (vertSwap && fExpandoMenuBar != NULL) {
 		if (Vertical()) {
