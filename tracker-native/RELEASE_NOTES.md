@@ -1,10 +1,13 @@
-# snaketracker 1.0.79
+# snaketracker 1.0.80
 
 Tracker, Deskbar and menus with the hDesktop "snake trail" look.
 
 ## What's new
+- **Muted wallpapers give a color too.** With a wallpaper where no color stands out, such as a dark misty picture, "follow wallpaper colors" gave up and the chosen color was used instead. The tint the picture has most of is taken now. A black and white picture still leaves your chosen color.
+- **Otherwise the same as 1.0.79.**
+
+Since 1.0.79 (if you skipped it):
 - **The SVG wallpaper stays put.** With "follow wallpaper colors" on, as it is by default, the SVG wallpaper took the color it is drawn in from itself, and was drawn again in another color every few seconds. It is drawn in your chosen color again (the SnakeTracker color, hDesktop's selector color while hDesktop runs, or the system's selection color). Tracker and the Deskbar can still follow the wallpaper.
-- **Otherwise the same as 1.0.78.**
 
 Since 1.0.78 (if you skipped it):
 **Colors that follow the wallpaper**
@@ -300,4 +303,4 @@ Since 1.0.17 (if you skipped it):
 - **Flat selector.** The selector is a single flat colour inside the outline. The light top edge and dark bottom edge are still available: turn off **Tracker preferences > Windows > Flat menu selector** to bring them back. The setting applies to Tracker and Deskbar menus, to every program's menus when SnakeControlLook is the control look, to menu bar titles and to the seam between submenu windows. hDesktop can override it with its `nav_snake_flat` setting while it runs.
 
 ## Install
-Two packages are attached: `snaketracker-1.0.79-1-x86_64.hpkg` for 64-bit Haiku and `snaketracker-1.0.79-1-x86_gcc2.hpkg` for 32-bit Haiku (gcc 2 / hybrid). Download the one for your system and install it **for the whole system**, not for "home". A home install is silently ignored, because the file that tells Haiku to start the new Tracker and Deskbar is only read from the system location.
+Two packages are attached: `snaketracker-1.0.80-1-x86_64.hpkg` for 64-bit Haiku and `snaketracker-1.0.80-1-x86_gcc2.hpkg` for 32-bit Haiku (gcc 2 / hybrid). Download the one for your system and install it **for the whole system**, not for "home". A home install is silently ignored, because the file that tells Haiku to start the new Tracker and Deskbar is only read from the system location.
