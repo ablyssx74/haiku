@@ -1,10 +1,38 @@
-# snaketracker 1.0.80
+# snaketracker 1.0.81
 
 Tracker, Deskbar and menus with the hDesktop "snake trail" look.
 
 ## What's new
+**Icon themes**
+- **Icon theme** (SnakeTracker Settings > Core settings, now at the top) changes the icons of files, folders, disks and the Trash. **My icons** brings back the ones you had before, with those you picked yourself, and **Haiku icons** gives the ones the system came with. The [?] says who made the chosen theme. hDesktop 1.4.5 has the same menu, and the two share the choice.
+- A theme covers **every kind of text, audio, video and image file**: a kind the theme has no icon of its own for takes the theme's icon for its group.
+- **Themes of your own:** a folder in `~/config/settings/IconThemes` with a `theme.info` file appears in the menu. Its pictures can be HVIF, PNG or SVG; HVIF stays sharp in every program.
+- **Get themes** downloads the theme package (Nuvola, IcOsX, Gartoon and Kids) from hDesktop's releases on GitHub, shows its SHA-256 checksum next to the expected one, and installs it only when you press Install.
+- **Removing SnakeTracker** with a theme chosen puts your own icons ("My icons") back, unless hDesktop 1.4.5 or later stays installed to change them with. An update leaves the theme as it is.
+
+**Desktop icons**
+- **Arrange the Desktop automatically.** The Desktop's **Arrange** menu marks the layout last chosen (In Columns or In Rows), and has **Arrange automatically**: the icons are put in that order again when files or disks come and go, an icon is dragged, or the screen changes.
+
+**Desktop names**
+- **Automatically adjust Desktop font color:** each name on the Desktop is light or dark according to the wallpaper under it. It is on for someone new to SnakeTracker; if you used SnakeTracker before, switch it on in Core settings.
+- **Font Face** (Bold, Italic and Shadow, each switched on or off by itself) and **Font Type** for the names on the Desktop.
+
+**Deskbar Tweaks**
+- The "Custom HVIF Icons" tab is now called **Deskbar Tweaks**, and its icons can be SVG or PNG pictures as well as HVIF (which is still preferred).
+- **A taller Deskbar header for new users:** it starts 32 pixels taller for someone new to SnakeTracker. Your own setting stays as it is (SnakeTracker Settings > Deskbar Tweaks).
+
+**Tracker**
+- **Tracker preferences for new users:** someone new to SnakeTracker starts with "Show folder location in title tab", "Single window navigation", "Show navigator" and "Hide dotfiles" switched on. If you used SnakeTracker before, your settings stay as they are.
+
+**Fixed**
+- **No more flashes of a black line between menus.** With rounded menus on Haiku, the menu windows now have no border at all; it was only hidden before, and showed whenever the cover came late.
+- **The snake trail stays still while a menu scrolls.** Where a long menu met the one it came from, the trail jumped about with every step. It is left out while the menu scrolls and returns when it stops.
+- **Divider lines clear the snake trail.** With "Raised Snake look" off, the lines between groups of menu items ran across the trail. They now stop short of both edges.
+- **The Deskbar menu's folders take your folder icon.** With an icon of your own chosen for all folders ("Edit icon" on a folder), Applications, Demos, Desktop applets and Preferences in the Deskbar menu kept the usual one. They show yours now.
+- **Query templates keep a chosen icon.** Tracker put its own icon back on that kind of file every time it started, over one from a theme or from "Edit icon".
+
+Since 1.0.80 (if you skipped it):
 - **Muted wallpapers give a color too.** With a wallpaper where no color stands out, such as a dark misty picture, "follow wallpaper colors" gave up and the chosen color was used instead. The tint the picture has most of is taken now. A black and white picture still leaves your chosen color.
-- **Otherwise the same as 1.0.79.**
 
 Since 1.0.79 (if you skipped it):
 - **The SVG wallpaper stays put.** With "follow wallpaper colors" on, as it is by default, the SVG wallpaper took the color it is drawn in from itself, and was drawn again in another color every few seconds. It is drawn in your chosen color again (the SnakeTracker color, hDesktop's selector color while hDesktop runs, or the system's selection color). Tracker and the Deskbar can still follow the wallpaper.
@@ -303,4 +331,4 @@ Since 1.0.17 (if you skipped it):
 - **Flat selector.** The selector is a single flat colour inside the outline. The light top edge and dark bottom edge are still available: turn off **Tracker preferences > Windows > Flat menu selector** to bring them back. The setting applies to Tracker and Deskbar menus, to every program's menus when SnakeControlLook is the control look, to menu bar titles and to the seam between submenu windows. hDesktop can override it with its `nav_snake_flat` setting while it runs.
 
 ## Install
-Two packages are attached: `snaketracker-1.0.80-1-x86_64.hpkg` for 64-bit Haiku and `snaketracker-1.0.80-1-x86_gcc2.hpkg` for 32-bit Haiku (gcc 2 / hybrid). Download the one for your system and install it **for the whole system**, not for "home". A home install is silently ignored, because the file that tells Haiku to start the new Tracker and Deskbar is only read from the system location.
+Two packages are attached: `snaketracker-1.0.81-1-x86_64.hpkg` for 64-bit Haiku and `snaketracker-1.0.81-1-x86_gcc2.hpkg` for 32-bit Haiku (gcc 2 / hybrid). Download the one for your system and install it **for the whole system**, not for "home". A home install is silently ignored, because the file that tells Haiku to start the new Tracker and Deskbar is only read from the system location.

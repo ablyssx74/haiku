@@ -326,8 +326,10 @@ TTracker::InitMimeTypes()
 	InstallMimeIfNeeded(B_QUERY_MIMETYPE, R_QueryDirIcon,
 		"Be Query", "Query to locate items on disks.", kTrackerSignature);
 
+	// (no long description: an empty one is not kept, so asking for it installed this kind again, icon and all, at every
+	// start, over the icon of a theme or one the user chose)
 	InstallMimeIfNeeded(B_QUERY_TEMPLATE_MIMETYPE, R_QueryTemplateIcon,
-		"Be Query template", "", kTrackerSignature);
+		"Be Query template", NULL, kTrackerSignature);
 
 	InstallMimeIfNeeded(B_LINK_MIMETYPE, R_BrokenLinkIcon, "Symbolic link",
 		"Link to another item in the file system.", kTrackerSignature);

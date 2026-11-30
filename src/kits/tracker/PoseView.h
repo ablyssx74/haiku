@@ -42,6 +42,7 @@ All rights reserved.
 // trimming
 
 
+#include "SnakeDeskFont.h"
 #include "AttributeStream.h"
 #include "ContainerWindow.h"
 #include "Model.h"
@@ -209,6 +210,7 @@ public:
 	font_height FontInfo() const;
 		// returns height, descent, etc.
 	float FontHeight() const;
+	const BFont* LabelFont() const;
 	float ListElemHeight() const;
 	float ListOffset() const;
 
@@ -1015,6 +1017,9 @@ BPoseView::ViewMode() const
 inline font_height
 BPoseView::FontInfo() const
 {
+	// (the Desktop's names may have a font of their own)
+	if (IsDesktopView() && SnakeDeskFont::Font() != NULL)
+		return SnakeDeskFont::Info();
 	return sFontInfo;
 }
 
@@ -1022,7 +1027,18 @@ BPoseView::FontInfo() const
 inline float
 BPoseView::FontHeight() const
 {
+	if (IsDesktopView() && SnakeDeskFont::Font() != NULL)
+		return SnakeDeskFont::Height();
 	return sFontHeight;
+}
+
+
+inline const BFont*
+BPoseView::LabelFont() const
+{
+	if (IsDesktopView() && SnakeDeskFont::Font() != NULL)
+		return SnakeDeskFont::Font();
+	return be_plain_font;
 }
 
 

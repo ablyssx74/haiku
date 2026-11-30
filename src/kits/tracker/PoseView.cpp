@@ -758,7 +758,7 @@ float
 BPoseView::StringWidth(const char* str) const
 {
 	return BPrivate::gWidthBuffer->StringWidth(str, 0, (int32)strlen(str),
-		be_plain_font);
+		LabelFont());
 }
 
 
@@ -767,7 +767,7 @@ BPoseView::StringWidth(const char* str, int32 len) const
 {
 	ASSERT(strlen(str) == (uint32)len);
 
-	return BPrivate::gWidthBuffer->StringWidth(str, 0, len, be_plain_font);
+	return BPrivate::gWidthBuffer->StringWidth(str, 0, len, LabelFont());
 }
 
 
@@ -1055,12 +1055,12 @@ BPoseView::SetIconPoseHeight()
 	switch (ViewMode()) {
 		case kIconMode:
 			// IconSize should already be set in MessageReceived()
-			fIconPoseHeight = IconSizeInt() + sFontHeight;
+			fIconPoseHeight = IconSizeInt() + FontHeight();
 			break;
 
 		case kMiniIconMode:
 			fViewState->SetIconSize(B_MINI_ICON);
-			fIconPoseHeight = std::max((float)IconSizeInt(), sFontHeight);
+			fIconPoseHeight = std::max((float)IconSizeInt(), FontHeight());
 			break;
 
 		case kListMode:
@@ -1734,6 +1734,8 @@ BPoseView::AddPosesCompleted()
 	// another window size or an old layout don't leave them scattered or out of view (not on the Desktop)
 	if (ViewMode() != kListMode && !IsDesktopView() && !IsFilePanel())
 		Cleanup(true, false);
+	else if (IsDesktopView())
+		ScheduleArrange();
 
 	UpdateScrollRange();
 	HideBarberPole();
@@ -3600,11 +3602,11 @@ BPoseView::NewFolder(const BMessage* message)
 
 // Choosing the icon or mini icon view, or another icon size, puts all the icons in order on the grid, sorted as the
 // window is sorted, as a file manager does: the icons were only ever scattered by where they happened to be saved.
-// (Not on the Desktop, where icons stay where they are put.)
+// (On the Desktop icons stay where they are put, unless "Arrange automatically" is chosen in its Arrange menu.)
 void
 BPoseView::ScheduleArrange(bool keepView)
 {
-	if (ViewMode() == kListMode || IsDesktopView() || IsFilePanel())
+	if (ViewMode() == kListMode || IsFilePanel() || (IsDesktopView() && !TrackerSettings().SnakeDeskAutoArrange()))
 		return;
 
 	// (asked for again while one is waiting: the waiting one starts over; the view is only reset when every ask
@@ -3630,8 +3632,20 @@ BPoseView::_ArrangeAfterViewModeChange()
 void
 BPoseView::_ArrangeIcons(bool keepView)
 {
-	if (ViewMode() == kListMode || IsDesktopView() || IsFilePanel())
+	if (ViewMode() == kListMode || IsFilePanel())
 		return;
+
+	if (IsDesktopView()) {
+		TrackerSettings settings;
+		if (!settings.SnakeDeskAutoArrange() || HidePoses())
+			return;
+		ArrangeIcons(settings.SnakeDeskArrange() != 2, true);
+		// kept at once, so that the arrangement is there after a restart too
+		BDeskWindow* window = dynamic_cast<BDeskWindow*>(Window());
+		if (window != NULL)
+			window->SaveDesktopPoseLocations();
+		return;
+	}
 
 	Cleanup(true, keepView);
 }
@@ -5765,6 +5779,10 @@ BPoseView::FSNotification(const BMessage* message)
 
 		case B_DEVICE_MOUNTED:
 		{
+			// a disk's icon comes to the Desktop: put in order with the rest, if they are arranged automatically
+			if (IsDesktopView())
+				ScheduleArrange();
+
 			if (message->FindInt32("new device", &device) != B_OK)
 				break;
 
@@ -5801,6 +5819,8 @@ BPoseView::FSNotification(const BMessage* message)
 		}
 
 		case B_DEVICE_UNMOUNTED:
+			if (IsDesktopView())
+				ScheduleArrange();
 			if (message->FindInt32("device", &device) == B_OK) {
 				ASSERT(targetModel != NULL);
 				if (targetModel->NodeRef()->device == device) {

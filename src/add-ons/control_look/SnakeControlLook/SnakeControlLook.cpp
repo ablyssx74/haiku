@@ -1751,10 +1751,42 @@ MakeSeeThrough(BWindow* window)
 }
 
 
-// A menu window that was made see-through and now shows a menu that is not drawn that way.
+// Haiku (no compositor to ask): a menu's window can lose its border once it is on the screen (made without one it never
+// shows). The system's one pixel black border round a menu then needs no windows over it, which showed it for a moment
+// whenever they came late or went away.
+static const window_feel kMenuFeel = (window_feel)1025;
+
+
+static bool
+BorderlessMenuWindow(BWindow* window)
+{
+	return window != NULL && window->Feel() == kMenuFeel && window->Look() == B_NO_BORDER_WINDOW_LOOK
+		&& dlsym(RTLD_DEFAULT, "is_composited_desktop") == NULL;
+}
+
+
+// Takes the border off, on Haiku; false when the window keeps it.
+static bool
+MakeBorderless(BWindow* window)
+{
+	if (BorderlessMenuWindow(window))
+		return true;
+	if (window == NULL || window->Feel() != kMenuFeel || window->Look() != B_BORDERED_WINDOW_LOOK
+		|| dlsym(RTLD_DEFAULT, "is_composited_desktop") != NULL)
+		return false;
+	SetMenuLook(window, B_NO_BORDER_WINDOW_LOOK);
+	return true;
+}
+
+
+// A menu window that lost its border and now shows a menu that is not drawn that way (the windows are used again).
 static void
 RestoreBorder(BWindow* window)
 {
+	if (BorderlessMenuWindow(window)) {
+		SetMenuLook(window, B_BORDERED_WINDOW_LOOK);
+		return;
+	}
 	if (!SeeThroughWindow(window))
 		return;
 	window->SetFlags(window->Flags() & ~kSeeThroughFlag);
@@ -2218,7 +2250,8 @@ static void
 PlaceFrame(BMenu* menu)
 {
 	BWindow* window = menu->Window();
-	if (window == NULL || window->IsHidden() || SeeThroughWindow(window))
+	// (without a border there is nothing round the window to cover, and a cover would hide what is beside it)
+	if (window == NULL || window->IsHidden() || SeeThroughWindow(window) || BorderlessMenuWindow(window))
 		return;
 	// a menu joined to the Deskbar's bar or to a menu bar's title runs along that window on one side
 	bool onLeft;
@@ -2400,7 +2433,9 @@ DrawPillBase(BMenu* menu)
 		menu->PopState();
 		return;
 	}
-	RestoreBorder(menu->Window());
+	// rounded menus go without the window's border; square ones keep it as their outline
+	if (!RoundMenu(menu) || !MakeBorderless(menu->Window()))
+		RestoreBorder(menu->Window());
 
 	menu->PushState();
 	menu->SetDrawingMode(B_OP_COPY);
@@ -2489,6 +2524,12 @@ OverlapParent(BMenu* menu, const ParentLink& link)
 	// only the small gap between the windows; anything else is some other geometry and is left alone
 	if (kShiftSideways && fabsf(delta) >= 1.0f && fabsf(delta) <= 24.0f)
 		window->MoveBy(delta, 0);
+	// without borders the pixel the system left between the two for them is closed
+	if (BorderlessMenuWindow(window) && parentMenu != NULL && BorderlessMenuWindow(parentMenu->Window())) {
+		const float gap = parentOnLeft ? (parentRight + 1.0f) - frame.left : (parentLeft - 1.0f) - frame.right;
+		if (fabsf(gap) >= 1.0f && fabsf(gap) <= 3.0f)
+			window->MoveBy(gap, 0);
+	}
 	// the window opens a pixel below its parent's row; it is lifted so that its first row lines up with the parent's
 	const float lift = frame.top - link.rowTop;
 	if (lift >= 1.0f && lift <= 3.0f)
@@ -3250,6 +3291,98 @@ ShadeSoon(BMenu* menu, const BRect& drawn)
 	window->PostMessage('SnSh');
 }
 
+// A menu being scrolled: its items move under a window that stays. A trail drawn from the parent's row to the open or lit row
+// would be copied along with the items and then drawn again elsewhere, bouncing where the two menus meet: it is left out
+// until the menu has been still for a moment.
+struct SnakeScroll {
+	float		top;
+	bigtime_t	at;			// when it last moved; 0: not yet
+	bool		waiting;	// a thread is waiting for it to be still
+	BMessenger	menu;
+};
+static const bigtime_t kScrollStill = 250000;
+
+
+static std::map<BMenu*, SnakeScroll>&
+Scrolls()
+{
+	static std::map<BMenu*, SnakeScroll>* scrolls = new std::map<BMenu*, SnakeScroll>();
+	return *scrolls;
+}
+
+
+// draws the menu once more, with its trail, when it has come to rest
+static int32
+DrawWhenStill(void* data)
+{
+	BMessenger menu;
+	for (;;) {
+		snooze(50000);
+		BAutolock lock(LinkLock());
+		SnakeScroll& scroll = Scrolls()[static_cast<BMenu*>(data)];
+		if (system_time() - scroll.at < kScrollStill)
+			continue;
+		scroll.waiting = false;
+		menu = scroll.menu;
+		break;
+	}
+	// (a menu that has closed meanwhile cannot be locked any more)
+	if (menu.LockTargetWithTimeout(500000) == B_OK) {
+		BLooper* looper = NULL;
+		BView* view = dynamic_cast<BView*>(menu.Target(&looper));
+		if (view != NULL)
+			view->Invalidate();
+		if (looper != NULL)
+			looper->Unlock();
+	}
+	return 0;
+}
+
+
+// Whether the menu has just been scrolled; called as it is drawn.
+static bool
+Scrolling(BMenu* menu)
+{
+	const float top = menu->Bounds().top;
+	bool moved = false, start = false, scrolling = false;
+	{
+		BAutolock lock(LinkLock());
+		std::map<BMenu*, SnakeScroll>::iterator found = Scrolls().find(menu);
+		if (found == Scrolls().end()) {
+			SnakeScroll fresh;
+			fresh.top = top;
+			fresh.at = 0;
+			fresh.waiting = false;
+			Scrolls()[menu] = fresh;
+			return false;
+		}
+		SnakeScroll& scroll = found->second;
+		if (scroll.top != top) {
+			scroll.top = top;
+			scroll.at = system_time();
+			moved = true;
+			if (!scroll.waiting) {
+				scroll.waiting = true;
+				scroll.menu = BMessenger(menu);
+				start = true;
+			}
+		}
+		scrolling = scroll.at != 0 && system_time() - scroll.at < kScrollStill;
+	}
+	// what the scroll copied along with the items is drawn over, the whole menu
+	if (moved)
+		menu->Invalidate();
+	if (start) {
+		thread_id thread = spawn_thread(DrawWhenStill, "snake trail rest", B_DISPLAY_PRIORITY, menu);
+		if (thread < 0 || resume_thread(thread) != B_OK) {
+			BAutolock lock(LinkLock());
+			Scrolls()[menu].waiting = false;
+		}
+	}
+	return scrolling;
+}
+
+
 
 static void
 DrawTrail(BMenu* menu, const BRect& updateRect, bool pill = false)
@@ -3354,6 +3487,9 @@ DrawTrail(BMenu* menu, const BRect& updateRect, bool pill = false)
 			link.rowBottom = link.rowTop + 1;
 		}
 	}
+	// (while it scrolls: no trail from the parent's row to the lit row and no tabs. The windows that cover the border between the
+	// two menus stay, as they do not move with the items: without them the border showed as a black line down the parent.)
+	const bool scrolling = Scrolling(menu) && !deskbarRoot;
 	if (pill && link.valid && !deskbarRoot) {
 		OverlapParent(menu, link);
 		EnsureOverlapFilter(menu->Window());
@@ -3418,7 +3554,7 @@ DrawTrail(BMenu* menu, const BRect& updateRect, bool pill = false)
 		ownBottom = bottom;
 		hasOwn = true;
 
-		const bool onTrail = link.valid;
+		const bool onTrail = link.valid && !scrolling;
 		const bool childEdge = open;
 		bool cutTop = top < 0, cutBottom = bottom > h;
 		float t = std::max(top, 0.0f), b = std::min(bottom, (float)h);
@@ -3443,7 +3579,7 @@ DrawTrail(BMenu* menu, const BRect& updateRect, bool pill = false)
 	// the bulge: a tab of the selector outside the edge away from the neighbouring menu
 	if (kBulge && !pill) {
 		BRect row;
-		if (hasOwn && ownBottom > ownTop && ownTop >= 0 && ownBottom <= h)
+		if (!scrolling && hasOwn && ownBottom > ownTop && ownTop >= 0 && ownBottom <= h)
 			row = menu->ConvertToScreen(selected->Frame());
 		if (row.IsValid()) {
 			BRect frame = menu->Window()->Frame();
@@ -3511,7 +3647,7 @@ DrawTrail(BMenu* menu, const BRect& updateRect, bool pill = false)
 	// the elbow bar down the edge that faces the parent, from the parent's row to our own
 	if (link.valid) {
 		float top = pTop, bottom = pBottom;
-		if (hasOwn && ownBottom > ownTop) {
+		if (hasOwn && ownBottom > ownTop && !scrolling) {
 			top = std::min(top, ownTop);
 			bottom = std::max(bottom, ownBottom);
 		}
@@ -3587,7 +3723,7 @@ DrawTrail(BMenu* menu, const BRect& updateRect, bool pill = false)
 				Piece q = {(float)w - barW, top, barW, bottom - top, barR, rt, rb, barR};
 				p = q;
 			}
-			if (pill) {
+			if (pill && !scrolling) {
 				TrailBar bar;
 				bar.valid = true;
 				bar.onRight = !parentOnLeft;
@@ -3596,8 +3732,9 @@ DrawTrail(BMenu* menu, const BRect& updateRect, bool pill = false)
 				BAutolock lock(LinkLock());
 				TrailBars()[menu] = bar;
 			}
-			pieces.push_back(p);
-			if (hasOwn && ownBottom > ownTop) {
+			if (!scrolling)
+				pieces.push_back(p);
+			if (hasOwn && ownBottom > ownTop && !scrolling) {
 				float ex = parentOnLeft ? barW : w - barW;
 				int dx = parentOnLeft ? 1 : -1;
 				if (top < ownTop - 0.5f && (!pill || top < pTop - tol)) {
@@ -3620,7 +3757,8 @@ DrawTrail(BMenu* menu, const BRect& updateRect, bool pill = false)
 	// the vertical part hangs into the parent menu, where it runs past the parent's row
 	if (kVBulge && !pill) {
 		bool placed = false;
-		if (link.valid && !deskbarRoot && hasOwn && ownBottom > ownTop && (ownTop < pTop - 0.5f || ownBottom > pBottom + 0.5f)) {
+		if (link.valid && !scrolling && !deskbarRoot && hasOwn && ownBottom > ownTop
+			&& (ownTop < pTop - 0.5f || ownBottom > pBottom + 0.5f)) {
 			float eTop = std::min(ownTop, pTop), eBottom = std::max(ownBottom, pBottom);
 			float sy0 = menu->ConvertToScreen(BPoint(0, eTop + vt)).y;
 			float sy1 = menu->ConvertToScreen(BPoint(0, eBottom + vt)).y - 1;

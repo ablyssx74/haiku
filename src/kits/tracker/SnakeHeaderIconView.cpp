@@ -1,5 +1,5 @@
 /*
- * The Custom HVIF Icons tab: see SnakeHeaderIconView.h.
+ * The Deskbar Tweaks tab: see SnakeHeaderIconView.h.
  */
 
 
@@ -36,6 +36,7 @@
 #include <StringView.h>
 #include <View.h>
 
+#include "SnakeCustomIcons.h"
 #include "SnakeHeader.h"
 #include "SnakeSelector.h"
 
@@ -65,26 +66,6 @@ static const float kPreviewBaseHeight = 28;
 static const float kPreviewBaseIcon = 24;
 
 
-// the bytes of an HVIF file (the caller frees them); NULL when it is not a vector icon
-static uint8*
-ReadIcon(const char* path, size_t* _size)
-{
-	BFile file(path, B_READ_ONLY);
-	off_t size;
-	if (file.InitCheck() != B_OK || file.GetSize(&size) != B_OK || size < 4 || size > kMostIconBytes)
-		return NULL;
-	uint8* data = (uint8*)malloc((size_t)size);
-	if (data == NULL)
-		return NULL;
-	if (file.Read(data, (size_t)size) != size || memcmp(data, "ncif", 4) != 0) {
-		free(data);
-		return NULL;
-	}
-	*_size = (size_t)size;
-	return data;
-}
-
-
 // the icon the Deskbar shows now, at size pixels: the user's file, else the snake (NULL if neither can be drawn)
 static BBitmap*
 CurrentIcon(int32 size)
@@ -96,14 +77,8 @@ CurrentIcon(int32 size)
 	}
 	BPath path;
 	if (HeaderIconPath(&path)) {
-		size_t length;
-		uint8* data = ReadIcon(path.Path(), &length);
-		if (data != NULL) {
-			const status_t status = BIconUtils::GetVectorIcon(data, length, bitmap);
-			free(data);
-			if (status == B_OK)
-				return bitmap;
-		}
+		if (SnakeIcons::DrawPictureFile(path.Path(), bitmap))
+			return bitmap;
 	}
 	BFile file(kDefaultIconFile, B_READ_ONLY);
 	BAppFileInfo info(&file);
@@ -125,14 +100,8 @@ TrackerIcon(int32 size)
 	}
 	BPath path;
 	if (TrackerIconPath(&path)) {
-		size_t length;
-		uint8* data = ReadIcon(path.Path(), &length);
-		if (data != NULL) {
-			const status_t status = BIconUtils::GetVectorIcon(data, length, bitmap);
-			free(data);
-			if (status == B_OK)
-				return bitmap;
-		}
+		if (SnakeIcons::DrawPictureFile(path.Path(), bitmap))
+			return bitmap;
 	}
 	app_info info;
 	if (be_app != NULL && be_app->GetAppInfo(&info) == B_OK) {
@@ -146,21 +115,17 @@ TrackerIcon(int32 size)
 }
 
 
-// the copy of a chosen HVIF file at target (made only when the file is a vector icon: an alert says so when it is not)
+// the copy of a chosen icon (HVIF, SVG, PNG...) at target; an alert says so when no icon can be read from the file. The
+// copy keeps the name it always had, which ends in ".hvif": what it holds is told by its contents.
 static bool
 CopyIcon(const entry_ref& ref, const BPath& target)
 {
-	BEntry entry(&ref, true);
-	BPath source;
+	void* data = NULL;
 	size_t length = 0;
-	uint8* data = NULL;
-	if (entry.GetPath(&source) == B_OK)
-		data = ReadIcon(source.Path(), &length);
-	BBitmap test(BRect(0, 0, 31, 31), B_RGBA32);
-	if (data == NULL || BIconUtils::GetVectorIcon(data, length, &test) != B_OK) {
-		free(data);
-		BAlert* alert = new BAlert(B_TRANSLATE("Custom icon"), B_TRANSLATE("That file is not a vector (HVIF) icon."),
-			B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL, B_STOP_ALERT);
+	BString problem;
+	if (!SnakeIcons::LoadPicture(ref, &data, &length, &problem)) {
+		BAlert* alert = new BAlert(B_TRANSLATE("Custom icon"), problem.String(), B_TRANSLATE("OK"), NULL, NULL,
+			B_WIDTH_AS_USUAL, B_STOP_ALERT);
 		alert->Go(NULL);
 		return false;
 	}
@@ -183,7 +148,9 @@ public:
 		if (node->IsDirectory() || node->IsSymLink())
 			return true;
 		const size_t length = strlen(ref->name);
-		return length > 5 && strcasecmp(ref->name + length - 5, ".hvif") == 0;
+		return (length > 5 && strcasecmp(ref->name + length - 5, ".hvif") == 0)
+			|| (length > 4 && (strcasecmp(ref->name + length - 4, ".svg") == 0
+				|| strcasecmp(ref->name + length - 4, ".png") == 0));
 	}
 };
 
@@ -401,7 +368,7 @@ SnakeHeaderIconView::SnakeHeaderIconView()
 			.Add(valign)
 			.AddGlue()
 			.End()
-		.Add(new BStringView("note", B_TRANSLATE("The icon grows with the header. Choose an HVIF (vector icon) file.")))
+		.Add(new BStringView("note", B_TRANSLATE("The icon grows with the header. Choose an HVIF (preferred vector icon), or SVG, PNG file.")))
 		.Add(new BSeparatorView(B_HORIZONTAL))
 		.Add(trackerTitle)
 		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING)
@@ -557,7 +524,7 @@ SnakeHeaderIconView::MessageReceived(BMessage* message)
 			if (fPanel == NULL) {
 				fPanel = new BFilePanel(B_OPEN_PANEL, new BMessenger(this), NULL, B_FILE_NODE, false, NULL,
 					new IconFileFilter(), true);
-				fPanel->Window()->SetTitle(B_TRANSLATE("Choose a vector icon"));
+				fPanel->Window()->SetTitle(B_TRANSLATE("Choose an HVIF, SVG or PNG icon"));
 			}
 			fPanel->Show();
 			break;
@@ -579,7 +546,7 @@ SnakeHeaderIconView::MessageReceived(BMessage* message)
 				BMessage picked(kMsgTrackerPicked);
 				fTrackerPanel = new BFilePanel(B_OPEN_PANEL, new BMessenger(this), NULL, B_FILE_NODE, false, &picked,
 					new IconFileFilter(), true);
-				fTrackerPanel->Window()->SetTitle(B_TRANSLATE("Choose a vector icon for Tracker"));
+				fTrackerPanel->Window()->SetTitle(B_TRANSLATE("Choose an icon for Tracker"));
 			}
 			fTrackerPanel->Show();
 			break;

@@ -18,7 +18,7 @@ CXXLIBS  := $(if $(GCC2),,-lsupc++ -lstdc++)   # gcc 2 links its own libstdc++ (
 
 TRACKER_SRCS := $(filter-out $(KIT)/FilePanel.cpp,$(wildcard $(KIT)/*.cpp))
 # libtracker.so's own list (see src/kits/tracker/Jamfile) -- the wildcard above is trimmed to it below.
-LISTED := SidePanel SnakeCustomIcons SnakeSelector SnakeMenuItem SnakeWallpaperView SnakeWorkspacesView SnakeHeaderIconView SnakeSettingsWindow SnakeFade AttributeStream AutoMounterSettings BackgroundImage Bitmaps ContainerWindow CountView DeskWindow \
+LISTED := SidePanel SnakeCustomIcons SnakeDeskFont SnakeSelector SnakeMenuItem SnakeWallpaperView SnakeWorkspacesView SnakeHeaderIconView SnakeSettingsWindow SnakeFade AttributeStream AutoMounterSettings BackgroundImage Bitmaps ContainerWindow CountView DeskWindow \
   DesktopPoseView DraggableContainerIcon DialogPane DirMenu EntryIterator FBCPadding FSClipboard FSUndoRedo \
   FSUtils FavoritesMenu FilePanel FilePanelPriv FindPanel GroupedMenu IconCache IconMenuItem LiveMenu \
   MimeTypeList MiniMenuField Model MountMenu Navigator NavMenu NodePreloader NodeWalker OpenWithWindow \
@@ -144,7 +144,13 @@ $(OUT)/snaketracker_server: snaketracker_server.cpp snaketracker_server.rdef VER
 	rc -o $(OUT)/snaketracker_server.rsrc snaketracker_server.rdef
 	xres -o $@ $(OUT)/snaketracker_server.rsrc
 	mimeset -f $@ >/dev/null 2>&1 || true
-server: $(OUT)/snaketracker_server $(OUT)/SnakeTrackerUpdateHelper
+server: $(OUT)/snaketracker_server $(OUT)/SnakeTrackerUpdateHelper $(OUT)/SnakeTrackerIconRestore
+
+# Run when the package is removed: puts the user's own icons back if an icon theme is applied.
+$(OUT)/SnakeTrackerIconRestore: snaketracker_icon_restore.cpp $(KIT)/SnakeIconTheme.h
+	@mkdir -p $(OUT)
+	$(SERVER_CXX) -O2 -Wall -Wno-multichar -I$(DEV)/headers/private/interface -I$(DEV)/headers/private/shared -I$(KIT) -o $@ snaketracker_icon_restore.cpp -lbe -ltranslation -lshared $(SERVER_LIBS)
+	mimeset -f $@ >/dev/null 2>&1 || true
 
 # The window that offers an update of SnakeTracker, downloads and installs it (built like the server).
 $(OUT)/SnakeTrackerUpdateHelper: snaketracker_update.cpp snaketracker_update.rdef
@@ -195,7 +201,10 @@ package: all app look server
 	rm -rf $(PKG)
 	mkdir -p $(PKG)/apps/SnakeTracker/lib $(PKG)/add-ons/control_look $(PKG)/data/user_launch $(PKG)/servers \
 		$(PKG)/documentation/packages/snaketracker
-	cp $(OUT)/Tracker $(OUT)/Deskbar $(OUT)/SnakeTrackerUpdateHelper $(PKG)/apps/SnakeTracker/
+	cp $(OUT)/Tracker $(OUT)/Deskbar $(OUT)/SnakeTrackerUpdateHelper $(OUT)/SnakeTrackerIconRestore $(PKG)/apps/SnakeTracker/
+	mkdir -p $(PKG)/boot/pre-uninstall
+	cp package/icon_restore.sh $(PKG)/boot/pre-uninstall/snaketracker-icons.sh
+	chmod 755 $(PKG)/boot/pre-uninstall/snaketracker-icons.sh
 	cp $(OUT)/snaketracker_server $(PKG)/servers/
 	cp $(OUT)/libtracker.so $(PKG)/apps/SnakeTracker/lib/
 	cp $(OUT)/SnakeControlLook $(PKG)/add-ons/control_look/

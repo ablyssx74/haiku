@@ -35,7 +35,13 @@ All rights reserved.
 
 #include "SettingsViews.h"
 
+#include <Alert.h>
+#include <Application.h>
+#include <Bitmap.h>
 #include <Box.h>
+#include <IconUtils.h>
+#include <Messenger.h>
+#include <PopUpMenu.h>
 #include <OS.h>
 #include <Path.h>
 #include <Entry.h>
@@ -49,6 +55,7 @@ All rights reserved.
 #include <ColorControl.h>
 #include <ControlLook.h>
 #include <LayoutBuilder.h>
+#include <MenuBar.h>
 #include <math.h>
 #include <Locale.h>
 #include <MenuField.h>
@@ -57,10 +64,12 @@ All rights reserved.
 #include <PopUpMenu.h>
 #include <RadioButton.h>
 #include <StringView.h>
+#include <image.h>
 
 #include "Commands.h"
 #include "DeskWindow.h"
 #include "Model.h"
+#include "SnakeIconTheme.h"
 #include "Tracker.h"
 #include "TrackerDefaults.h"
 #include "WidgetAttributeText.h"
@@ -848,6 +857,125 @@ HelpMark(const char* text)
 }
 
 
+// The picture of Haiku's Appearance preferences (an HVIF icon), shown beside "Icon theme:".
+static const uint8 kAppearanceIcon[] = {
+	0x6e, 0x63, 0x69, 0x66, 0x05, 0x05, 0x00, 0x02, 0x01, 0x06, 0x02, 0x3a, 0xb0, 0x9c, 0x38, 0x72,
+	0x75, 0xba, 0x11, 0xfb, 0x3c, 0x46, 0x90, 0x48, 0x52, 0x30, 0x4a, 0x0d, 0xe3, 0x00, 0xff, 0xe7,
+	0xdc, 0xff, 0xe2, 0x9c, 0x7a, 0x02, 0x00, 0x02, 0x04, 0x3c, 0x23, 0x3c, 0x3a, 0xf0, 0x73, 0xbe,
+	0x44, 0x20, 0x3f, 0x4b, 0xd1, 0x4a, 0x79, 0xeb, 0x41, 0x7f, 0xf5, 0x0d, 0xf1, 0xf6, 0xff, 0xcb,
+	0x7b, 0x82, 0x88, 0xac, 0x67, 0xd4, 0xf2, 0xf7, 0xf9, 0xb1, 0xff, 0xb4, 0xbd, 0xd7, 0x97, 0x04,
+	0x01, 0x6b, 0x05, 0xff, 0x0c, 0x06, 0x09, 0xbf, 0x2e, 0x03, 0x4c, 0x52, 0x4c, 0x52, 0x50, 0x52,
+	0x58, 0x50, 0xc8, 0x6d, 0xc7, 0x73, 0x5c, 0x4a, 0x60, 0x40, 0x60, 0x44, 0x60, 0x3c, 0x5e, 0x3a,
+	0x5c, 0x3c, 0xcb, 0x50, 0xbf, 0xba, 0x5e, 0x3e, 0xca, 0x9e, 0xc1, 0x1f, 0x58, 0x4a, 0x50, 0x54,
+	0x4e, 0xc8, 0x19, 0xc4, 0x90, 0xc7, 0x4d, 0xc6, 0x28, 0x06, 0x06, 0x2f, 0x0f, 0x32, 0x3a, 0x3a,
+	0x3c, 0x3c, 0x3a, 0x40, 0x34, 0xbf, 0x59, 0x35, 0x42, 0x32, 0x42, 0x30, 0x44, 0x42, 0x36, 0x44,
+	0x32, 0xc0, 0x40, 0xbc, 0x5a, 0x38, 0x3e, 0x3e, 0x3e, 0x38, 0x3e, 0x06, 0x07, 0xa2, 0x2b, 0x30,
+	0x58, 0x36, 0x3a, 0x5c, 0x40, 0x5a, 0x44, 0x5a, 0x44, 0x5a, 0x48, 0x5a, 0x46, 0x50, 0x3a, 0x48,
+	0x02, 0x04, 0xb4, 0x4b, 0x2f, 0xb5, 0x17, 0x2d, 0xb3, 0x7f, 0x31, 0xb3, 0xe5, 0x3a, 0xb3, 0xe5,
+	0x38, 0xb3, 0xe5, 0x3c, 0xb9, 0x93, 0x42, 0xb8, 0xc7, 0x44, 0xba, 0x5f, 0x40, 0xb9, 0x93, 0x35,
+	0xba, 0x5f, 0x37, 0xb8, 0xc7, 0x33, 0x02, 0x04, 0xbe, 0xa7, 0x3c, 0xbf, 0x73, 0x3a, 0xbd, 0xdb,
+	0x3e, 0xbe, 0xa7, 0x48, 0xbe, 0x26, 0xc1, 0xed, 0xbf, 0x73, 0x4c, 0xc4, 0xd4, 0x50, 0xc4, 0x08,
+	0x52, 0xc5, 0x64, 0xc5, 0x8f, 0xc4, 0xd4, 0x42, 0xc5, 0xa0, 0x44, 0xc4, 0x08, 0x40, 0x02, 0x04,
+	0x36, 0x3e, 0xbd, 0x35, 0x3e, 0x32, 0x3e, 0x2c, 0x4c, 0x28, 0x48, 0x30, 0x50, 0xbd, 0xdb, 0xc4,
+	0x3b, 0xbd, 0x0f, 0xc5, 0x07, 0xbe, 0x2c, 0xc3, 0xea, 0xbd, 0x60, 0xc2, 0x0f, 0xbd, 0x47, 0xc3,
+	0x05, 0xbd, 0x86, 0xc0, 0x96, 0x06, 0x0b, 0xee, 0xec, 0x2e, 0x30, 0x46, 0x26, 0x4a, 0x26, 0x46,
+	0x26, 0x4c, 0x28, 0x4e, 0x26, 0x52, 0x24, 0x50, 0x28, 0x54, 0x2c, 0x2c, 0x58, 0x28, 0x56, 0x30,
+	0x5a, 0x34, 0x56, 0x38, 0x5c, 0x34, 0x5c, 0x3c, 0x5c, 0x3c, 0x58, 0x44, 0x5a, 0xc0, 0x37, 0xcb,
+	0x3c, 0x48, 0x56, 0x3c, 0x4a, 0x04, 0x03, 0x2e, 0x24, 0xb8, 0x7a, 0x3e, 0xb5, 0xbd, 0x3a, 0xb4,
+	0x25, 0x42, 0xb7, 0x55, 0x42, 0x2e, 0x04, 0x03, 0x2e, 0x4e, 0x42, 0x5a, 0x32, 0x56, 0x34, 0x5e,
+	0x30, 0x5e, 0x3a, 0x02, 0x02, 0x26, 0x30, 0x28, 0x30, 0x22, 0x30, 0x26, 0x36, 0x24, 0x36, 0x2a,
+	0x36, 0x02, 0x02, 0x41, 0x3e, 0x43, 0x3e, 0x3d, 0x3e, 0x40, 0x46, 0x3e, 0x46, 0x44, 0x46, 0x02,
+	0x02, 0x4b, 0x49, 0x4c, 0x4c, 0x4b, 0x4b, 0x48, 0x4e, 0x4b, 0x4e, 0x4c, 0x4f, 0x07, 0x0a, 0x03,
+	0x03, 0x00, 0x01, 0x02, 0x00, 0x0a, 0x00, 0x04, 0x03, 0x04, 0x07, 0x08, 0x10, 0x01, 0x17, 0x84,
+	0x20, 0x04, 0x0a, 0x02, 0x02, 0x03, 0x04, 0x00, 0x0a, 0x00, 0x01, 0x06, 0x00, 0x0a, 0x00, 0x01,
+	0x05, 0x10, 0x01, 0x17, 0x84, 0x00, 0x04, 0x0a, 0x01, 0x01, 0x05, 0x00, 0x0a, 0x04, 0x03, 0x09,
+	0x0a, 0x0b, 0x00,
+};
+
+
+class AppearancePicture : public BView {
+public:
+	AppearancePicture()
+		:
+		BView("appearance picture", B_WILL_DRAW),
+		fBitmap(new BBitmap(BRect(0, 0, 31, 31), B_RGBA32))
+	{
+		if (fBitmap->InitCheck() != B_OK
+			|| BIconUtils::GetVectorIcon(kAppearanceIcon, sizeof(kAppearanceIcon), fBitmap) != B_OK) {
+			delete fBitmap;
+			fBitmap = NULL;
+		}
+		SetExplicitMinSize(BSize(31, 31));
+		SetExplicitMaxSize(BSize(31, 31));
+	}
+
+	virtual ~AppearancePicture()
+	{
+		delete fBitmap;
+	}
+
+	virtual void AttachedToWindow()
+	{
+		AdoptParentColors();
+	}
+
+	virtual void Draw(BRect)
+	{
+		if (fBitmap == NULL)
+			return;
+		SetDrawingMode(B_OP_ALPHA);
+		SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+		DrawBitmap(fBitmap, B_ORIGIN);
+	}
+
+private:
+	BBitmap* fBitmap;
+};
+
+
+static const uint32 kSnakeIconTheme = 'ssIt';
+static const uint32 kSnakeIconThemeDone = 'ssId';
+static const uint32 kSnakeGetThemes = 'ssGt';
+
+
+// "Get themes": the program that also brings updates (beside Tracker's own file) fetches the icon theme package.
+static bool
+StartThemeDownload()
+{
+	app_info info;
+	BPath tracker;
+	if (be_app == NULL || be_app->GetAppInfo(&info) != B_OK || tracker.SetTo(&info.ref) != B_OK
+		|| tracker.GetParent(&tracker) != B_OK || tracker.Append("SnakeTrackerUpdateHelper") != B_OK
+		|| !BEntry(tracker.Path()).Exists())
+		return false;
+	const char* arguments[] = { tracker.Path(), "--themes", NULL };
+	const thread_id thread = load_image(2, arguments, const_cast<const char**>(environ));
+	return thread >= 0 && resume_thread(thread) == B_OK;
+}
+
+
+// An icon theme is applied by a thread of its own: it writes many icons, and Tracker is told when they are there.
+struct IconThemeJob {
+	BString		name;
+	BMessenger	view;
+};
+
+
+static int32
+ApplyIconTheme(void* data)
+{
+	IconThemeJob* job = (IconThemeJob*)data;
+	int failed = 0;
+	const status_t result = IconThemes::Apply(job->name.String(), &failed);
+	BMessage done(kSnakeIconThemeDone);
+	done.AddInt32("result", result);
+	done.AddInt32("failed", failed);
+	job->view.SendMessage(&done);
+	delete job;
+	return 0;
+}
+
+
 // Restarts Tracker and the Deskbar (these builds): a helper that outlives them starts both again, then the Deskbar is told to
 // quit and Tracker ends itself.
 static void
@@ -893,6 +1021,9 @@ SnakeSettingsView::SnakeSettingsView()
 	fSnakeAccentControl(NULL),
 	fSnakeAccentSwatch(NULL),
 	fRestartButton(NULL),
+	fIconThemeField(NULL),
+	fIconThemeHelp(NULL),
+	fApplyingIcons(false),
 	fSnakeLook(kDefaultSnakeLook),
 	fSnakeTrail(kDefaultSnakeTrail),
 	fSnakeFlat(kDefaultSnakeFlat),
@@ -901,6 +1032,7 @@ SnakeSettingsView::SnakeSettingsView()
 	fSnakeDeskbarRound(kDefaultSnakeDeskbarRoundCorners),
 	fSnakeWallDeskbar(kDefaultSnakeWallpaperDeskbar),
 	fSnakeWallTracker(kDefaultSnakeWallpaperTracker),
+	fSnakeAutoDeskText(kDefaultSnakeAutoDeskText),
 	fSnakeSysDeskbar(kDefaultSnakeSystemColorsDeskbar),
 	fSnakeSysTracker(kDefaultSnakeSystemColorsTracker),
 	fSnakeAllApps(kDefaultSnakeAllApps),
@@ -922,6 +1054,41 @@ SnakeSettingsView::SnakeSettingsView()
 		B_TRANSLATE("Follow wallpaper colors for Deskbar"), new BMessage(kSnakeWallDeskbarChanged));
 	fSnakeWallTrackerCheckBox = new BCheckBox("",
 		B_TRANSLATE("Follow wallpaper colors for Tracker"), new BMessage(kSnakeWallTrackerChanged));
+	fSnakeAutoDeskTextCheckBox = new BCheckBox("",
+		B_TRANSLATE("Automatically adjust Desktop font color"), new BMessage(kSnakeAutoDeskTextChanged));
+	// (Bold, Italic and Shadow each switch on and off by themselves: the field names those that are on)
+	BPopUpMenu* faces = new BPopUpMenu("desktop face", false, false);
+	{
+		const char* const labels[4] = { B_TRANSLATE("Regular"), B_TRANSLATE("Bold"), B_TRANSLATE("Italic"),
+			B_TRANSLATE("Shadow") };
+		for (int32 i = 0; i < 4; i++) {
+			BMessage* message = new BMessage(kSnakeDeskFontChanged);
+			message->AddInt32("face", i);
+			faces->AddItem(new BMenuItem(labels[i], message));
+			if (i == 0)
+				faces->AddSeparatorItem();
+		}
+	}
+	fSnakeDeskFaceField = new BMenuField("desktop face", B_TRANSLATE("Font Face:"), faces);
+	fSnakeDeskFaceField->SetToolTip(B_TRANSLATE("For the names under the Desktop's icons."));
+	BPopUpMenu* families = new BPopUpMenu("desktop font");
+	{
+		BMessage* system = new BMessage(kSnakeDeskFontChanged);
+		system->AddString("family", "");
+		families->AddItem(new BMenuItem(B_TRANSLATE("System font"), system));
+		families->AddSeparatorItem();
+		const int32 count = count_font_families();
+		for (int32 i = 0; i < count; i++) {
+			font_family family;
+			if (get_font_family(i, &family) != B_OK)
+				continue;
+			BMessage* message = new BMessage(kSnakeDeskFontChanged);
+			message->AddString("family", family);
+			families->AddItem(new BMenuItem(family, message));
+		}
+	}
+	fSnakeDeskFontField = new BMenuField("desktop font", B_TRANSLATE("Font Type:"), families);
+	fSnakeDeskFontField->SetToolTip(B_TRANSLATE("For the names under the Desktop's icons."));
 	fSnakeSysDeskbarCheckBox = new BCheckBox("",
 		B_TRANSLATE("Use system colors for Deskbar"), new BMessage(kSnakeSysDeskbarChanged));
 	fSnakeSysTrackerCheckBox = new BCheckBox("",
@@ -936,9 +1103,24 @@ SnakeSettingsView::SnakeSettingsView()
 	fRestartButton = new BButton("", B_TRANSLATE("Restart\nSnakeTracker"),
 		new BMessage(kSnakeRestart));
 
+	BPopUpMenu* themes = new BPopUpMenu("icon themes");
+	fIconThemeField = new BMenuField("icon theme", B_TRANSLATE("Icon theme:"), themes);
+	fIconThemeHelp = HelpMark("");
+	fGetThemesButton = new BButton("get themes", B_TRANSLATE("Get themes" B_UTF8_ELLIPSIS),
+		new BMessage(kSnakeGetThemes));
+	fGetThemesButton->SetToolTip(B_TRANSLATE("Downloads the icon theme package from hDesktop's releases on GitHub."));
+
 	const float spacing = be_control_look->DefaultItemSpacing();
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
+		.AddGroup(B_HORIZONTAL, spacing)
+			.Add(new AppearancePicture())
+			.Add(fIconThemeField)
+			.Add(fIconThemeHelp)
+			.Add(fGetThemesButton)
+			.AddGlue()
+			.End()
+		.AddStrut(spacing)
 		.AddGroup(B_VERTICAL, 0)
 			// (settings that belong together share a row)
 			.AddGrid(spacing, 0)
@@ -975,6 +1157,16 @@ SnakeSettingsView::SnakeSettingsView()
 				.AddGroup(B_HORIZONTAL, spacing / 2, 0, 5).Add(fSnakeArrowsCheckBox)
 					.Add(HelpMark(B_TRANSLATE("Shows the arrow buttons at the ends of scroll bars.")))
 					.AddGlue().End()
+				.AddGroup(B_HORIZONTAL, spacing / 2, 1, 5).Add(fSnakeAutoDeskTextCheckBox)
+					.Add(HelpMark(B_TRANSLATE("The names under the Desktop's icons are dark where the\nwallpaper behind them is light, and light where it is dark.")))
+					.AddGlue().End()
+				.End()
+			.AddGroup(B_HORIZONTAL, 0)
+				.AddGrid(spacing, spacing / 2)
+					.AddMenuField(fSnakeDeskFaceField, 0, 0)
+					.AddMenuField(fSnakeDeskFontField, 0, 1)
+					.End()
+				.AddGlue()
 				.End()
 			.AddGroup(B_HORIZONTAL, spacing / 2)
 				.Add(new BStringView("", B_TRANSLATE("SnakeTracker color:")))
@@ -1005,11 +1197,132 @@ SnakeSettingsView::AttachedToWindow()
 	fSnakeDeskbarRoundCheckBox->SetTarget(this);
 	fSnakeWallDeskbarCheckBox->SetTarget(this);
 	fSnakeWallTrackerCheckBox->SetTarget(this);
+	fSnakeAutoDeskTextCheckBox->SetTarget(this);
+	fSnakeDeskFaceField->Menu()->SetTargetForItems(this);
+	fSnakeDeskFontField->Menu()->SetTargetForItems(this);
+	fGetThemesButton->SetTarget(this);
 	fSnakeSysDeskbarCheckBox->SetTarget(this);
 	fSnakeSysTrackerCheckBox->SetTarget(this);
 	fSnakeAllAppsCheckBox->SetTarget(this);
 	fSnakeAccentControl->SetTarget(this);
 	fRestartButton->SetTarget(this);
+	_FillIconThemes();
+}
+
+
+// The marks in the "Font Face" menu, and in the field the names of those that are on.
+void
+SnakeSettingsView::_ShowDeskFace()
+{
+	TrackerSettings settings;
+	const bool on[3] = { settings.SnakeDeskBold(), settings.SnakeDeskItalic(), settings.SnakeDeskShadow() };
+	BMenu* menu = fSnakeDeskFaceField->Menu();
+	BString label;
+	// (the menu: Regular, a separator, then the three)
+	for (int32 i = 0; i < 3; i++) {
+		BMenuItem* item = menu->ItemAt(i + 2);
+		if (item == NULL)
+			continue;
+		item->SetMarked(on[i]);
+		if (on[i]) {
+			if (label.Length() > 0)
+				label << ", ";
+			label << item->Label();
+		}
+	}
+	BMenuItem* regular = menu->ItemAt(0);
+	if (regular != NULL) {
+		regular->SetMarked(label.Length() == 0);
+		if (label.Length() == 0)
+			label = regular->Label();
+	}
+	BMenuItem* shown = fSnakeDeskFaceField->MenuBar()->ItemAt(0);
+	if (shown != NULL)
+		shown->SetLabel(label.String());
+}
+
+
+// The themes there are, with the one applied marked; the [?] says what that one is and who made it.
+void
+SnakeSettingsView::_FillIconThemes()
+{
+	BMenu* menu = fIconThemeField->Menu();
+	while (menu->CountItems() > 0)
+		delete menu->RemoveItem((int32)0);
+
+	const BString current = IconThemes::Current();
+	BString help;
+	const char* const names[2] = { "", IconThemes::kStock };
+	const char* const labels[2] = { B_TRANSLATE("My icons"), B_TRANSLATE("Haiku icons") };
+	const char* const notes[2] = {
+		B_TRANSLATE("The icons you had before choosing a theme,\nwith those you picked yourself."),
+		B_TRANSLATE("The icons the system came with.") };
+	for (int i = 0; i < 2; i++) {
+		BMessage* message = new BMessage(kSnakeIconTheme);
+		message->AddString("name", names[i]);
+		BMenuItem* item = new BMenuItem(labels[i], message);
+		menu->AddItem(item);
+		if (current == names[i]) {
+			item->SetMarked(true);
+			help = notes[i];
+		}
+	}
+	const std::vector<IconThemes::Theme> found = IconThemes::List();
+	if (!found.empty())
+		menu->AddSeparatorItem();
+	for (size_t i = 0; i < found.size(); i++) {
+		BMessage* message = new BMessage(kSnakeIconTheme);
+		message->AddString("name", found[i].name);
+		BMenuItem* item = new BMenuItem(found[i].name.String(), message);
+		menu->AddItem(item);
+		if (current == found[i].name) {
+			item->SetMarked(true);
+			help = found[i].comment;
+			help << "\nBy " << found[i].author;
+			if (found[i].license.Length() > 0)
+				help << "\n" << found[i].license;
+		}
+	}
+	help << "\n\n" << B_TRANSLATE("Changes the icons of files, folders, disks and the Trash,\n"
+		"for SnakeTracker, hDesktop and other programs.\n\"My icons\" brings yours back.");
+	fIconThemeHelp->SetToolTip(help.String());
+	menu->SetTargetForItems(this);
+}
+
+
+// the "Font Face" menu and the list of fonts as the settings are
+void
+SnakeSettingsView::_ShowDeskFont()
+{
+	TrackerSettings settings;
+	_ShowDeskFace();
+	BMenu* menu = fSnakeDeskFontField->Menu();
+	BMenuItem* item = menu->ItemAt(0);
+	for (int32 i = 1; i < menu->CountItems(); i++) {
+		if (strcmp(menu->ItemAt(i)->Label(), settings.SnakeDeskFont()) == 0)
+			item = menu->ItemAt(i);
+	}
+	if (item != NULL)
+		item->SetMarked(true);
+}
+
+
+void
+SnakeSettingsView::_ChooseIconTheme(const char* name)
+{
+	if (fApplyingIcons || IconThemes::Current() == name)
+		return;
+	IconThemeJob* job = new IconThemeJob;
+	job->name = name;
+	job->view = BMessenger(this);
+	thread_id thread = spawn_thread(ApplyIconTheme, "icon theme", B_NORMAL_PRIORITY, job);
+	if (thread < 0 || resume_thread(thread) != B_OK) {
+		delete job;
+		_FillIconThemes();
+		return;
+	}
+	fApplyingIcons = true;
+	fIconThemeField->SetEnabled(false);
 }
 
 
@@ -1064,6 +1377,38 @@ SnakeSettingsView::MessageReceived(BMessage* message)
 			Window()->PostMessage(kSettingsContentsModified);
 			break;
 
+		case kSnakeDeskFontChanged:
+		{
+			int32 face = -1;
+			if (message->FindInt32("face", &face) == B_OK) {
+				if (face == 0) {
+					settings.SetSnakeDeskBold(false);
+					settings.SetSnakeDeskItalic(false);
+					settings.SetSnakeDeskShadow(false);
+				} else if (face == 1)
+					settings.SetSnakeDeskBold(!settings.SnakeDeskBold());
+				else if (face == 2)
+					settings.SetSnakeDeskItalic(!settings.SnakeDeskItalic());
+				else if (face == 3)
+					settings.SetSnakeDeskShadow(!settings.SnakeDeskShadow());
+				_ShowDeskFace();
+			}
+			const char* family = NULL;
+			if (message->FindString("family", &family) == B_OK)
+				settings.SetSnakeDeskFont(family);
+			// (the Desktop measures and draws its names again)
+			be_app->PostMessage('SnDf');
+			Window()->PostMessage(kSettingsContentsModified);
+			break;
+		}
+
+		case kSnakeAutoDeskTextChanged:
+			settings.SetSnakeAutoDeskText(fSnakeAutoDeskTextCheckBox->Value() == 1);
+			// (the Desktop draws its names again)
+			be_app->PostMessage('SnIt');
+			Window()->PostMessage(kSettingsContentsModified);
+			break;
+
 		case kSnakeWallTrackerChanged:
 			settings.SetSnakeWallpaperTracker(fSnakeWallTrackerCheckBox->Value() == 1);
 			if (fSnakeWallTrackerCheckBox->Value() == 1) {
@@ -1106,6 +1451,39 @@ SnakeSettingsView::MessageReceived(BMessage* message)
 			RestartSnakeTracker();
 			break;
 
+		case kSnakeGetThemes:
+			if (!StartThemeDownload()) {
+				(new BAlert("", B_TRANSLATE("The download program (SnakeTrackerUpdateHelper) was not found."),
+					B_TRANSLATE("OK")))->Go(NULL);
+			}
+			break;
+
+		case kSnakeIconTheme:
+		{
+			const char* name = NULL;
+			if (message->FindString("name", &name) == B_OK)
+				_ChooseIconTheme(name);
+			break;
+		}
+
+		case kSnakeIconThemeDone:
+		{
+			fApplyingIcons = false;
+			fIconThemeField->SetEnabled(true);
+			_FillIconThemes();
+			const status_t result = message->GetInt32("result", B_OK);
+			const int32 failed = message->GetInt32("failed", 0);
+			if (result != B_OK || failed > 0) {
+				BString text;
+				if (result != B_OK)
+					text << B_TRANSLATE("The icons could not be changed: ") << strerror(result);
+				else
+					text << failed << B_TRANSLATE(" icons could not be written.");
+				(new BAlert("", text.String(), B_TRANSLATE("OK")))->Go(NULL);
+			}
+			break;
+		}
+
 		default:
 			_inherited::MessageReceived(message);
 			break;
@@ -1125,6 +1503,12 @@ SnakeSettingsView::SetDefaults()
 	settings.SetSnakeDeskbarRoundCorners(kDefaultSnakeDeskbarRoundCorners);
 	settings.SetSnakeWallpaperDeskbar(kDefaultSnakeWallpaperDeskbar);
 	settings.SetSnakeWallpaperTracker(kDefaultSnakeWallpaperTracker);
+	settings.SetSnakeAutoDeskText(kNewUserSnakeAutoDeskText);
+	settings.SetSnakeDeskBold(false);
+	settings.SetSnakeDeskItalic(false);
+	settings.SetSnakeDeskShadow(false);
+	settings.SetSnakeDeskFont("");
+	be_app->PostMessage('SnDf');
 	settings.SetSnakeSystemColorsDeskbar(kDefaultSnakeSystemColorsDeskbar);
 	settings.SetSnakeSystemColorsTracker(kDefaultSnakeSystemColorsTracker);
 	settings.SetSnakeAllApps(kDefaultSnakeAllApps);
@@ -1145,6 +1529,9 @@ SnakeSettingsView::IsDefaultable() const
 		|| settings.SnakeDeskbarRoundCorners() != kDefaultSnakeDeskbarRoundCorners
 		|| settings.SnakeWallpaperDeskbar() != kDefaultSnakeWallpaperDeskbar
 		|| settings.SnakeWallpaperTracker() != kDefaultSnakeWallpaperTracker
+		|| settings.SnakeAutoDeskText() != kNewUserSnakeAutoDeskText
+		|| settings.SnakeDeskBold() || settings.SnakeDeskItalic() || settings.SnakeDeskShadow()
+		|| settings.SnakeDeskFont()[0] != '\0'
 		|| settings.SnakeSystemColorsDeskbar() != kDefaultSnakeSystemColorsDeskbar
 		|| settings.SnakeSystemColorsTracker() != kDefaultSnakeSystemColorsTracker
 		|| settings.SnakeAllApps() != kDefaultSnakeAllApps
@@ -1164,6 +1551,12 @@ SnakeSettingsView::Revert()
 	settings.SetSnakeDeskbarRoundCorners(fSnakeDeskbarRound);
 	settings.SetSnakeWallpaperDeskbar(fSnakeWallDeskbar);
 	settings.SetSnakeWallpaperTracker(fSnakeWallTracker);
+	settings.SetSnakeAutoDeskText(fSnakeAutoDeskText);
+	settings.SetSnakeDeskBold(fSnakeDeskBold);
+	settings.SetSnakeDeskItalic(fSnakeDeskItalic);
+	settings.SetSnakeDeskShadow(fSnakeDeskShadow);
+	settings.SetSnakeDeskFont(fSnakeDeskFont.String());
+	be_app->PostMessage('SnDf');
 	settings.SetSnakeSystemColorsDeskbar(fSnakeSysDeskbar);
 	settings.SetSnakeSystemColorsTracker(fSnakeSysTracker);
 	settings.SetSnakeAllApps(fSnakeAllApps);
@@ -1188,6 +1581,8 @@ SnakeSettingsView::ShowCurrentSettings()
 	// (on by default, but not beside Haiku's own colors, which come first)
 	fSnakeWallDeskbarCheckBox->SetValue(settings.SnakeWallpaperDeskbar() && !settings.SnakeSystemColorsDeskbar());
 	fSnakeWallTrackerCheckBox->SetValue(settings.SnakeWallpaperTracker() && !settings.SnakeSystemColorsTracker());
+	fSnakeAutoDeskTextCheckBox->SetValue(settings.SnakeAutoDeskText());
+	_ShowDeskFont();
 	fSnakeSysDeskbarCheckBox->SetValue(settings.SnakeSystemColorsDeskbar());
 	fSnakeSysTrackerCheckBox->SetValue(settings.SnakeSystemColorsTracker());
 	fSnakeAllAppsCheckBox->SetValue(settings.SnakeAllApps());
@@ -1208,6 +1603,11 @@ SnakeSettingsView::RecordRevertSettings()
 	fSnakeDeskbarRound = settings.SnakeDeskbarRoundCorners();
 	fSnakeWallDeskbar = settings.SnakeWallpaperDeskbar();
 	fSnakeWallTracker = settings.SnakeWallpaperTracker();
+	fSnakeAutoDeskText = settings.SnakeAutoDeskText();
+	fSnakeDeskBold = settings.SnakeDeskBold();
+	fSnakeDeskItalic = settings.SnakeDeskItalic();
+	fSnakeDeskShadow = settings.SnakeDeskShadow();
+	fSnakeDeskFont = settings.SnakeDeskFont();
 	fSnakeSysDeskbar = settings.SnakeSystemColorsDeskbar();
 	fSnakeSysTracker = settings.SnakeSystemColorsTracker();
 	fSnakeAllApps = settings.SnakeAllApps();
@@ -1227,6 +1627,11 @@ SnakeSettingsView::IsRevertable() const
 		|| fSnakeDeskbarRound != settings.SnakeDeskbarRoundCorners()
 		|| fSnakeWallDeskbar != settings.SnakeWallpaperDeskbar()
 		|| fSnakeWallTracker != settings.SnakeWallpaperTracker()
+		|| fSnakeAutoDeskText != settings.SnakeAutoDeskText()
+		|| fSnakeDeskBold != settings.SnakeDeskBold()
+		|| fSnakeDeskItalic != settings.SnakeDeskItalic()
+		|| fSnakeDeskShadow != settings.SnakeDeskShadow()
+		|| fSnakeDeskFont != settings.SnakeDeskFont()
 		|| fSnakeSysDeskbar != settings.SnakeSystemColorsDeskbar()
 		|| fSnakeSysTracker != settings.SnakeSystemColorsTracker()
 		|| fSnakeAllApps != settings.SnakeAllApps()

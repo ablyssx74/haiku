@@ -1064,6 +1064,98 @@ MenuPaintsSelector(BMenu* menu)
 	return menu != NULL && (ControlLookDraws() || MenuDrawsTrail(menu));
 }
 
+// A menu being scrolled: its items move under a window that stays. A trail drawn from the parent's row to the open or lit row
+// would be copied along with the items and then drawn again elsewhere, bouncing where the two menus meet: it is left out
+// until the menu has been still for a moment.
+struct SnakeScroll {
+	float		top;
+	bigtime_t	at;			// when it last moved; 0: not yet
+	bool		waiting;	// a thread is waiting for it to be still
+	BMessenger	menu;
+};
+static const bigtime_t kScrollStill = 250000;
+
+
+static std::map<BMenu*, SnakeScroll>&
+Scrolls()
+{
+	static std::map<BMenu*, SnakeScroll>* scrolls = new std::map<BMenu*, SnakeScroll>();
+	return *scrolls;
+}
+
+
+// draws the menu once more, with its trail, when it has come to rest
+static int32
+DrawWhenStill(void* data)
+{
+	BMessenger menu;
+	for (;;) {
+		snooze(50000);
+		BAutolock lock(LinkLock());
+		SnakeScroll& scroll = Scrolls()[static_cast<BMenu*>(data)];
+		if (system_time() - scroll.at < kScrollStill)
+			continue;
+		scroll.waiting = false;
+		menu = scroll.menu;
+		break;
+	}
+	// (a menu that has closed meanwhile cannot be locked any more)
+	if (menu.LockTargetWithTimeout(500000) == B_OK) {
+		BLooper* looper = NULL;
+		BView* view = dynamic_cast<BView*>(menu.Target(&looper));
+		if (view != NULL)
+			view->Invalidate();
+		if (looper != NULL)
+			looper->Unlock();
+	}
+	return 0;
+}
+
+
+// Whether the menu has just been scrolled; called as it is drawn.
+static bool
+Scrolling(BMenu* menu)
+{
+	const float top = menu->Bounds().top;
+	bool moved = false, start = false, scrolling = false;
+	{
+		BAutolock lock(LinkLock());
+		std::map<BMenu*, SnakeScroll>::iterator found = Scrolls().find(menu);
+		if (found == Scrolls().end()) {
+			SnakeScroll fresh;
+			fresh.top = top;
+			fresh.at = 0;
+			fresh.waiting = false;
+			Scrolls()[menu] = fresh;
+			return false;
+		}
+		SnakeScroll& scroll = found->second;
+		if (scroll.top != top) {
+			scroll.top = top;
+			scroll.at = system_time();
+			moved = true;
+			if (!scroll.waiting) {
+				scroll.waiting = true;
+				scroll.menu = BMessenger(menu);
+				start = true;
+			}
+		}
+		scrolling = scroll.at != 0 && system_time() - scroll.at < kScrollStill;
+	}
+	// what the scroll copied along with the items is drawn over, the whole menu
+	if (moved)
+		menu->Invalidate();
+	if (start) {
+		thread_id thread = spawn_thread(DrawWhenStill, "snake trail rest", B_DISPLAY_PRIORITY, menu);
+		if (thread < 0 || resume_thread(thread) != B_OK) {
+			BAutolock lock(LinkLock());
+			Scrolls()[menu].waiting = false;
+		}
+	}
+	return scrolling;
+}
+
+
 
 void
 DrawTrail(BMenu* menu)
@@ -1087,6 +1179,12 @@ DrawTrail(BMenu* menu)
 	if (w < 8 || h < 8 || menu->Window() == NULL)
 		return;
 	const float vt = bounds.top;	// view y of the bitmap's first row
+	// (while it scrolls: no trail to the parent's row and no tabs, only the lit row)
+	const bool resting = !Scrolling(menu);
+	if (!resting) {
+		link.valid = false;
+		HideVBulge(menu->Window());
+	}
 
 	// the selected row and whether its submenu is open
 	BMenuItem* selected = NULL;
@@ -1153,7 +1251,7 @@ DrawTrail(BMenu* menu)
 	// the bulge: a tab of the selector outside the edge away from the neighbouring menu
 	if (kBulge) {
 		BRect row;
-		if (hasOwn && ownBottom > ownTop && ownTop >= 0 && ownBottom <= h)
+		if (resting && hasOwn && ownBottom > ownTop && ownTop >= 0 && ownBottom <= h)
 			row = menu->ConvertToScreen(selected->Frame());
 		if (row.IsValid()) {
 			bool right = bulgeRight;

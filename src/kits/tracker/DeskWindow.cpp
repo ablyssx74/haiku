@@ -516,6 +516,7 @@ BDeskWindow::ScreenChanged(BRect frame, color_space space)
 	PoseView()->CheckPoseVisibility(frameChanged ? &frame : 0);
 		// if frame changed, pass new frame so that icons can
 		// get rearranged based on old pose info for the frame
+	PoseView()->ScheduleArrange();
 }
 
 
@@ -644,6 +645,14 @@ BDeskWindow::SnakeUpdateWallpaperColor()
 	BFile file(path.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
 	if (file.InitCheck() == B_OK && file.Write(line, strlen(line)) > 0)
 		fSnakeWallpaperLine = line;
+}
+
+
+bool
+BDeskWindow::WallpaperLightUnder(BRect area, bool* _light)
+{
+	return fBackgroundImage != NULL && PoseView() != NULL
+		&& fBackgroundImage->LightUnder(PoseView(), area, _light);
 }
 
 

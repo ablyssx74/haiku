@@ -71,6 +71,10 @@ public:
 
 	// The Deskbar's rounded corners (SnakeTracker): the wallpaper's pixels under the rectangles asked for
 	void SnakeCornerPixels(const BMessage* request, BMessage* reply);
+
+	// whether the wallpaper is light under a part of the Desktop; false when
+	// there is none
+	bool WallpaperLightUnder(BRect area, bool* _light);
 	void SnakeUpdateWallpaperColor();
 
 	virtual bool ShouldHaveDraggableFolderIcon() { return false; };

@@ -72,6 +72,7 @@ All rights reserved.
 #include "HeaderIcon.h"
 #include "SnakeHeader.h"
 #include "PreferencesWindow.h"
+#include "SnakeCustomIcons.h"
 #include "ResourceSet.h"
 #include "StatusView.h"
 #include "Switcher.h"
@@ -405,6 +406,11 @@ void
 TBarApp::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
+		case 'SnIt':
+			// an icon theme was applied
+			BPrivate::SnakeIcons::Reload();
+			break;
+
 		// BDeskbar originating messages we can handle
 		case kMsgIsAlwaysOnTop:
 		{

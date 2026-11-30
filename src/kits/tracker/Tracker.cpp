@@ -69,6 +69,7 @@ All rights reserved.
 #include "Commands.h"
 #include "ContainerWindow.h"
 #include "DeskWindow.h"
+#include "SnakeCustomIcons.h"
 #include "SnakeSelector.h"
 #include "FindPanel.h"
 #include "FunctionObject.h"
@@ -537,6 +538,22 @@ TTracker::MessageReceived(BMessage* message)
 		case kMountVolume:
 		case kMountAllNow:
 			MountServer().SendMessage(message);
+			break;
+
+		case 'SnDf':
+		{
+			// the font of the Desktop's names changed
+			for (int32 i = 0; i < CountWindows(); i++) {
+				BDeskWindow* desk = dynamic_cast<BDeskWindow*>(WindowAt(i));
+				if (desk != NULL && desk->PoseView() != NULL)
+					desk->PostMessage(message, desk->PoseView());
+			}
+			break;
+		}
+
+		case 'SnIt':
+			// an icon theme was applied
+			SnakeIcons::Reload();
 			break;
 
 		case 'SnkA':

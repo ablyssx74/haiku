@@ -40,6 +40,7 @@ All rights reserved.
 
 
 #include <ObjectList.h>
+#include <vector>
 #include <String.h>
 
 
@@ -98,6 +99,9 @@ public:
 		// remove the background from it's current view
 	BBitmap* Pixels(BView* view, int32 workspace, BRect region);
 		// a part of the Desktop's picture on a workspace, as a bitmap of its own
+	bool LightUnder(BView* view, BRect area, bool* _light);
+		// whether the picture is light behind a part of the view; false when
+		// there is no picture
 
 	void WorkspaceActivated(BView* view, int32 workspace, bool state);
 		// respond to a workspace change
@@ -135,6 +139,12 @@ private:
 	BackgroundImageInfo* fShowingBitmap;
 
 	BObjectList<BackgroundImageInfo, true> fBitmapForWorkspaceList;
+
+	// how bright the picture shown is, in squares of 8 pixels (LightUnder)
+	std::vector<uint8> fBrightness;
+	const BackgroundImageInfo* fBrightnessInfo;
+	int32 fBrightnessWorkspace;
+	BRect fBrightnessBounds;
 };
 
 } // namespace BPrivate

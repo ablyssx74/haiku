@@ -43,6 +43,7 @@ All rights reserved.
 #include <stdio.h>
 #include <string.h>
 
+#include "SnakeHeader.h"
 #include "Tracker.h"
 #include "TrackerDefaults.h"
 #include "WidgetAttributeText.h"
@@ -98,6 +99,13 @@ private:
 	BooleanValueSetting* fSnakeDeskbarRoundCorners;
 	BooleanValueSetting* fSnakeWallpaperDeskbar;
 	BooleanValueSetting* fSnakeWallpaperTracker;
+	BooleanValueSetting* fSnakeAutoDeskText;
+	ScalarValueSetting* fSnakeDeskArrange;
+	BooleanValueSetting* fSnakeDeskAutoArrange;
+	BooleanValueSetting* fSnakeDeskBold;
+	BooleanValueSetting* fSnakeDeskItalic;
+	BooleanValueSetting* fSnakeDeskShadow;
+	StringValueSetting* fSnakeDeskFont;
 	BooleanValueSetting* fSnakeSystemColorsDeskbar;
 	BooleanValueSetting* fSnakeSystemColorsTracker;
 	BooleanValueSetting* fSnakeAllApps;
@@ -178,6 +186,13 @@ TTrackerState::TTrackerState()
 	fSnakeDeskbarRoundCorners(NULL),
 	fSnakeWallpaperDeskbar(NULL),
 	fSnakeWallpaperTracker(NULL),
+	fSnakeAutoDeskText(NULL),
+	fSnakeDeskArrange(NULL),
+	fSnakeDeskAutoArrange(NULL),
+	fSnakeDeskBold(NULL),
+	fSnakeDeskItalic(NULL),
+	fSnakeDeskShadow(NULL),
+	fSnakeDeskFont(NULL),
 	fSnakeSystemColorsDeskbar(NULL),
 	fSnakeSystemColorsTracker(NULL),
 	fSnakeAllApps(NULL),
@@ -226,6 +241,13 @@ TTrackerState::TTrackerState(const TTrackerState&)
 	fSnakeDeskbarRoundCorners(NULL),
 	fSnakeWallpaperDeskbar(NULL),
 	fSnakeWallpaperTracker(NULL),
+	fSnakeAutoDeskText(NULL),
+	fSnakeDeskArrange(NULL),
+	fSnakeDeskAutoArrange(NULL),
+	fSnakeDeskBold(NULL),
+	fSnakeDeskItalic(NULL),
+	fSnakeDeskShadow(NULL),
+	fSnakeDeskFont(NULL),
 	fSnakeSystemColorsDeskbar(NULL),
 	fSnakeSystemColorsTracker(NULL),
 	fSnakeAllApps(NULL),
@@ -315,12 +337,21 @@ TTrackerState::LoadSettingsIfNeeded()
 		= new BooleanValueSetting("SnakeWallpaperDeskbar", kDefaultSnakeWallpaperDeskbar));
 	fSnake.Add(fSnakeWallpaperTracker
 		= new BooleanValueSetting("SnakeWallpaperTracker", kDefaultSnakeWallpaperTracker));
+	fSnake.Add(fSnakeAutoDeskText
+		= new BooleanValueSetting("SnakeAutoDeskText", kDefaultSnakeAutoDeskText));
+	fSnake.Add(fSnakeDeskBold = new BooleanValueSetting("SnakeDeskBold", false));
+	fSnake.Add(fSnakeDeskItalic = new BooleanValueSetting("SnakeDeskItalic", false));
+	fSnake.Add(fSnakeDeskShadow = new BooleanValueSetting("SnakeDeskShadow", false));
+	fSnake.Add(fSnakeDeskFont = new StringValueSetting("SnakeDeskFont", "", "font family expected", ""));
 	fSnake.Add(fSnakeSystemColorsDeskbar = new BooleanValueSetting("SnakeSystemColorsDeskbar", kDefaultSnakeSystemColorsDeskbar));
 	fSnake.Add(fSnakeSystemColorsTracker = new BooleanValueSetting("SnakeSystemColorsTracker", kDefaultSnakeSystemColorsTracker));
 	fSnake.Add(fSnakeAllApps = new BooleanValueSetting("SnakeAllApps", kDefaultSnakeAllApps));
 	fSnake.Add(fSnakeArrows = new BooleanValueSetting("SnakeArrows", kDefaultSnakeArrows));
 	fSnake.Add(fSnakeSidePanel = new BooleanValueSetting("SnakeSidePanel", kDefaultSnakeSidePanel));
 	fSnake.Add(fSnakeSidePanelTrash = new BooleanValueSetting("SnakeSidePanelTrash", kDefaultSnakeSidePanelTrash));
+	// the Desktop's icons: 0 where they were put, 1 last arranged in columns, 2 in rows; and whether that is done by itself
+	fSnake.Add(fSnakeDeskArrange = new ScalarValueSetting("SnakeDeskArrange", 0, "", "", 0, 2));
+	fSnake.Add(fSnakeDeskAutoArrange = new BooleanValueSetting("SnakeDeskAutoArrange", false));
 	fSnake.Add(fSnakeSidePanelIconSize = new ScalarValueSetting("SnakeSidePanelIconSize", kDefaultSnakeSidePanelIconSize,
 		"", "", 16, 96));
 	fSnake.Add(fSnakeAccent
@@ -424,6 +455,17 @@ TTrackerState::_MigrateSnakeSettings()
 
 	if (!usedBefore && HDesktopInstalled())
 		fSnakeHideTrashIcon->SetValue(true);
+	if (!usedBefore) {
+		fSnakeAutoDeskText->SetValue(kNewUserSnakeAutoDeskText);
+		// (all four are off by default, so none that someone had chosen in Tracker's preferences is undone)
+		fShowFullPathInTitleBar->SetValue(kNewUserShowFullPathInTitleBar);
+		fSingleWindowBrowse->SetValue(kNewUserSingleWindowBrowse);
+		fShowNavigator->SetValue(kNewUserShowNavigator);
+		fHideDotFiles->SetValue(kNewUserHideDotFiles);
+		// (the Deskbar looks at the file now and then, so it need not be there when the Deskbar starts)
+		if (HeaderSettingsStamp() == 0)
+			WriteHeaderSettings(kNewUserSnakeHeaderExtra, kHeaderAlignCenter);
+	}
 
 	_inherited::SaveSettings(true);
 	fSnake.SaveSettings(true);
@@ -741,6 +783,104 @@ void
 TrackerSettings::SetSnakeWallpaperDeskbar(bool value)
 {
 	gTrackerState.fSnakeWallpaperDeskbar->SetValue(value);
+}
+
+
+bool
+TrackerSettings::SnakeDeskBold()
+{
+	return gTrackerState.fSnakeDeskBold->Value();
+}
+
+
+void
+TrackerSettings::SetSnakeDeskBold(bool value)
+{
+	gTrackerState.fSnakeDeskBold->SetValue(value);
+}
+
+
+bool
+TrackerSettings::SnakeDeskItalic()
+{
+	return gTrackerState.fSnakeDeskItalic->Value();
+}
+
+
+void
+TrackerSettings::SetSnakeDeskItalic(bool value)
+{
+	gTrackerState.fSnakeDeskItalic->SetValue(value);
+}
+
+
+bool
+TrackerSettings::SnakeDeskShadow()
+{
+	return gTrackerState.fSnakeDeskShadow->Value();
+}
+
+
+void
+TrackerSettings::SetSnakeDeskShadow(bool value)
+{
+	gTrackerState.fSnakeDeskShadow->SetValue(value);
+}
+
+
+const char*
+TrackerSettings::SnakeDeskFont()
+{
+	return gTrackerState.fSnakeDeskFont->Value();
+}
+
+
+void
+TrackerSettings::SetSnakeDeskFont(const char* family)
+{
+	gTrackerState.fSnakeDeskFont->ValueChanged(family);
+}
+
+
+bool
+TrackerSettings::SnakeAutoDeskText()
+{
+	return gTrackerState.fSnakeAutoDeskText->Value();
+}
+
+
+void
+TrackerSettings::SetSnakeAutoDeskText(bool value)
+{
+	gTrackerState.fSnakeAutoDeskText->SetValue(value);
+}
+
+
+int32
+TrackerSettings::SnakeDeskArrange()
+{
+	return gTrackerState.fSnakeDeskArrange->Value();
+}
+
+
+void
+TrackerSettings::SetSnakeDeskArrange(int32 layout)
+{
+	gTrackerState.fSnakeDeskArrange->ValueChanged(layout);
+}
+
+
+bool
+TrackerSettings::SnakeDeskAutoArrange()
+{
+	return gTrackerState.fSnakeDeskAutoArrange->Value();
+}
+
+
+void
+TrackerSettings::SetSnakeDeskAutoArrange(bool value)
+{
+	gTrackerState.fSnakeDeskAutoArrange->SetValue(value);
 }
 
 

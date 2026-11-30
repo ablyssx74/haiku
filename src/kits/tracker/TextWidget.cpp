@@ -55,6 +55,7 @@ All rights reserved.
 #include "Attributes.h"
 #include "ContainerWindow.h"
 #include "Commands.h"
+#include "DesktopPoseView.h"
 #include "FSUtils.h"
 #include "PoseView.h"
 #include "SnakeSelector.h"
@@ -592,7 +593,7 @@ BTextWidget::StartEdit(BPoseView* view, BPose* pose, BColumn* column)
 		// (the text is drawn in the colour it was created with, not the view's high colour)
 
 	BTextView* textView = new PillTextView(rect.InsetByCopy(-2, -1), "WidgetTextView",
-		rect.OffsetToCopy(2, 1), be_plain_font, &initialTextColor);
+		rect.OffsetToCopy(2, 1), view->LabelFont(), &initialTextColor);
 
 	textView->SetWordWrap(false);
 	textView->SetInsets(2, 1, 2, 1);
@@ -824,7 +825,10 @@ BTextWidget::Draw(BRect eraseRect, BRect textRect, BPoseView* view, BView* drawV
 		// inverted again so that the background color "shines through".
 		drawView->SetHighColor(InvertColorSmart(drawView->LowColor()));
 	} else {
-		if (view->IsDesktopView())
+		DesktopPoseView* desktop = dynamic_cast<DesktopPoseView*>(view);
+		if (desktop != NULL)
+			drawView->SetHighColor(desktop->LabelColor(textRect));
+		else if (view->IsDesktopView())
 			drawView->SetHighColor(view->HighColor());
 		else
 			drawView->SetHighUIColor(view->HighUIColor());
@@ -843,6 +847,30 @@ BTextWidget::Draw(BRect eraseRect, BRect textRect, BPoseView* view, BView* drawV
 		// let's determine the baseline position
 
 	const char* fittingText = fText->FittingText(view);
+
+	// the Desktop's names in the font chosen for them, with a shadow if wanted
+	const bool deskName = view->IsDesktopView();
+	BFont viewFont;
+	if (deskName) {
+		drawView->GetFont(&viewFont);
+		drawView->SetFont(view->LabelFont());
+	}
+	const bool shadow = deskName && !selected && SnakeDeskFont::Shadow();
+	if (shadow) {
+		// (in place of the outline)
+		drawOutlines = false;
+		const rgb_color textColor = drawView->HighColor();
+		const uint8 tone = textColor.IsDark() ? 255 : 0;
+		const drawing_mode mode = drawView->DrawingMode();
+		drawView->SetDrawingMode(B_OP_ALPHA);
+		drawView->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+		drawView->SetHighColor(tone, tone, tone, 80);
+		drawView->DrawString(fittingText, location + BPoint(2, 2));
+		drawView->SetHighColor(tone, tone, tone, 190);
+		drawView->DrawString(fittingText, location + BPoint(1, 1));
+		drawView->SetDrawingMode(mode);
+		drawView->SetHighColor(textColor);
+	}
 
 	// Draw text outline if enabled unless selected or column resizing.
 	if (drawOutlines) {
@@ -910,6 +938,8 @@ BTextWidget::Draw(BRect eraseRect, BRect textRect, BPoseView* view, BView* drawV
 		drawView->StrokeLine(lineRect.LeftTop(), lineRect.RightTop(), B_MIXED_COLORS);
 	}
 
+	if (deskName)
+		drawView->SetFont(&viewFont);
 	drawView->ConstrainClippingRegion(NULL);
 	if (pill)
 		drawView->SetHighColor(savedHigh);

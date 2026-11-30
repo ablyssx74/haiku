@@ -25,12 +25,12 @@
 
 #include "DeskbarUtils.h"
 #include "ResourceSet.h"
+#include "SnakeCustomIcons.h"
 #include "SnakeHeader.h"
 #include "icons.h"
 
 
 static const char* kIconFileName = "header_icon.hvif";
-static const off_t kMostIconBytes = 256 * 1024;
 
 
 static status_t
@@ -40,26 +40,6 @@ IconPath(BPath* path, bool create = false)
 	if (status != B_OK)
 		return status;
 	return path->Append(kIconFileName);
-}
-
-
-// the bytes of a custom icon file (the caller frees them); NULL when there is none or it is not a vector icon
-static uint8*
-ReadIcon(const char* path, size_t* _size)
-{
-	BFile file(path, B_READ_ONLY);
-	off_t size;
-	if (file.InitCheck() != B_OK || file.GetSize(&size) != B_OK || size < 4 || size > kMostIconBytes)
-		return NULL;
-	uint8* data = (uint8*)malloc((size_t)size);
-	if (data == NULL)
-		return NULL;
-	if (file.Read(data, (size_t)size) != size || memcmp(data, "ncif", 4) != 0) {
-		free(data);
-		return NULL;
-	}
-	*_size = (size_t)size;
-	return data;
 }
 
 
@@ -83,16 +63,8 @@ HeaderIconBitmap(int32 size)
 		return NULL;
 	}
 	BPath path;
-	if (IconPath(&path) == B_OK) {
-		size_t length;
-		uint8* data = ReadIcon(path.Path(), &length);
-		if (data != NULL) {
-			const status_t status = BIconUtils::GetVectorIcon(data, length, bitmap);
-			free(data);
-			if (status == B_OK)
-				return bitmap;
-		}
-	}
+	if (IconPath(&path) == B_OK && BPrivate::SnakeIcons::DrawPictureFile(path.Path(), bitmap))
+		return bitmap;
 	size_t dataSize;
 	const void* data = AppResSet()->FindResource(B_VECTOR_ICON_TYPE, R_LeafLogoBitmap, &dataSize);
 	if (data != NULL && BIconUtils::GetVectorIcon((const uint8*)data, dataSize, bitmap) == B_OK)
@@ -153,15 +125,7 @@ bool
 CustomTrackerIcon(BBitmap* icon)
 {
 	BPath path;
-	if (icon == NULL || !TrackerIconPath(&path))
-		return false;
-	size_t length;
-	uint8* data = ReadIcon(path.Path(), &length);
-	if (data == NULL)
-		return false;
-	const status_t status = BIconUtils::GetVectorIcon(data, length, icon);
-	free(data);
-	return status == B_OK;
+	return icon != NULL && TrackerIconPath(&path) && BPrivate::SnakeIcons::DrawPictureFile(path.Path(), icon);
 }
 
 

@@ -155,6 +155,8 @@ private:
 class SnakeSettingsView : public SettingsView {
 public:
 	SnakeSettingsView();
+	void RefreshIconThemes() { _FillIconThemes(); }
+
 
 	virtual void MessageReceived(BMessage* message);
 	virtual void AttachedToWindow();
@@ -175,12 +177,24 @@ private:
 	BCheckBox* fSnakeDeskbarRoundCheckBox;
 	BCheckBox* fSnakeWallDeskbarCheckBox;
 	BCheckBox* fSnakeWallTrackerCheckBox;
+	BCheckBox* fSnakeAutoDeskTextCheckBox;
+	BMenuField* fSnakeDeskFaceField;
+	BMenuField* fSnakeDeskFontField;
+	void _ShowDeskFont();
 	BCheckBox* fSnakeSysDeskbarCheckBox;
 	BCheckBox* fSnakeSysTrackerCheckBox;
 	BCheckBox* fSnakeAllAppsCheckBox;
 	BColorControl* fSnakeAccentControl;
 	SnakeColorSwatch* fSnakeAccentSwatch;
 	BButton* fRestartButton;
+	BMenuField* fIconThemeField;
+	BStringView* fIconThemeHelp;
+	BButton* fGetThemesButton;
+	bool fApplyingIcons;
+
+	void _FillIconThemes();
+	void _ShowDeskFace();
+	void _ChooseIconTheme(const char* name);
 
 	bool fSnakeLook;
 	bool fSnakeTrail;
@@ -190,6 +204,11 @@ private:
 	bool fSnakeDeskbarRound;
 	bool fSnakeWallDeskbar;
 	bool fSnakeWallTracker;
+	bool fSnakeAutoDeskText;
+	bool fSnakeDeskBold;
+	bool fSnakeDeskItalic;
+	bool fSnakeDeskShadow;
+	BString fSnakeDeskFont;
 	bool fSnakeSysDeskbar;
 	bool fSnakeSysTracker;
 	bool fSnakeAllApps;

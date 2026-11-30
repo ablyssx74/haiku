@@ -1,6 +1,6 @@
 /*
- * The Deskbar's header (the block at the top, with the SnakeTracker icon): what the Custom HVIF Icons tab of the SnakeTracker
- * Settings window sets and the Deskbar reads. The icon is a copy of the user's HVIF file in the Deskbar's settings folder; the
+ * The Deskbar's header (the block at the top, with the SnakeTracker icon): what the Deskbar Tweaks tab of the SnakeTracker
+ * Settings window sets and the Deskbar reads. The icon is a copy of the user's HVIF, SVG or PNG file in the Deskbar's settings folder; the
  * rest is in a file of its own, a flattened BMessage:
  *   "extra" int32   pixels the header is made taller than it is (0 to kHeaderMostExtra); the icon grows with it
  *   "align" int32   where the icon sits across the header: 0 left, 1 center, 2 right

@@ -155,7 +155,9 @@ BackgroundImage::BackgroundImage(const BNode* node, bool desktop)
 	fDefinedByNode(*node),
 	fView(NULL),
 	fShowingBitmap(NULL),
-	fBitmapForWorkspaceList(1)
+	fBitmapForWorkspaceList(1),
+	fBrightnessInfo(NULL),
+	fBrightnessWorkspace(-1)
 {
 }
 
@@ -341,6 +343,64 @@ BBitmap*
 BackgroundImage::Pixels(BView* view, int32 workspace, BRect region)
 {
 	return Render(ImageInfoForWorkspace(workspace), view, region, workspace);
+}
+
+
+bool
+BackgroundImage::LightUnder(BView* view, BRect area, bool* _light)
+{
+	const int32 kSquare = 8;
+	const int32 workspace = current_workspace();
+	BackgroundImageInfo* info = ImageInfoForWorkspace(workspace);
+	if (info == NULL || info->fBitmap == NULL)
+		return false;
+
+	const BRect bounds = view->Bounds();
+	const int32 columns = (bounds.IntegerWidth() + kSquare) / kSquare;
+	const int32 rows = (bounds.IntegerHeight() + kSquare) / kSquare;
+	if (info != fBrightnessInfo || workspace != fBrightnessWorkspace
+		|| bounds != fBrightnessBounds || fBrightness.empty()) {
+		// the picture as the view shows it, once for each picture
+		BBitmap* picture = Render(info, view, bounds, workspace);
+		if (picture == NULL)
+			return false;
+		fBrightness.assign(columns * rows, 0);
+		const int32 width = picture->Bounds().IntegerWidth() + 1;
+		const int32 height = picture->Bounds().IntegerHeight() + 1;
+		for (int32 row = 0; row < rows; row++) {
+			for (int32 column = 0; column < columns; column++) {
+				int32 sum = 0, count = 0;
+				for (int32 y = row * kSquare; y < (row + 1) * kSquare && y < height; y += 2) {
+					const uint8* line = (const uint8*)picture->Bits() + y * picture->BytesPerRow();
+					for (int32 x = column * kSquare; x < (column + 1) * kSquare && x < width; x += 2) {
+						rgb_color color = { line[x * 4 + 2], line[x * 4 + 1], line[x * 4], 255 };
+						sum += color.Brightness();
+						count++;
+					}
+				}
+				fBrightness[row * columns + column] = count > 0 ? sum / count : 0;
+			}
+		}
+		delete picture;
+		fBrightnessInfo = info;
+		fBrightnessWorkspace = workspace;
+		fBrightnessBounds = bounds;
+	}
+
+	area.OffsetBy(-bounds.left, -bounds.top);
+	int32 sum = 0, count = 0;
+	for (int32 row = max_c((int32)area.top / kSquare, 0);
+			row <= (int32)area.bottom / kSquare && row < rows; row++) {
+		for (int32 column = max_c((int32)area.left / kSquare, 0);
+				column <= (int32)area.right / kSquare && column < columns; column++) {
+			sum += fBrightness[row * columns + column];
+			count++;
+		}
+	}
+	if (count == 0)
+		return false;
+	*_light = sum / count > 140;
+	return true;
 }
 
 

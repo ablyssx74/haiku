@@ -1,5 +1,5 @@
 /*
- * The Custom HVIF Icons tab of the SnakeTracker Settings window: the icon in the Deskbar's header (an HVIF file of the user's, or
+ * The Deskbar Tweaks tab of the SnakeTracker Settings window: the icon in the Deskbar's header (an HVIF file of the user's, or
  * the SnakeTracker snake), how much taller the header is, and where the icon sits in it. The Deskbar reads what is set here (see
  * SnakeHeader.h) and is told when it changes.
  */

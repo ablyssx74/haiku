@@ -2726,6 +2726,10 @@ BContainerWindow::AddWindowContextMenu(BMenu* menu)
 		arrangeItem = new SnakeMenuItem(B_TRANSLATE("In Rows"), new BMessage(kArrangeDesktopRows));
 		arrangeItem->SetTarget(PoseView());
 		arrangeMenu->AddItem(arrangeItem);
+		arrangeMenu->AddItem(new SnakeSeparatorItem());
+		arrangeItem = new SnakeMenuItem(B_TRANSLATE("Arrange automatically"), new BMessage(kArrangeDesktopAuto));
+		arrangeItem->SetTarget(PoseView());
+		arrangeMenu->AddItem(arrangeItem);
 		menu->AddItem(new SnakeMenuItem(arrangeMenu));
 		menu->AddItem(new SnakeSeparatorItem());
 	}
@@ -3122,6 +3126,12 @@ BContainerWindow::UpdateWindowMenuOrWindowContextMenu(BMenu* menu, MenuContext c
 		BMenuItem* trashItem = menu->FindItem(kSnakeHideTrashIcon);
 		if (trashItem != NULL)
 			trashItem->SetEnabled(!hidden);		// (all icons are hidden then)
+		MarkNamedMenuItem(menu, kArrangeDesktopColumns, TrackerSettings().SnakeDeskArrange() == 1);
+		MarkNamedMenuItem(menu, kArrangeDesktopRows, TrackerSettings().SnakeDeskArrange() == 2);
+		MarkNamedMenuItem(menu, kArrangeDesktopAuto, TrackerSettings().SnakeDeskAutoArrange());
+		BMenuItem* autoItem = menu->FindItem(kArrangeDesktopAuto);
+		if (autoItem != NULL)
+			autoItem->SetEnabled(!hidden);
 		// (there is nothing to arrange while the icons are hidden)
 		BMenuItem* arrangeItem = menu->FindItem(kArrangeDesktopColumns);
 		if (arrangeItem != NULL)

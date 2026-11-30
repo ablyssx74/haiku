@@ -75,6 +75,10 @@ protected:
 	void AdaptToDesktopIntegrationChange(BMessage*);
 	void AdaptToBackgroundColorChange();
 
+public:
+	// the color of a name under an icon of the Desktop, drawn in that area
+	rgb_color LabelColor(BRect area);
+
 private:
 	void ApplyHideIcons();
 			void				ApplyHideTrashIcon();

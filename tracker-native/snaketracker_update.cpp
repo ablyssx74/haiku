@@ -48,6 +48,13 @@ static const char* const kServerSignature = "application/x-vnd.snaketracker-serv
 static const uint32 kServerUpdateHandled = 'SnUH';
 static const uint32 kServerUpdateAnswer = 'SnUA';
 
+// "Get Themes" in either program (--themes): the icon theme package, from a release of its own in hDesktop's repository.
+#ifndef ICON_THEMES_RELEASE
+#define ICON_THEMES_RELEASE "https://api.github.com/repos/ablyssx74/hdesktop/releases/tags/icon-themes-1"
+#define ICON_THEMES_DOWNLOADS "https://github.com/ablyssx74/hdesktop/releases/download/icon-themes-"
+#endif
+static bool sThemes = false;
+
 struct Package {
     std::string name, url, hash;
 };
@@ -93,6 +100,10 @@ static bool FindPackage(const std::string& answer, const std::string& version, P
 #endif
     BString start("snaketracker-");
     start << version.c_str() << "-";
+    if (sThemes) {
+        start = "snake_icon_themes-";
+        ending = "-any.hpkg";
+    }
     BMessage release, assets, asset;
     if (BPrivate::BJson::Parse(answer.c_str(), release) != B_OK || release.GetBool("draft", false)
         || release.GetBool("prerelease", false) || release.FindMessage("assets", &assets) != B_OK) return false;
@@ -101,7 +112,7 @@ static bool FindPackage(const std::string& answer, const std::string& version, P
         if (asset.FindString("name", &file) != B_OK || asset.FindString("browser_download_url", &address) != B_OK) continue;
         if (!file.StartsWith(start) || !file.EndsWith(ending) || file.FindFirst('/') >= 0 || file.FindFirst('\'') >= 0) continue;
         // only from this repository's releases
-        if (!address.IStartsWith(SNAKE_UPDATE_DOWNLOADS)) continue;
+        if (!address.IStartsWith(sThemes ? ICON_THEMES_DOWNLOADS : SNAKE_UPDATE_DOWNLOADS)) continue;
         asset.FindString("digest", &digest);
         if (digest.StartsWith("sha256:")) digest.Remove(0, 7);
         else digest = "";
@@ -118,7 +129,7 @@ static bool FindPackage(const std::string& answer, const std::string& version, P
 static bool AskForRelease(const std::string& version, Package& package) {
     std::string answer;
     long code = 0;
-    CURL* curl = Request((std::string(SNAKE_UPDATE_RELEASES) + "snaketracker-" + version).c_str());
+    CURL* curl = Request(sThemes ? ICON_THEMES_RELEASE : (std::string(SNAKE_UPDATE_RELEASES) + "snaketracker-" + version).c_str());
     if (curl == nullptr) return false;
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, 30L);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, ToString);
@@ -155,7 +166,7 @@ class UpdateWindow : public BWindow {
 
 public:
     UpdateWindow(const Package& package)
-        : BWindow(BRect(0, 0, 520, 200), "SnakeTracker Update", B_TITLED_WINDOW,
+        : BWindow(BRect(0, 0, 520, 200), sThemes ? "Icon Themes" : "SnakeTracker Update", B_TITLED_WINDOW,
             B_AUTO_UPDATE_SIZE_LIMITS | B_NOT_ZOOMABLE | B_NOT_RESIZABLE | B_ASYNCHRONOUS_CONTROLS | B_QUIT_ON_WINDOW_CLOSE),
           fPackage(package) {
         fStatus = new BStringView("status", "");
@@ -266,6 +277,20 @@ public:
                 break;
             case kMsgInstalled:
                 fBusy = false;
+                if (sThemes) {
+                    fStatus->SetText("Installed. Choose a theme under \"Icon theme\" in the settings.");
+                    fInstall->Hide();
+                    fClose->SetLabel("Close");
+                    fClose->SetEnabled(true);
+                    // (the programs read the list of themes again)
+                    const char* const programs[] = { "application/x-vnd.Be-TRAK", "application/x-vnd.hdesktop" };
+                    for (const char* program : programs) {
+                        BMessenger messenger(program);
+                        BMessage changed('SnIt');
+                        if (messenger.IsValid()) messenger.SendMessage(&changed, static_cast<BHandler*>(nullptr), 500000);
+                    }
+                    break;
+                }
                 fStatus->SetText("Installed. Restart Tracker and the Deskbar to use it (open Tracker windows close).");
                 fInstall->Hide();
                 fRestart->Show();
@@ -434,12 +459,12 @@ private:
             Say(kMsgFailed, "The file has changed since it was checked: it was not installed.");
             return;
         }
-        TellServer(true);
+        if (!sThemes) TellServer(true);
         // (nothing to read from: should pkgman have a question, it fails instead of waiting for an answer)
         const std::string command = std::string(SNAKE_UPDATE_PKGMAN) + " '" + path + "' 2>&1 </dev/null";
         FILE* pipe = popen(command.c_str(), "r");
         if (pipe == nullptr) {
-            TellServer(false);
+            if (!sThemes) TellServer(false);
             Say(kMsgFailed, "pkgman could not be started.");
             return;
         }
@@ -459,7 +484,7 @@ private:
             unlink(path.c_str());        // (pkgman has its own copy)
             Say(kMsgInstalled, "");
         } else {
-            TellServer(false);
+            if (!sThemes) TellServer(false);
             const std::string text = "pkgman could not install it: " + last;
             Say(kMsgFailed, text.c_str());
         }
@@ -510,11 +535,16 @@ public:
 
     void ReadyToRun() override {
         BString question;
+        if (sThemes) {
+            question << "Download the icon themes (Nuvola, IcOsX, Gartoon and Kids) from hDesktop's releases on GitHub?\n\n"
+                "The checksum is checked, and the package is installed only when you say so.";
+        } else {
         question << "A newer version of SnakeTracker is available: " << fVersion.c_str();
         if (!fRunning.empty()) question << " (this is " << fRunning.c_str() << ")";
         question << ".\n\nDownload it from SnakeTracker's releases on GitHub? Its checksum is checked, and it is installed only "
             "when you say so.";
-        BAlert* alert = new BAlert("SnakeTracker Update", question.String(), "Not now", "Download", nullptr, B_WIDTH_AS_USUAL,
+        }
+        BAlert* alert = new BAlert(sThemes ? "Icon Themes" : "SnakeTracker Update", question.String(), "Not now", "Download", nullptr, B_WIDTH_AS_USUAL,
             B_INFO_ALERT);
         alert->SetShortcut(0, B_ESCAPE);
         alert->Go(new BInvoker(new BMessage(kMsgAnswer), this));
@@ -550,7 +580,8 @@ static std::string Version(const char* text) {
 }
 
 int main(int argc, char** argv) {
-    const std::string version = argc > 1 ? Version(argv[1]) : std::string();
+    sThemes = argc > 1 && strcmp(argv[1], "--themes") == 0;
+    const std::string version = sThemes ? std::string("1.0.0") : argc > 1 ? Version(argv[1]) : std::string();
     if (version.empty()) {
         fprintf(stderr, "usage: %s <new version> [<running version>]\n", argv[0]);
         return 1;
@@ -563,8 +594,15 @@ int main(int argc, char** argv) {
         if (AskForRelease(version, package)) {
             UpdateApp app(version, argc > 2 ? Version(argv[2]) : std::string(), package);
             app.Run();
-        } else
+        } else {
             result = 2;
+            if (sThemes) {
+                // (the button was pressed: say why nothing comes)
+                BApplication app("application/x-vnd.snaketracker-themes");
+                (new BAlert("Icon Themes", "The icon themes could not be fetched from GitHub. Check the connection and try "
+                    "again later.", "OK", nullptr, nullptr, B_WIDTH_AS_USUAL, B_WARNING_ALERT))->Go();
+            }
+        }
     }
     curl_global_cleanup();
     return result;

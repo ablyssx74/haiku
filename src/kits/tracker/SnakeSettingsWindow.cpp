@@ -108,7 +108,7 @@ SnakeSettingsWindow::SnakeSettingsWindow()
 	fTabs->AddTab(MakeScrollable(fPages[2]), new BTab());
 	fTabs->TabAt(2)->SetLabel(B_TRANSLATE("Workspaces"));
 	fTabs->AddTab(MakeScrollable(fPages[3]), new BTab());
-	fTabs->TabAt(3)->SetLabel(B_TRANSLATE("Custom HVIF Icons"));
+	fTabs->TabAt(3)->SetLabel(B_TRANSLATE("Deskbar Tweaks"));
 
 	// (below the tabs: a backup holds what all of them set, and the chosen icons)
 	BButton* backUp = new BButton("backup", B_TRANSLATE("Back up settings" B_UTF8_ELLIPSIS), new BMessage(kMsgBackUp));
@@ -180,6 +180,9 @@ SnakeSettingsWindow::WindowActivated(bool active)
 {
 	if (active && fWallpaper != NULL)
 		fWallpaper->Refresh();
+	// (a theme installed or chosen meanwhile: "Get themes", or hDesktop)
+	if (active && fCore != NULL)
+		fCore->RefreshIconThemes();
 }
 
 

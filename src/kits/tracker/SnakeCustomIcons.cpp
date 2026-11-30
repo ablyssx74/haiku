@@ -577,7 +577,7 @@ InvalidateAll(BView* view)
 
 // Tracker's windows and the Desktop draw again (a change of the list of file types tells them itself; this one does not).
 static void
-RedrawWindows(BWindow* but)
+RedrawWindows(BWindow* but, bigtime_t wait = 500000)
 {
 	std::vector<BMessenger> windows;
 	if (!be_app->Lock())
@@ -589,7 +589,7 @@ RedrawWindows(BWindow* but)
 	}
 	be_app->Unlock();
 	for (size_t i = 0; i < windows.size(); i++) {
-		if (windows[i].LockTargetWithTimeout(500000) != B_OK)
+		if (windows[i].LockTargetWithTimeout(wait) != B_OK)
 			continue;
 		BLooper* looper = NULL;
 		windows[i].Target(&looper);
@@ -600,6 +600,37 @@ RedrawWindows(BWindow* but)
 		}
 		looper->Unlock();
 	}
+}
+
+
+// After a theme: hundreds of kinds changed at once, and a window (the Desktop's above all) is busy for seconds taking that in.
+// Each is waited for, however long it takes, and all draw once more when the last notices have had time to arrive.
+static int32
+RedrawWhenFree(void*)
+{
+	static const bigtime_t kLater[3] = { 0, 2000000, 6000000 };
+	for (int i = 0; i < 3; i++) {
+		snooze(kLater[i]);
+		RedrawWindows(NULL, B_INFINITE_TIMEOUT);
+	}
+	return 0;
+}
+
+
+void
+NoteChanged()
+{
+	atomic_add(&sGeneration, 1);
+}
+
+
+void
+Reload()
+{
+	atomic_add(&sGeneration, 1);
+	thread_id thread = spawn_thread(RedrawWhenFree, "redraw icons", B_NORMAL_PRIORITY, NULL);
+	if (thread < 0 || resume_thread(thread) != B_OK)
+		RedrawWindows(NULL);
 }
 
 
@@ -679,6 +710,20 @@ WriteBytes(const char* path, const void* data, size_t size)
 	if (out.InitCheck() != B_OK)
 		return out.InitCheck();
 	return out.Write(data, size) == (ssize_t)size ? B_OK : B_IO_ERROR;
+}
+
+
+bool
+LoadPicture(const entry_ref& ref, void** data, size_t* size, BString* problem)
+{
+	return PictureOfFile(ref, data, size, problem);
+}
+
+
+bool
+DrawPictureFile(const char* path, BBitmap* bitmap)
+{
+	return DrawFile(path, bitmap);
 }
 
 

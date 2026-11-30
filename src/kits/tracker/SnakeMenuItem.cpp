@@ -13,6 +13,7 @@
 #include <MenuBar.h>
 #include <MenuItem.h>
 #include <MenuPrivate.h>
+#include <Region.h>
 #include <Shape.h>
 #include <Window.h>
 
@@ -116,6 +117,10 @@ SnakeMenuItem::Draw()
 }
 
 
+// how far Haiku's line stays from a menu's edges, the trail's strip being 7 pixels wide
+static const float kSeparatorClearOfTrail = 12.0f;
+
+
 SnakeSeparatorItem::SnakeSeparatorItem()
 	:
 	BSeparatorItem()
@@ -131,7 +136,18 @@ SnakeSeparatorItem::Draw()
 		return;
 	MenuPrivate privateAccessor(menu);
 	if (privateAccessor.Layout() == B_ITEMS_IN_ROW || !SnakeSelector::CustomLook()) {
-		BSeparatorItem::Draw();
+		if (privateAccessor.Layout() != B_ITEMS_IN_ROW && SnakeSelector::TrailEnabled()) {
+			// Haiku's own line, ending short of both edges: the snake trail runs down one of them, and the line would cross
+			// it (both ends alike, whichever side the trail is on)
+			BRect middle = Frame();
+			middle.InsetBy(kSeparatorClearOfTrail, 0);
+			BRegion region(middle);
+			menu->PushState();
+			menu->ConstrainClippingRegion(&region);
+			BSeparatorItem::Draw();
+			menu->PopState();
+		} else
+			BSeparatorItem::Draw();
 		return;
 	}
 

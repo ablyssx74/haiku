@@ -30,6 +30,9 @@ requires {
 	haiku >= r1~beta6
 	@CURL@
 }
+pre-uninstall-scripts {
+	"boot/pre-uninstall/snaketracker-icons.sh"
+}
 urls {
 	"https://github.com/ablyssx74/haiku"
 }

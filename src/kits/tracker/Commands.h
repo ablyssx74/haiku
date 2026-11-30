@@ -95,6 +95,7 @@ const uint32 kHideDesktopIcons = 'Thdi';
 const uint32 kSnakeHideTrashIcon = 'SnHB';	// (the Desktop's "Hide Trash Icon")
 const uint32 kArrangeDesktopColumns = 'Tadc';
 const uint32 kArrangeDesktopRows = 'Tadr';
+const uint32 kArrangeDesktopAuto = 'Tada';
 
 const uint32 kArrangeBy = 'ARBY';
 const uint32 kArrangeReverseOrder = 'ARRO';
@@ -154,6 +155,8 @@ const uint32 kSnakeSysDeskbarChanged = 'SnC2';
 const uint32 kSnakeSysTrackerChanged = 'SnC3';
 const uint32 kSnakeWallDeskbarChanged = 'SnF1';
 const uint32 kSnakeWallTrackerChanged = 'SnF2';
+const uint32 kSnakeAutoDeskTextChanged = 'SnAt';
+const uint32 kSnakeDeskFontChanged = 'SnDc';
 const uint32 kSnakeWallpaperColor = 'SnFC';		// (the Desktop: take the colour of the wallpaper shown)
 const uint32 kSnakeRestart = 'SnC4';
 const uint32 kSnakeSettings = 'SnWs';

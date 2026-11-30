@@ -1,6 +1,6 @@
 /*
  * The Deskbar's header icon: the snake in the header's block. The user can replace it with a vector icon (an HVIF file), make the
- * header taller and have the icon sit at the left, in the middle or at the right: all of it is set in the Custom HVIF Icons tab of
+ * header taller and have the icon sit at the left, in the middle or at the right: all of it is set in the Deskbar Tweaks tab of
  * the SnakeTracker Settings window (in Tracker; see SnakeHeader.h), and this reads it.
  */
 #ifndef HEADER_ICON_H

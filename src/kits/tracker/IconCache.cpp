@@ -425,7 +425,11 @@ IconCache::GetIconFromMetaMime(const char* fileType, IconDrawMode mode,
 		BMimeType mime(fileType);
 		// the user's own icon for the kind, drawn at this size; else the metamime's
 		BBitmap* own = lazyBitmap->Get();
-		if (!SnakeIcons::DrawTypeIcon(fileType, own) && mime.GetIcon(own, icon_size_for(size)) != B_OK) {
+		bool drawn = SnakeIcons::DrawTypeIcon(fileType, own);
+		// the Deskbar menu's folders (Applications, Preferences...) are virtual directories: the user's folder icon is theirs
+		if (!drawn && strcasecmp(fileType, kVirtualDirectoryMimeType) == 0)
+			drawn = SnakeIcons::DrawTypeIcon(B_DIR_MIMETYPE, own);
+		if (!drawn && mime.GetIcon(own, icon_size_for(size)) != B_OK) {
 			// try getting it from the preferred app of this type
 			char preferredAppSig[B_MIME_TYPE_LENGTH];
 			if (mime.GetPreferredApp(preferredAppSig) != B_OK)
@@ -1627,7 +1631,11 @@ SharedCacheEntry::Draw(BView* view, BPoint where, IconDrawMode mode,
 /* static */ size_t
 SharedCacheEntry::Hash(const TypeAndSignature& typeAndSignature)
 {
-	size_t hash = SeededHashString(typeAndSignature.type, 0);
+	// (a kind of file is the same however it is capitalized: Tracker asks for "application/x-vnd.Be-directory", and a
+	// change may be told with other capitals, which then has to drop the same entry)
+	BString type(typeAndSignature.type);
+	type.ToLower();
+	size_t hash = SeededHashString(type.String(), 0);
 	if (typeAndSignature.signature != NULL
 			&& *typeAndSignature.signature != '\0')
 		hash = SeededHashString(typeAndSignature.signature, hash);
@@ -1646,7 +1654,7 @@ SharedCacheEntry::Hash() const
 bool
 SharedCacheEntry::operator==(const TypeAndSignature& typeAndSignature) const
 {
-	return fFileType == typeAndSignature.type
+	return fFileType.ICompare(typeAndSignature.type) == 0
 		&& fAppSignature == typeAndSignature.signature;
 }
 
@@ -1942,3 +1950,16 @@ LazyBitmapAllocator::Adopt()
 
 
 IconCache* IconCache::sIconCache;
+
+
+// For a program that shows Tracker's menus without being Tracker (hDesktop's dock): an icon theme was applied. Tracker hears of
+// each kind that changed; such a program does not, so the icons drawn so far are let go. The old cache is left behind rather
+// than deleted, as a menu may be drawing from it (themes are changed seldom).
+extern "C" void
+snake_forget_drawn_icons()
+{
+	if (BPrivate::IconCache::sIconCache == NULL)
+		return;
+	BPrivate::SnakeIcons::NoteChanged();
+	BPrivate::IconCache::sIconCache = new BPrivate::IconCache();
+}

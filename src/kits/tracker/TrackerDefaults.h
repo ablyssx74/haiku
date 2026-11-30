@@ -33,6 +33,16 @@ static const bool kDefaultSnakeRoundCorners = true;
 static const bool kDefaultSnakeDeskbarRoundCorners = true;
 static const bool kDefaultSnakeWallpaperDeskbar = true;
 static const bool kDefaultSnakeWallpaperTracker = true;
+static const bool kDefaultSnakeAutoDeskText = false;
+// someone new to SnakeTracker starts with it on (as the settings' "Defaults" gives)
+static const bool kNewUserSnakeAutoDeskText = true;
+// pixels the Deskbar's header is made taller for someone new to SnakeTracker (without a settings file it is not taller)
+static const int32 kNewUserSnakeHeaderExtra = 32;
+// Tracker's own preferences as someone new to SnakeTracker finds them (each is off in Haiku's Tracker)
+static const bool kNewUserShowFullPathInTitleBar = true;
+static const bool kNewUserSingleWindowBrowse = true;
+static const bool kNewUserShowNavigator = true;
+static const bool kNewUserHideDotFiles = true;
 static const bool kDefaultSnakeSystemColorsDeskbar = false;
 static const bool kDefaultSnakeSystemColorsTracker = false;
 static const bool kDefaultSnakeAllApps = true;

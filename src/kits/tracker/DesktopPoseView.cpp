@@ -96,18 +96,48 @@ void
 DesktopPoseView::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
+		case 'SnDf':
+			// the font of the names changed: measured and drawn anew
+			if (!IsFilePanel()) {
+				SnakeDeskFont::Reload();
+				SetIconPoseHeight();
+				SavePoseLocations();
+				Refresh();
+			}
+			break;
+
 		case kArrangeDesktopColumns:
 		case kArrangeDesktopRows:
 		{
 			if (IsFilePanel() || HidePoses())
 				break;
 
+			// the layout chosen is marked in the menu, and used when the icons are arranged automatically
+			TrackerSettings settings;
+			settings.SetSnakeDeskArrange(message->what == kArrangeDesktopColumns ? 1 : 2);
+			settings.SaveSettings(false);
 			ArrangeIcons(message->what == kArrangeDesktopColumns, true);
 
 			// kept at once, so that the arrangement is there after a restart too
 			BDeskWindow* window = dynamic_cast<BDeskWindow*>(Window());
 			if (window != NULL)
 				window->SaveDesktopPoseLocations();
+			break;
+		}
+
+		case kArrangeDesktopAuto:
+		{
+			if (IsFilePanel())
+				break;
+
+			TrackerSettings settings;
+			const bool automatic = !settings.SnakeDeskAutoArrange();
+			settings.SetSnakeDeskAutoArrange(automatic);
+			if (automatic && settings.SnakeDeskArrange() == 0)
+				settings.SetSnakeDeskArrange(1);
+			settings.SaveSettings(false);
+			if (automatic)
+				ScheduleArrange();
 			break;
 		}
 
@@ -125,6 +155,7 @@ DesktopPoseView::MessageReceived(BMessage* message)
 			settings.SetSnakeHideTrashIcon(!settings.SnakeHideTrashIcon());
 			settings.SaveSettings(false);
 			ApplyHideTrashIcon();
+			ScheduleArrange();
 			break;
 		}
 
@@ -386,6 +417,20 @@ void
 DesktopPoseView::AdaptToDesktopIntegrationChange(BMessage* message)
 {
 	ToggleDisksVolumes();
+}
+
+
+rgb_color
+DesktopPoseView::LabelColor(BRect area)
+{
+	bool light = false;
+	BDeskWindow* window = dynamic_cast<BDeskWindow*>(Window());
+	if (window != NULL && TrackerSettings().SnakeAutoDeskText()
+		&& window->WallpaperLightUnder(area, &light)) {
+		return light ? kBlack : kWhite;
+	}
+	// (the one for the Desktop's color)
+	return HighColor();
 }
 
 

@@ -17,6 +17,7 @@
 
 
 class BBitmap;
+class BString;
 
 
 namespace BPrivate {
@@ -24,6 +25,17 @@ namespace SnakeIcons {
 
 // goes up at every change
 int32		Generation();
+// the chosen pictures changed: what was drawn from them is made anew (without drawing any window again, as Reload() does)
+void		NoteChanged();
+
+// A chosen file as an icon: its own bytes if it is an HVIF icon, a PNG, SVG or other picture, else the icon the file
+// has (the caller frees them). false: why not is in problem.
+bool		LoadPicture(const entry_ref& ref, void** data, size_t* size, BString* problem);
+// Draws such a file's picture into the bitmap (B_RGBA32 or B_RGB32, square). false: the bitmap is as it was.
+bool		DrawPictureFile(const char* path, BBitmap* bitmap);
+
+// An icon theme was applied (by this program or another): read the chosen pictures again and draw the windows.
+void		Reload();
 
 // Draws the chosen picture into the bitmap (B_RGBA32 or B_RGB32, square). false: none was chosen (the bitmap is as it was).
 bool		DrawSideIcon(const char* path, BBitmap* bitmap);
