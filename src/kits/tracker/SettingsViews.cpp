@@ -1503,7 +1503,7 @@ SnakeSettingsView::SetDefaults()
 	settings.SetSnakeDeskbarRoundCorners(kDefaultSnakeDeskbarRoundCorners);
 	settings.SetSnakeWallpaperDeskbar(kDefaultSnakeWallpaperDeskbar);
 	settings.SetSnakeWallpaperTracker(kDefaultSnakeWallpaperTracker);
-	settings.SetSnakeAutoDeskText(kNewUserSnakeAutoDeskText);
+	settings.SetSnakeAutoDeskText(kDefaultSnakeAutoDeskText);
 	settings.SetSnakeDeskBold(false);
 	settings.SetSnakeDeskItalic(false);
 	settings.SetSnakeDeskShadow(false);
@@ -1529,7 +1529,7 @@ SnakeSettingsView::IsDefaultable() const
 		|| settings.SnakeDeskbarRoundCorners() != kDefaultSnakeDeskbarRoundCorners
 		|| settings.SnakeWallpaperDeskbar() != kDefaultSnakeWallpaperDeskbar
 		|| settings.SnakeWallpaperTracker() != kDefaultSnakeWallpaperTracker
-		|| settings.SnakeAutoDeskText() != kNewUserSnakeAutoDeskText
+		|| settings.SnakeAutoDeskText() != kDefaultSnakeAutoDeskText
 		|| settings.SnakeDeskBold() || settings.SnakeDeskItalic() || settings.SnakeDeskShadow()
 		|| settings.SnakeDeskFont()[0] != '\0'
 		|| settings.SnakeSystemColorsDeskbar() != kDefaultSnakeSystemColorsDeskbar

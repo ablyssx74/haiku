@@ -407,8 +407,13 @@ TBarApp::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
 		case 'SnIt':
-			// an icon theme was applied
+			// an icon theme was applied; it may have brought another icon for Tracker
 			BPrivate::SnakeIcons::Reload();
+			RefreshTrackerIcon();
+			if (fBarWindow->Lock()) {
+				fBarWindow->BarView()->HeaderChanged();
+				fBarWindow->Unlock();
+			}
 			break;
 
 		// BDeskbar originating messages we can handle

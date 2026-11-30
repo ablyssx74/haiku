@@ -33,9 +33,8 @@ static const bool kDefaultSnakeRoundCorners = true;
 static const bool kDefaultSnakeDeskbarRoundCorners = true;
 static const bool kDefaultSnakeWallpaperDeskbar = true;
 static const bool kDefaultSnakeWallpaperTracker = true;
-static const bool kDefaultSnakeAutoDeskText = false;
-// someone new to SnakeTracker starts with it on (as the settings' "Defaults" gives)
-static const bool kNewUserSnakeAutoDeskText = true;
+// (on for everyone who has not switched it off; it was off by default in 1.0.81 for those who had SnakeTracker before)
+static const bool kDefaultSnakeAutoDeskText = true;
 // pixels the Deskbar's header is made taller for someone new to SnakeTracker (without a settings file it is not taller)
 static const int32 kNewUserSnakeHeaderExtra = 32;
 // Tracker's own preferences as someone new to SnakeTracker finds them (each is off in Haiku's Tracker)

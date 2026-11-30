@@ -456,7 +456,6 @@ TTrackerState::_MigrateSnakeSettings()
 	if (!usedBefore && HDesktopInstalled())
 		fSnakeHideTrashIcon->SetValue(true);
 	if (!usedBefore) {
-		fSnakeAutoDeskText->SetValue(kNewUserSnakeAutoDeskText);
 		// (all four are off by default, so none that someone had chosen in Tracker's preferences is undone)
 		fShowFullPathInTitleBar->SetValue(kNewUserShowFullPathInTitleBar);
 		fSingleWindowBrowse->SetValue(kNewUserSingleWindowBrowse);
