@@ -83,6 +83,7 @@ SettingsLock()
 }
 
 static rgb_color sAccent = {70, 110, 200, 255};
+static rgb_color sChosenAccent = {70, 110, 200, 255};	// (the same, but never the wallpaper's)
 static bool sWallpaperPanel = false;
 static bool sTrail = true;
 static bool sFlat = true;
@@ -173,6 +174,7 @@ RefreshSettings()
 		}
 	}
 
+	rgb_color chosen = accent;
 	if (wallpaper && haveWallpaperColor)
 		accent = wallpaperColor;
 
@@ -182,12 +184,13 @@ RefreshSettings()
 		if (be_app != NULL && be_app->GetAppInfo(&info) == B_OK) {
 			const bool deskbar = strcmp(info.signature, "application/x-vnd.Be-TSKB") == 0;
 			if (systemColors || (deskbar ? tracker.SnakeSystemColorsDeskbar() : tracker.SnakeSystemColorsTracker()))
-				accent = ui_color(B_MENU_SELECTION_BACKGROUND_COLOR);
+				accent = chosen = ui_color(B_MENU_SELECTION_BACKGROUND_COLOR);
 		}
 	}
 
 	sWallpaperPanel = deskbar && wallpaper && !systemColors && !tracker.SnakeSystemColorsDeskbar();
 	sAccent = accent;
+	sChosenAccent = chosen;
 	sTrail = trail;
 	sFlat = flat;
 }
@@ -209,6 +212,17 @@ Accent()
 	RefreshSettings();
 	BAutolock lock(SettingsLock());
 	return sAccent;
+}
+
+
+// The color for a wallpaper that is drawn in it (the SVG wallpaper): were it the color the wallpaper suggests, each new drawing
+// would suggest another one, and the wallpaper would be drawn again and again.
+rgb_color
+ChosenAccent()
+{
+	RefreshSettings();
+	BAutolock lock(SettingsLock());
+	return sChosenAccent;
 }
 
 

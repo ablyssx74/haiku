@@ -542,7 +542,7 @@ TTracker::MessageReceived(BMessage* message)
 		case 'SnkA':
 		{
 			// (the SnakeTracker server: the accent color, for the SVG wallpaper that follows it)
-			const rgb_color accent = SnakeSelector::Accent();
+			const rgb_color accent = SnakeSelector::ChosenAccent();
 			BMessage reply;
 			reply.AddInt32("accent", ((int32)accent.red << 16) | ((int32)accent.green << 8) | accent.blue);
 			message->SendReply(&reply);

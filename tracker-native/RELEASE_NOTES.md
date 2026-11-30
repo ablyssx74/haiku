@@ -1,8 +1,12 @@
-# snaketracker 1.0.78
+# snaketracker 1.0.79
 
 Tracker, Deskbar and menus with the hDesktop "snake trail" look.
 
 ## What's new
+- **The SVG wallpaper stays put.** With "follow wallpaper colors" on, as it is by default, the SVG wallpaper took the color it is drawn in from itself, and was drawn again in another color every few seconds. It is drawn in your chosen color again (the SnakeTracker color, hDesktop's selector color while hDesktop runs, or the system's selection color). Tracker and the Deskbar can still follow the wallpaper.
+- **Otherwise the same as 1.0.78.**
+
+Since 1.0.78 (if you skipped it):
 **Colors that follow the wallpaper**
 - Tracker and the Deskbar take their color from the wallpaper shown, and the Deskbar shows a blurred piece of it behind itself. "Follow wallpaper colors for Deskbar" and "for Tracker" (SnakeTracker Settings > Core settings) are on by default. While hDesktop is running, its own color choice comes first.
 
@@ -19,7 +23,6 @@ Tracker, Deskbar and menus with the hDesktop "snake trail" look.
 - **Back up settings and Restore settings** in the SnakeTracker Settings: the settings and your chosen icons in one file. The present ones are kept first, and Tracker and the Deskbar restart. Keys entered for online wallpaper sources are in the file too.
 - **Updates in a window.** A newer version is now offered in a window that downloads it, checks its SHA-256 checksum, installs it when you press Install and restarts Tracker and the Deskbar. This works for updates **from** this version on.
 - The SnakeTracker Settings window opens large enough for its tabs, with related settings side by side.
-- **Otherwise the same as 1.0.77.**
 
 Since 1.0.77 (if you skipped it):
 - **No more gap in the Deskbar's system tray.** With enough icons to fill more than one row, removing any icon but the last left the tray as tall as before, with empty space under the icons, until the Deskbar was resized. The tray now shrinks to fit at once.
@@ -297,4 +300,4 @@ Since 1.0.17 (if you skipped it):
 - **Flat selector.** The selector is a single flat colour inside the outline. The light top edge and dark bottom edge are still available: turn off **Tracker preferences > Windows > Flat menu selector** to bring them back. The setting applies to Tracker and Deskbar menus, to every program's menus when SnakeControlLook is the control look, to menu bar titles and to the seam between submenu windows. hDesktop can override it with its `nav_snake_flat` setting while it runs.
 
 ## Install
-Two packages are attached: `snaketracker-1.0.78-1-x86_64.hpkg` for 64-bit Haiku and `snaketracker-1.0.78-1-x86_gcc2.hpkg` for 32-bit Haiku (gcc 2 / hybrid). Download the one for your system and install it **for the whole system**, not for "home". A home install is silently ignored, because the file that tells Haiku to start the new Tracker and Deskbar is only read from the system location.
+Two packages are attached: `snaketracker-1.0.79-1-x86_64.hpkg` for 64-bit Haiku and `snaketracker-1.0.79-1-x86_gcc2.hpkg` for 32-bit Haiku (gcc 2 / hybrid). Download the one for your system and install it **for the whole system**, not for "home". A home install is silently ignored, because the file that tells Haiku to start the new Tracker and Deskbar is only read from the system location.

@@ -24,6 +24,7 @@ class BView;
 namespace SnakeSelector {
 
 rgb_color	Accent();
+rgb_color	ChosenAccent();	// (never the wallpaper's: for the SVG wallpaper, which is drawn in it)
 bool		WallpaperPanel();	// (the Deskbar: the wallpaper behind it makes its panel)
 bool		TrailEnabled();
 bool		FlatFill();
