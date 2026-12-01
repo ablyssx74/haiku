@@ -281,6 +281,18 @@ XfwmDecorator::GetSettings(BMessage* settings) const
 			settings->ReplaceRect("tab frame", tab);
 		}
 	}
+	// How far above the window the bar shows beside the tabs (the themes' pictures leave different amounts of it
+	// clear): SnakeTracker's animated wallpaper lets birds sit there.
+	if (_HasTab() && !_IsModal() && fTopTab != NULL) {
+		BarLayout bar;
+		_ComputeBar(bar);
+		const bool active = _Active(fTopTab);
+		const XfwmImage& rest = fTheme->Title(bar.restStart < bar.topRightX ? 4 : 2, active);
+		if (rest.IsValid()) {
+			settings->AddFloat("snake:bar rise",
+				std::max(0.0f, fFrame.top - (bar.y + rest.OpaqueBounds().top)));
+		}
+	}
 	return true;
 }
 
