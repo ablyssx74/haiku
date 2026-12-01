@@ -110,6 +110,10 @@ void
 DesktopPoseView::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
+		case kSnakeAnimationDockIcons:
+			fAnimation.SetDockIcons(this, message);
+			break;
+
 		case kSnakeAnimationTick:
 		{
 			if (fAnimation.WantsIcons()) {
