@@ -28,6 +28,7 @@ public:
 protected:
 	virtual	void			Draw();
 	virtual	void			Highlight(bool highlight);
+	virtual	void			GetContentSize(float* _width, float* _height);
 
 private:
 			void			_DrawMark(rgb_color color, bool active);

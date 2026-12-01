@@ -54,6 +54,9 @@ static const uint32 kServerUpdateAnswer = 'SnUA';
 #define ICON_THEMES_DOWNLOADS "https://github.com/ablyssx74/hdesktop/releases/download/icon-themes-"
 #endif
 static bool sThemes = false;
+// "Get the recognition package" in the Animated Doodles settings (--scenemap): the optional package that has the doodles see
+// what is in the wallpaper, from the newest release of SnakeTracker that has it (64-bit only).
+static bool sScenemap = false;
 
 struct Package {
     std::string name, url, hash;
@@ -124,12 +127,45 @@ static bool FindPackage(const std::string& answer, const std::string& version, P
     return false;
 }
 
+// The recognition package among the files of SnakeTracker's newest releases (the answer is a list of them, newest first).
+static bool FindScenemapPackage(const std::string& answer, Package& package) {
+#if defined(__x86_64__)
+    const std::string wrapped = std::string("{\"releases\":") + answer + "}";
+    BMessage root, list, release, assets, asset;
+    if (BPrivate::BJson::Parse(wrapped.c_str(), root) != B_OK || root.FindMessage("releases", &list) != B_OK) return false;
+    for (int32 r = 0; list.FindMessage(std::to_string(r).c_str(), &release) == B_OK; ++r) {
+        if (release.GetBool("draft", false) || release.GetBool("prerelease", false)
+            || release.FindMessage("assets", &assets) != B_OK) continue;
+        for (int32 i = 0; assets.FindMessage(std::to_string(i).c_str(), &asset) == B_OK; ++i) {
+            BString file, address, digest;
+            if (asset.FindString("name", &file) != B_OK || asset.FindString("browser_download_url", &address) != B_OK) continue;
+            if (!file.StartsWith("snaketracker_scenemap-") || !file.EndsWith("-x86_64.hpkg") || file.FindFirst('/') >= 0
+                || file.FindFirst('\'') >= 0) continue;
+            // only from this repository's releases
+            if (!address.IStartsWith(SNAKE_UPDATE_DOWNLOADS)) continue;
+            asset.FindString("digest", &digest);
+            if (digest.StartsWith("sha256:")) digest.Remove(0, 7);
+            else digest = "";
+            package.name = file.String();
+            package.url = address.String();
+            package.hash = digest.ToLower().String();
+            return true;
+        }
+    }
+#else
+    (void)answer;
+    (void)package;
+#endif
+    return false;
+}
+
 // Asks for the release of that version. false: GitHub cannot be reached, or there is no such release (yet), or it holds no
 // package for this system.
 static bool AskForRelease(const std::string& version, Package& package) {
     std::string answer;
     long code = 0;
-    CURL* curl = Request(sThemes ? ICON_THEMES_RELEASE : (std::string(SNAKE_UPDATE_RELEASES) + "snaketracker-" + version).c_str());
+    CURL* curl = Request(sThemes ? ICON_THEMES_RELEASE : sScenemap ? "https://api.github.com/repos/ablyssx74/haiku/releases?per_page=30"
+        : (std::string(SNAKE_UPDATE_RELEASES) + "snaketracker-" + version).c_str());
     if (curl == nullptr) return false;
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, 30L);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, ToString);
@@ -141,7 +177,7 @@ static bool AskForRelease(const std::string& version, Package& package) {
         fprintf(stderr, "[snaketracker update] release %s: %s, HTTP %ld\n", version.c_str(), curl_easy_strerror(result), code);
         return false;
     }
-    if (!FindPackage(answer, version, package)) {
+    if (sScenemap ? !FindScenemapPackage(answer, package) : !FindPackage(answer, version, package)) {
         fprintf(stderr, "[snaketracker update] release %s holds no package for this system\n", version.c_str());
         return false;
     }
@@ -166,7 +202,7 @@ class UpdateWindow : public BWindow {
 
 public:
     UpdateWindow(const Package& package)
-        : BWindow(BRect(0, 0, 520, 200), sThemes ? "Icon Themes" : "SnakeTracker Update", B_TITLED_WINDOW,
+        : BWindow(BRect(0, 0, 520, 200), sThemes ? "Icon Themes" : sScenemap ? "SnakeSceneMap" : "SnakeTracker Update", B_TITLED_WINDOW,
             B_AUTO_UPDATE_SIZE_LIMITS | B_NOT_ZOOMABLE | B_NOT_RESIZABLE | B_ASYNCHRONOUS_CONTROLS | B_QUIT_ON_WINDOW_CLOSE),
           fPackage(package) {
         fStatus = new BStringView("status", "");
@@ -277,6 +313,13 @@ public:
                 break;
             case kMsgInstalled:
                 fBusy = false;
+                if (sScenemap) {
+                    fStatus->SetText("Installed. The doodles now see what is in the wallpaper (switch on \"Doodles interact with the wallpaper\").");
+                    fInstall->Hide();
+                    fClose->SetLabel("Close");
+                    fClose->SetEnabled(true);
+                    break;
+                }
                 if (sThemes) {
                     fStatus->SetText("Installed. Choose a theme under \"Icon theme\" in the settings.");
                     fInstall->Hide();
@@ -459,12 +502,12 @@ private:
             Say(kMsgFailed, "The file has changed since it was checked: it was not installed.");
             return;
         }
-        if (!sThemes) TellServer(true);
+        if (!sThemes && !sScenemap) TellServer(true);
         // (nothing to read from: should pkgman have a question, it fails instead of waiting for an answer)
         const std::string command = std::string(SNAKE_UPDATE_PKGMAN) + " '" + path + "' 2>&1 </dev/null";
         FILE* pipe = popen(command.c_str(), "r");
         if (pipe == nullptr) {
-            if (!sThemes) TellServer(false);
+            if (!sThemes && !sScenemap) TellServer(false);
             Say(kMsgFailed, "pkgman could not be started.");
             return;
         }
@@ -484,7 +527,7 @@ private:
             unlink(path.c_str());        // (pkgman has its own copy)
             Say(kMsgInstalled, "");
         } else {
-            if (!sThemes) TellServer(false);
+            if (!sThemes && !sScenemap) TellServer(false);
             const std::string text = "pkgman could not install it: " + last;
             Say(kMsgFailed, text.c_str());
         }
@@ -538,13 +581,17 @@ public:
         if (sThemes) {
             question << "Download the icon themes (Nuvola, IcOsX, Gartoon and Kids) from hDesktop's releases on GitHub?\n\n"
                 "The checksum is checked, and the package is installed only when you say so.";
+        } else if (sScenemap) {
+            question << "Download the recognition package (SnakeSceneMap) from SnakeTracker's releases on GitHub?\n\n"
+                "It lets the doodles see what is in the wallpaper: where the sky, the ground, the water and people are. It is a large "
+                "package (over 20 MB). The checksum is checked, and the package is installed only when you say so.";
         } else {
         question << "A newer version of SnakeTracker is available: " << fVersion.c_str();
         if (!fRunning.empty()) question << " (this is " << fRunning.c_str() << ")";
         question << ".\n\nDownload it from SnakeTracker's releases on GitHub? Its checksum is checked, and it is installed only "
             "when you say so.";
         }
-        BAlert* alert = new BAlert(sThemes ? "Icon Themes" : "SnakeTracker Update", question.String(), "Not now", "Download", nullptr, B_WIDTH_AS_USUAL,
+        BAlert* alert = new BAlert(sThemes ? "Icon Themes" : sScenemap ? "SnakeSceneMap" : "SnakeTracker Update", question.String(), "Not now", "Download", nullptr, B_WIDTH_AS_USUAL,
             B_INFO_ALERT);
         alert->SetShortcut(0, B_ESCAPE);
         alert->Go(new BInvoker(new BMessage(kMsgAnswer), this));
@@ -581,7 +628,8 @@ static std::string Version(const char* text) {
 
 int main(int argc, char** argv) {
     sThemes = argc > 1 && strcmp(argv[1], "--themes") == 0;
-    const std::string version = sThemes ? std::string("1.0.0") : argc > 1 ? Version(argv[1]) : std::string();
+    sScenemap = argc > 1 && strcmp(argv[1], "--scenemap") == 0;
+    const std::string version = sThemes || sScenemap ? std::string("1.0.0") : argc > 1 ? Version(argv[1]) : std::string();
     if (version.empty()) {
         fprintf(stderr, "usage: %s <new version> [<running version>]\n", argv[0]);
         return 1;
@@ -601,6 +649,11 @@ int main(int argc, char** argv) {
                 BApplication app("application/x-vnd.snaketracker-themes");
                 (new BAlert("Icon Themes", "The icon themes could not be fetched from GitHub. Check the connection and try "
                     "again later.", "OK", nullptr, nullptr, B_WIDTH_AS_USUAL, B_WARNING_ALERT))->Go();
+            } else if (sScenemap) {
+                BApplication app("application/x-vnd.snaketracker-scenemap");
+                (new BAlert("SnakeSceneMap", "The recognition package could not be fetched from GitHub: the connection, or no "
+                    "release of SnakeTracker has it. Try again later.", "OK", nullptr, nullptr, B_WIDTH_AS_USUAL,
+                    B_WARNING_ALERT))->Go();
             }
         }
     }

@@ -9,6 +9,7 @@
 #include <String.h>
 
 class BCardView;
+class BButton;
 class BCheckBox;
 class BMenuField;
 class BSlider;
@@ -20,6 +21,7 @@ public:
 	SnakeDoodlesView();
 
 	virtual void AttachedToWindow();
+	virtual void WindowActivated(bool active);
 	virtual void MessageReceived(BMessage* message);
 
 private:
@@ -36,7 +38,7 @@ private:
 
 	BMenuField* fEffectField;
 	// the things there can be: flying ones (the first kFlying), walking ones (as SnakeAnimation has them), and clouds
-	enum { kFlying = 7, kWalkers = 11, kWalkerFields = 8, kObjects = kFlying + kWalkers + 1 };
+	enum { kFlying = 7, kWalkers = 11, kWalkerFields = 9, kObjects = kFlying + kWalkers + 1 };
 
 	BMenuField* fObjectsField;	// what is there: any of birds, doves, the walking animals and clouds
 	BMenuField* fSettingsField;	// whose choices show on the left: the flying ones', or one walking animal's
@@ -51,12 +53,15 @@ private:
 	BSlider* fWalkLooks;
 	BSlider* fWalkPeeks;
 	BSlider* fWalkSleeps;
+	BSlider* fWalkHides;
 	BMenuField* fWalkWhereField;
 	BMenuField* fShadowField;	// what casts shadows: the creature chosen, the clouds
 	bool fShadowChosen[3];		// flying ones, walking ones, clouds
 	BMenuField* fLandField;		// where flying things can land: any of the three
 	BCheckBox* fSceneBox;
 	BCheckBox* fInteractBox;
+	BButton* fGetMapButton;		// fetches the recognition package, when it is not there
+	bool fCouldUnderstand;
 	BSlider* fWays[6];		// birds' and clouds' left or right, down or up, away or nearer
 	BSlider* fBirdCount;
 	BSlider* fBirdSpeed;

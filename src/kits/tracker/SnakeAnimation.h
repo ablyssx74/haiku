@@ -99,8 +99,8 @@ public:
 	// the walking creatures (the dog, hare, frog, turtle, Fetch, panda, elephant, swan, duck), and the choices for each: there or not, how many (1 to 3), size and speed in percent, how
 	// likely it stops to look about, and only peeks, where it goes (anywhere, far up the screen, low down), how likely it
 	// lies down to sleep (the dog)
-	enum { kWalkers = 11, kWalkerFields = 8 };
-	enum { kShow, kCount, kSize, kSpeed, kLooks, kPeeks, kWhere, kSleeps };
+	enum { kWalkers = 11, kWalkerFields = 9 };
+	enum { kShow, kCount, kSize, kSpeed, kLooks, kPeeks, kWhere, kSleeps, kHides };
 
 	// what the settings say about the scene
 	struct Options {
@@ -111,40 +111,51 @@ public:
 			shadows(1),
 			birdCount(1),
 			cloudCount(-1),
-			birdSpeed(100),
-			cloudSpeed(100),
+			birdSpeed(68),
+			cloudSpeed(94),
 			shadowStrength(17),
 			perching(1),
 			perchWindows(1),
-			perchDock(1),
-			birdX(0),
-			birdY(0),
+			perchDock(0),
+			birdX(2),
+			birdY(-1),
 			birdZ(100),
 			cloudX(100),
 			cloudY(0),
 			cloudZ(0),
-			birdSize(100),
-			cloudSize(100),
+			birdSize(133),
+			cloudSize(101),
 			birdCreature(0),
 			understand(1),
 			perchScene(1),
-			shadowBirds(-1),
-			shadowClouds(-1),
+			shadowBirds(1),
+			shadowClouds(1),
 			shadowDog(1),
-			showDove(-1),
-			showCardinal(0),
-			showButterfly(0),
-			showUfo(0),
-			showPlane(0),
-			showPaperPlane(0),
+			showDove(1),
+			showCardinal(1),
+			showButterfly(1),
+			showUfo(1),
+			showPlane(1),
+			showPaperPlane(1),
 			interact(1)
 		{
-			for (int i = 0; i < kWalkers; i++) {
-				// (the sitting ones close by at first; the dog sleeps now and then, the elephant sprays)
-				const int32 start[kWalkerFields] = { i == 0, 1, i >= 7 && i <= 9 ? 30 : 100, 100, 65, i == 5 || i == 6 ? 0 : 30,
-					i == 5 || i == 6 ? 2 : 0, i == 0 ? 20 : i == 6 ? 35 : i == 9 ? 50 : 0 };
-				memcpy(walker[i], start, sizeof(start));
-			}
+			// (the choices that suit most: the dog, hare, frog, turtle, panda, swan, duck, fish and snowman are there, small as
+			// they would be far off; Fetch and the elephant are not until asked for)
+			//                          show count size speed looks peeks where sleeps hides
+			static const int32 start[kWalkers][kWalkerFields] = {
+				{ 1, 1,  54, 128,  65, 14, 0, 20,  0 },		// the dog (it lies down to sleep now and then)
+				{ 1, 1,  59, 100,  65, 12, 2,  0,  0 },		// the hare
+				{ 1, 1,  37, 100,  65, 11, 2,  0,  0 },		// the frog
+				{ 1, 1,  46, 100,  65, 13, 2,  0,  0 },		// the turtle
+				{ 0, 1, 100, 100,  65, 30, 0,  0, 12 },		// Fetch
+				{ 1, 1,  39, 100,  65, 13, 2,  0,  0 },		// the panda
+				{ 0, 1,  40, 100,  27, 28, 2, 68, 12 },		// the elephant (it sprays now and then)
+				{ 1, 1,  29, 100, 100, 30, 1,  0, 12 },		// the swan (it does not fly away)
+				{ 1, 1,  29, 100, 100, 30, 1,  0, 12 },		// the rubber duck
+				{ 1, 2,  31, 100,  65, 30, 1, 50, 12 },		// the fish (two of them)
+				{ 1, 1,  68, 100,  65, 14, 0,  0,  0 }		// the snowman
+			};
+			memcpy(walker, start, sizeof(start));
 		}
 
 		int32 showBirds;
@@ -292,8 +303,8 @@ public:
 		if (options.shadowClouds < 0)
 			options.shadowClouds = options.shadows;
 		for (int i = 0; i < kWalkers; i++) {
-			static const int32 least[kWalkerFields] = { 0, 1, 25, 10, 0, 0, 0, 0 };
-			static const int32 most[kWalkerFields] = { 1, kMostWalkers, 200, 300, 100, 100, 2, 100 };
+			static const int32 least[kWalkerFields] = { 0, 1, 25, 10, 0, 0, 0, 0, 0 };
+			static const int32 most[kWalkerFields] = { 1, kMostWalkers, 200, 300, 100, 100, 2, 100, 100 };
 			for (int k = 0; k < kWalkerFields; k++)
 				options.walker[i][k] = max_c(least[k], min_c(options.walker[i][k], most[k]));
 		}
@@ -827,7 +838,7 @@ public:
 
 private:
 	enum { kMaxKinds = 32, kMaxFrames = 120, kMaxPieces = 200, kLevels = 20, kMostOfAGroup = 40, kCell = 6,
-		kBaseOptions = 32, kOptionCount = kBaseOptions + kWalkers * 8, kMostIcons = 64, kMostWindows = 96, kFlatLevels = 24, kPoses = 8, kMostPerched = 4 };
+		kBaseOptions = 32, kOptionCount = kBaseOptions + kWalkers * kWalkerFields, kMostIcons = 64, kMostWindows = 96, kFlatLevels = 24, kPoses = 8, kMostPerched = 4 };
 	enum { kOther, kBirds, kClouds };
 	enum { kFlying, kLanding, kResting, kLeaving, kAway };
 	// the manners of flying off
@@ -994,21 +1005,21 @@ private:
 			"scene_map", "perch_wallpaper", "shadow_birds", "shadow_clouds", "shadow_dog", "show_dove",
 			"show_cardinal", "show_butterfly", "show_ufo", "show_plane", "show_paper_plane", "interact",
 			// the walkers', in the order of kShow...
-			"show_dog", "dog_count", "dog_size", "dog_speed", "dog_looks", "dog_peeks", "dog_where", "dog_sleeps",
-			"show_hare", "hare_count", "hare_size", "hare_speed", "hare_looks", "hare_peeks", "hare_where", "hare_sleeps",
-			"show_frog", "frog_count", "frog_size", "frog_speed", "frog_looks", "frog_peeks", "frog_where", "frog_sleeps",
+			"show_dog", "dog_count", "dog_size", "dog_speed", "dog_looks", "dog_peeks", "dog_where", "dog_sleeps", "dog_hides",
+			"show_hare", "hare_count", "hare_size", "hare_speed", "hare_looks", "hare_peeks", "hare_where", "hare_sleeps", "hare_hides",
+			"show_frog", "frog_count", "frog_size", "frog_speed", "frog_looks", "frog_peeks", "frog_where", "frog_sleeps", "frog_hides",
 			"show_turtle", "turtle_count", "turtle_size", "turtle_speed", "turtle_looks", "turtle_peeks", "turtle_where",
-			"turtle_sleeps",
+			"turtle_sleeps", "turtle_hides",
 			"show_fetch", "fetch_count", "fetch_size", "fetch_speed", "fetch_looks", "fetch_peeks", "fetch_where",
-			"fetch_sleeps",
+			"fetch_sleeps", "fetch_hides",
 			"show_panda", "panda_count", "panda_size", "panda_speed", "panda_looks", "panda_peeks", "panda_where",
-			"panda_sleeps",
+			"panda_sleeps", "panda_hides",
 			"show_elephant", "elephant_count", "elephant_size", "elephant_speed", "elephant_looks", "elephant_peeks",
-			"elephant_where", "elephant_sleeps",
-			"show_swan", "swan_count", "swan_size", "swan_speed", "swan_looks", "swan_peeks", "swan_where", "swan_sleeps",
-			"show_duck", "duck_count", "duck_size", "duck_speed", "duck_looks", "duck_peeks", "duck_where", "duck_sleeps",
-			"show_fish", "fish_count", "fish_size", "fish_speed", "fish_looks", "fish_peeks", "fish_where", "fish_sleeps",
-			"show_yeti", "yeti_count", "yeti_size", "yeti_speed", "yeti_looks", "yeti_peeks", "yeti_where", "yeti_sleeps" };
+			"elephant_where", "elephant_sleeps", "elephant_hides",
+			"show_swan", "swan_count", "swan_size", "swan_speed", "swan_looks", "swan_peeks", "swan_where", "swan_sleeps", "swan_hides",
+			"show_duck", "duck_count", "duck_size", "duck_speed", "duck_looks", "duck_peeks", "duck_where", "duck_sleeps", "duck_hides",
+			"show_fish", "fish_count", "fish_size", "fish_speed", "fish_looks", "fish_peeks", "fish_where", "fish_sleeps", "fish_hides",
+			"show_yeti", "yeti_count", "yeti_size", "yeti_speed", "yeti_looks", "yeti_peeks", "yeti_where", "yeti_sleeps", "yeti_hides" };
 		return names[i];
 	}
 
@@ -2659,8 +2670,11 @@ private:
 				} else if (Dice() * 100 < mine[kLooks]) {
 					piece.walk = kLooking;
 					piece.walkStay = 2.5f + 2.5f * Dice();
-				} else if ((sits && Dice() < 0.8f) || swims) {
-					piece.walkStay = 6 + 8 * Dice();		// (it stays at it; one afloat never dives)
+				} else if ((sits && Dice() < 0.8f) || swims || Dice() * 100 >= mine[kHides]) {
+					// (it stays at it; one afloat never dives; the others duck out of sight only now and then)
+					piece.walkStay = 5 + 8 * Dice();
+					if (!sits && !swims && Dice() < 0.4f)
+						piece.right = !piece.right;
 				} else
 					piece.walk = kSinking;
 				piece.walkTime = 0;
@@ -2672,7 +2686,7 @@ private:
 					piece.walk = kFlyingOff;
 					piece.flyFrom = BPoint(bounds.left + (track.first + piece.along + 0.5f) * kCell,
 						y + 1 + kind.height[piece.level] * 0.07f);
-				} else if (swims || (!piece.peeking && Dice() < (sits ? 0.85f : 0.5f))) {
+				} else if (swims || (!piece.peeking && Dice() * 100 >= mine[kHides])) {
 					piece.walk = kWalking;
 					piece.right = Dice() < 0.5f;
 					piece.walkStay = 4 + 6 * Dice();

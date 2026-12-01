@@ -2,6 +2,7 @@
 #include "SnakeDoodlesView.h"
 
 #include <CardLayout.h>
+#include <Button.h>
 #include <CardView.h>
 #include <Catalog.h>
 #include <CheckBox.h>
@@ -9,6 +10,10 @@
 #include <MenuField.h>
 #include <MenuItem.h>
 #include <Path.h>
+#include <Application.h>
+#include <Roster.h>
+#include <image.h>
+#include <stdlib.h>
 #include <PopUpMenu.h>
 #include <Slider.h>
 #include <StringList.h>
@@ -31,6 +36,23 @@ static const uint32 kWalked = 'adWk';		// a walking animal's choice
 static const uint32 kLand = 'adLn';
 static const uint32 kBirdNumber = 'adBn';
 static const uint32 kCloudNumber = 'adCn';
+static const uint32 kGetMap = 'adGm';
+
+
+// "Get the recognition package": the program that also brings updates (beside Tracker's own file) fetches it.
+static bool
+StartMapDownload()
+{
+	app_info info;
+	BPath tracker;
+	if (be_app == NULL || be_app->GetAppInfo(&info) != B_OK || tracker.SetTo(&info.ref) != B_OK
+		|| tracker.GetParent(&tracker) != B_OK || tracker.Append("SnakeTrackerUpdateHelper") != B_OK
+		|| !BEntry(tracker.Path()).Exists())
+		return false;
+	const char* arguments[] = { tracker.Path(), "--scenemap", NULL };
+	const thread_id thread = load_image(2, arguments, const_cast<const char**>(environ));
+	return thread >= 0 && resume_thread(thread) == B_OK;
+}
 
 
 static BSlider*
@@ -85,6 +107,9 @@ SnakeDoodlesView::SnakeDoodlesView()
 	fWalkLooks->SetToolTip(B_TRANSLATE("How likely it stops to look about after going a while, rather than ducking out of sight."));
 	fWalkPeeks = Slider("walker peeks", 0, 100, kWalked);
 	fWalkPeeks->SetToolTip(B_TRANSLATE("How likely it only peeks out from behind, and ducks again."));
+	fWalkHides = Slider("walker hides", 0, 100, kWalked);
+	fWalkHides->SetToolTip(B_TRANSLATE("How likely it ducks out of sight, now and then, after walking a while. At 0 it stays out and\n"
+		"goes on walking, looking about and meeting the others."));
 	fWalkSleeps = Slider("walker sleeps", 0, 100, kWalked);
 	fWalkSleeps->SetToolTip(B_TRANSLATE("The dog: how likely it lies down to sleep after walking a while. The elephant: how often it\n"
 		"sprays water. The swan and the duck: how likely they fly away now and then (0: they stay afloat\n"
@@ -123,11 +148,15 @@ SnakeDoodlesView::SnakeDoodlesView()
 	fInteractBox->SetToolTip(B_TRANSLATE("The dog joins Fetch, the hare and the frog run from the dog, everything runs from the\n"
 		"snowman, birds startle animals and are pushed aside by aircraft, a UFO beams up a walker now and\n"
 		"then, fish splash the swimmers, and a doodle let go with a throw is flung."));
+	fGetMapButton = new BButton("get map", B_TRANSLATE("Get the recognition package" B_UTF8_ELLIPSIS), new BMessage(kGetMap));
+	fGetMapButton->SetToolTip(B_TRANSLATE("Downloads the optional package SnakeSceneMap from SnakeTracker's releases on GitHub.\n"
+		"Its checksum is checked, and it is installed only when you say so."));
+	fCouldUnderstand = SnakeAnimation::CanUnderstand();
 	fSceneBox->SetToolTip(SnakeAnimation::CanUnderstand()
 		? B_TRANSLATE("What is in the wallpaper is recognized, once for each picture, which takes a few seconds.\n"
 			"It tells where the sky is, for shadows, and what can be walked and sat on.\n"
 			"In a picture without open sky, birds and animals leave the wallpaper alone.")
-		: B_TRANSLATE("Needs the optional package SnakeSceneMap (64-bit Haiku)."));
+		: B_TRANSLATE("Needs the optional package SnakeSceneMap (64-bit Haiku): \"Get the recognition package\" below fetches it."));
 	static const char* const kWayNames[6] = { "bird x", "bird y", "bird z", "cloud x", "cloud y", "cloud z" };
 	for (int i = 0; i < 6; i++)
 		fWays[i] = Slider(kWayNames[i], -100, 100, kSlid);
@@ -152,6 +181,7 @@ SnakeDoodlesView::SnakeDoodlesView()
 		.Add(fWalkSpeed)
 		.Add(fWalkLooks)
 		.Add(fWalkPeeks)
+		.Add(fWalkHides)
 		.Add(fWalkSleeps)
 		.AddGroup(B_HORIZONTAL)
 			.Add(fWalkWhereField)
@@ -202,6 +232,10 @@ SnakeDoodlesView::SnakeDoodlesView()
 			.End()
 		.Add(fShadowStrength)
 		.Add(fSceneBox)
+		.AddGroup(B_HORIZONTAL)
+			.Add(fGetMapButton)
+			.AddGlue()
+			.End()
 		.Add(fInteractBox);
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_DEFAULT_SPACING)
@@ -217,6 +251,18 @@ SnakeDoodlesView::SnakeDoodlesView()
 }
 
 
+// back in the settings after the package was installed (or removed): what it makes possible shows
+void
+SnakeDoodlesView::WindowActivated(bool active)
+{
+	BGroupView::WindowActivated(active);
+	if (active && SnakeAnimation::CanUnderstand() != fCouldUnderstand) {
+		fCouldUnderstand = SnakeAnimation::CanUnderstand();
+		_Show();
+	}
+}
+
+
 void
 SnakeDoodlesView::AttachedToWindow()
 {
@@ -225,8 +271,8 @@ SnakeDoodlesView::AttachedToWindow()
 		fBirdSpeed, fCloudCount, fCloudSpeed, fShadowStrength, fWays[0], fWays[1], fWays[2], fWays[3], fWays[4], fWays[5] };
 	for (int i = 0; i < 15; i++)
 		controls[i]->SetTarget(this);
-	BControl* const walkers[6] = { fWalkCount, fWalkSize, fWalkSpeed, fWalkLooks, fWalkPeeks, fWalkSleeps };
-	for (int i = 0; i < 6; i++)
+	BControl* const walkers[7] = { fWalkCount, fWalkSize, fWalkSpeed, fWalkLooks, fWalkPeeks, fWalkSleeps, fWalkHides };
+	for (int i = 0; i < 7; i++)
 		walkers[i]->SetTarget(this);
 	fWalkWhereField->Menu()->SetTargetForItems(this);
 	fObjectsField->Menu()->SetTargetForItems(this);
@@ -299,6 +345,7 @@ SnakeDoodlesView::MessageReceived(BMessage* message)
 			mine[SnakeAnimation::kLooks] = fWalkLooks->Value();
 			mine[SnakeAnimation::kPeeks] = fWalkPeeks->Value();
 			mine[SnakeAnimation::kSleeps] = fWalkSleeps->Value();
+			mine[SnakeAnimation::kHides] = fWalkHides->Value();
 			mine[SnakeAnimation::kWhere] = max_c((int32)0,
 				fWalkWhereField->Menu()->IndexOf(fWalkWhereField->Menu()->FindMarked()));
 			_Save();
@@ -328,6 +375,10 @@ SnakeDoodlesView::MessageReceived(BMessage* message)
 			_Save();
 			break;
 		}
+
+		case kGetMap:
+			StartMapDownload();
+			break;
 
 		case kSwitched:
 		case kSlid:
@@ -536,6 +587,7 @@ SnakeDoodlesView::_ShowWalker()
 	fWalkLooks->SetValue(mine[SnakeAnimation::kLooks]);
 	fWalkPeeks->SetValue(mine[SnakeAnimation::kPeeks]);
 	fWalkSleeps->SetValue(mine[SnakeAnimation::kSleeps]);
+	fWalkHides->SetValue(mine[SnakeAnimation::kHides]);
 	BMenuItem* where = fWalkWhereField->Menu()->ItemAt(mine[SnakeAnimation::kWhere]);
 	if (where != NULL)
 		where->SetMarked(true);
@@ -655,11 +707,12 @@ SnakeDoodlesView::_Labels()
 		const char* name;
 		const char* unit;
 		bool enabled;
-	} const sliders[13] = {
+	} const sliders[14] = {
 		// (the dog sleeps and the elephant sprays; the panda and the elephant stay put; the swimmers do not peek)
 		{ fWalkSleeps, fSettingsShown == 6 ? B_TRANSLATE("Sprays water") : fSettingsShown == 7 || fSettingsShown == 8
 				? B_TRANSLATE("Flies away") : fSettingsShown == 9 ? B_TRANSLATE("Jumps often") : B_TRANSLATE("Lies down to sleep"),
 			"%", fSettingsShown == 0 || (fSettingsShown >= 6 && fSettingsShown != 10) },
+		{ fWalkHides, B_TRANSLATE("Ducks out of sight"), "%", fSettingsShown >= 0 && (fSettingsShown < 7 || fSettingsShown == 10) },
 		{ fWalkCount, B_TRANSLATE("Quantity"), "", fSettingsShown >= 0 },
 		{ fWalkSize, B_TRANSLATE("Size"), "%", fSettingsShown >= 0 },
 		{ fWalkSpeed, B_TRANSLATE("Speed"), "%", fSettingsShown >= 0 },
@@ -676,6 +729,14 @@ SnakeDoodlesView::_Labels()
 				|| (fObjectChosen[kObjects - 1] && fShadowChosen[2]) }
 	};
 	fSceneBox->SetEnabled(SnakeAnimation::CanUnderstand());
+#if defined(__x86_64__)
+	// (the button is there while the package is not)
+	if (SnakeAnimation::CanUnderstand() != fGetMapButton->IsHidden())
+		SnakeAnimation::CanUnderstand() ? fGetMapButton->Hide() : fGetMapButton->Show();
+#else
+	if (!fGetMapButton->IsHidden())
+		fGetMapButton->Hide();
+#endif
 	fLandField->SetEnabled(_Flyers());
 	// the ways, each with the side it is set to
 	const char* const names[3] = { B_TRANSLATE("Left or right"), B_TRANSLATE("Down or up"), B_TRANSLATE("Away or nearer") };
@@ -693,7 +754,7 @@ SnakeDoodlesView::_Labels()
 		fWays[i]->SetEnabled(i < 3 ? _Flyers() : fObjectChosen[kObjects - 1]);
 	}
 	fWalkWhereField->SetEnabled(fSettingsShown >= 0);
-	for (int i = 0; i < 13; i++) {
+	for (int i = 0; i < 14; i++) {
 		BString label(sliders[i].name);
 		label << ": " << sliders[i].slider->Value() << sliders[i].unit;
 		sliders[i].slider->SetLabel(label.String());

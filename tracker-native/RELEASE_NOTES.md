@@ -1,8 +1,14 @@
-# snaketracker 1.0.84
+# snaketracker 1.0.85
 
 Tracker, Deskbar and menus with the hDesktop "snake trail" look.
 
 ## What's new
+- **Shortcut keys in Tracker's menus are small buttons.** Each key of a shortcut (CTRL, ALT, SHIFT, the letter) is drawn with a semi-rounded outline and a cap on each side, as the buttons of SnakeControlLook are, in colours taken from the menu itself, so that they follow the wallpaper's accent as the menu does. The names are those Haiku gives the keys for the keymap in use.
+- **Walkers duck out of sight much less.** Each has a new slider, **Ducks out of sight**, and after walking a while a walker mostly goes on walking, turning about now and then, so that it meets the others more. "Only peeks out" starts lower.
+- **Get the recognition package** (Animated Doodles settings, 64-bit): a button that downloads the optional SnakeSceneMap package from SnakeTracker's releases on GitHub, shows its SHA-256 checksum next to the expected one, and installs it only when you press Install.
+- **New starting choices for the Animated Doodles** (for anyone without saved choices): one of each flying thing, shadows at 17%, the small animals and swimmers at sizes that suit a wallpaper, Fetch and the elephant left for you to switch on.
+
+Since 1.0.84 (if you skipped it):
 - **Animated Doodles.** A new tab in SnakeTracker Settings puts a moving wallpaper behind the Desktop's icons: pieces made of PNG pictures (a scene is a folder with a `scene.info` file and a folder of numbered frames for each piece; the bundled scene is "Clouds and Animals", and yours go in `~/config/settings/AnimatedWallpapers`). The **Objects** menu chooses what is there, any together:
   - **Flying:** birds, doves, cardinals, butterflies, a UFO, a plane and a paper plane, and clouds.
   - **Walking:** the Tracker dog, a hare, a frog, a turtle, Fetch with its ball, a panda, an elephant and an abominable snowman.
@@ -351,6 +357,6 @@ Since 1.0.17 (if you skipped it):
 - **Flat selector.** The selector is a single flat colour inside the outline. The light top edge and dark bottom edge are still available: turn off **Tracker preferences > Windows > Flat menu selector** to bring them back. The setting applies to Tracker and Deskbar menus, to every program's menus when SnakeControlLook is the control look, to menu bar titles and to the seam between submenu windows. hDesktop can override it with its `nav_snake_flat` setting while it runs.
 
 ## Install
-Two SnakeTracker packages are attached: `snaketracker-1.0.84-1-x86_64.hpkg` for 64-bit Haiku and RenkuOS and `snaketracker-1.0.84-1-x86_gcc2.hpkg` for 32-bit Haiku (gcc 2 / hybrid). Download the one for your system and install it **for the whole system**, not for "home". A home install is silently ignored, because the file that tells Haiku to start the new Tracker and Deskbar is only read from the system location.
+Two SnakeTracker packages are attached: `snaketracker-1.0.85-1-x86_64.hpkg` for 64-bit Haiku and RenkuOS and `snaketracker-1.0.85-1-x86_gcc2.hpkg` for 32-bit Haiku (gcc 2 / hybrid). Download the one for your system and install it **for the whole system**, not for "home". A home install is silently ignored, because the file that tells Haiku to start the new Tracker and Deskbar is only read from the system location.
 
-The optional package `snaketracker_scenemap-1.0.84-1-x86_64.hpkg` (64-bit only, 22 MB) is what recognizes what is in the wallpaper: install it too, for the whole system, if you want the doodles to walk on the ground, float on water and go behind people and buildings. It needs the `opencv` package and runs for about a second each time the wallpaper changes, then ends. The network inside it is PP-MobileSeg from PaddleSeg (Apache License 2.0), trained on the ADE20K scene collection; see that collection's terms of use for yours.
+The optional package `snaketracker_scenemap-1.0.85-1-x86_64.hpkg` (64-bit only, 22 MB) is what recognizes what is in the wallpaper: install it too, for the whole system, if you want the doodles to walk on the ground, float on water and go behind people and buildings. It needs the `opencv` package and runs for about a second each time the wallpaper changes, then ends. The network inside it is PP-MobileSeg from PaddleSeg (Apache License 2.0), trained on the ADE20K scene collection; see that collection's terms of use for yours.

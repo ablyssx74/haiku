@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <math.h>
+#include <string.h>
 
 #include <Bitmap.h>
 #include <ControlLook.h>
@@ -26,6 +27,147 @@ static const float kMarkTint = 0.75f;
 static const char* kDeleteShortcutUTF8 = "\xe2\x8c\xa6";	// U+2326
 
 
+// ---- the keys of a shortcut, drawn as small buttons: a semi rounded outline, and on each side a cap of the accent, as on
+// the buttons of SnakeControlLook
+
+static const float kKeyHeight = 14.0f;
+static const float kKeyCap = 3.0f;			// the width of a cap
+static const float kKeyGap = 2.0f;			// between two keys
+
+
+static rgb_color
+MixOf(rgb_color a, rgb_color b, float t)
+{
+	return make_color((uint8)(a.red + (b.red - a.red) * t + 0.5f), (uint8)(a.green + (b.green - a.green) * t + 0.5f),
+		(uint8)(a.blue + (b.blue - a.blue) * t + 0.5f));
+}
+
+
+static rgb_color
+Toward(rgb_color color, uint8 value, float t)
+{
+	return MixOf(color, make_color(value, value, value), t);
+}
+
+
+// what the key that does a modifier's work is called, as Haiku labels it for the keymap in use (see MenuPrivate.cpp)
+static const char*
+ModifierLabel(uint32 modifier)
+{
+	static bool known = false;
+	static uint32 command = 0x66, control = 0x5c, option = 0x5d;
+	if (!known) {
+		known = true;
+		if (get_modifier_key(B_LEFT_COMMAND_KEY, &command) != B_OK)
+			command = 0x66;
+		if (get_modifier_key(B_LEFT_CONTROL_KEY, &control) != B_OK)
+			control = 0x5c;
+		if (get_modifier_key(B_LEFT_OPTION_KEY, &option) != B_OK)
+			option = 0x5d;
+	}
+	if (modifier == B_SHIFT_KEY)
+		return "SHIFT";
+	uint32 key = modifier == B_COMMAND_KEY ? command : modifier == B_CONTROL_KEY ? control : option;
+	switch (key) {
+		case 0x5c:
+		case 0x60:
+			return "CTRL";
+		case 0x66:
+		case 0x67:
+			return "OPT";
+	}
+	return "ALT";
+}
+
+
+static BFont
+KeyFont(BMenu* menu)
+{
+	BFont font;
+	menu->GetFont(&font);
+	font.SetSize(floorf(font.Size() * 0.78f + 0.5f));
+	return font;
+}
+
+
+static float
+KeyWidth(BMenu* menu, const char* label)
+{
+	const BFont font = KeyFont(menu);
+	return std::max(kKeyHeight + 2, ceilf(font.StringWidth(label)) + 2 * kKeyCap + 6);
+}
+
+
+// one key: the outline, a body a little lighter than the menu, the caps, and the name. The colours come from the menu
+// (its background and the text's), so that the keys blend in with it, and follow the wallpaper's accent as the menu does.
+static void
+DrawKey(BMenu* menu, BRect r, const char* label, bool active, bool enabled, rgb_color background, rgb_color textColor)
+{
+	const rgb_color accent = SnakeSelector::Accent();
+	const bool dark = (background.red * 299 + background.green * 587 + background.blue * 114) / 1000 < 128;
+	rgb_color body, capBody, rim, text;
+	if (active) {
+		// on the selector: a little lighter than it, with caps a little darker
+		body = Toward(accent, 255, 0.20f);
+		capBody = MixOf(accent, SnakeSelector::Dark(accent), 0.40f);
+		rim = MixOf(accent, SnakeSelector::Dark(accent), 0.65f);
+		text = SnakeSelector::TextOn(body);
+	} else {
+		body = dark ? Toward(MixOf(background, accent, 0.10f), 255, 0.08f) : Toward(MixOf(background, accent, 0.06f), 255, 0.30f);
+		capBody = MixOf(background, accent, dark ? 0.36f : 0.30f);
+		rim = MixOf(background, dark ? Toward(accent, 255, 0.25f) : SnakeSelector::Dark(accent), 0.38f);
+		text = MixOf(textColor, background, 0.18f);
+	}
+	const uint8 alpha = enabled ? 255 : 120;
+
+	menu->PushState();
+	menu->SetDrawingMode(B_OP_ALPHA);
+	menu->SetBlendingMode(B_CONSTANT_ALPHA, B_ALPHA_COMPOSITE);
+
+	menu->SetHighColor(body.red, body.green, body.blue, alpha);
+	menu->FillRoundRect(r, 4, 4);
+	menu->SetHighColor(255, 255, 255, enabled ? 55 : 25);
+	menu->StrokeLine(BPoint(r.left + 4, r.top + 1), BPoint(r.right - 4, r.top + 1));
+
+	// a cap on each side: lit from the top, a darker line on its outer edge and a light one inside
+	const float top = r.top + 2, bottom = r.bottom - 2;
+	const int rows = (int)(bottom - top) + 1;
+	for (int side = 0; side < 2; side++) {
+		const float sign = side == 0 ? 1.0f : -1.0f;
+		const float edge = side == 0 ? r.left : r.right;
+		for (int row = 0; row < rows; row++) {
+			const float t = rows > 1 ? (float)row / (rows - 1) : 0.0f;
+			const rgb_color line = t < 0.5f ? MixOf(Toward(capBody, 255, 0.14f), capBody, t * 2)
+				: MixOf(capBody, Toward(capBody, 0, 0.10f), (t - 0.5f) * 2);
+			const float y = top + row;
+			const bool corner = row == 0 || row == rows - 1;
+			if (!corner) {
+				menu->SetHighColor(rim.red, rim.green, rim.blue, alpha);
+				menu->FillRect(BRect(edge, y, edge, y));
+			}
+			menu->SetHighColor(line.red, line.green, line.blue, alpha);
+			const float x0 = edge + sign, x1 = edge + sign * (kKeyCap - 1);
+			menu->FillRect(BRect(std::min(x0, x1), y, std::max(x0, x1), y));
+			menu->SetHighColor(255, 255, 255, 45);
+			menu->FillRect(BRect(edge + sign * kKeyCap, y, edge + sign * kKeyCap, y));
+		}
+	}
+	// the semi rounded outline
+	menu->SetHighColor(rim.red, rim.green, rim.blue, enabled ? 140 : 70);
+	menu->StrokeRoundRect(r, 4, 4);
+
+	const BFont font = KeyFont(menu);
+	menu->SetFont(&font, B_FONT_ALL);
+	font_height height;
+	font.GetHeight(&height);
+	menu->SetHighColor(text.red, text.green, text.blue, alpha);
+	const float x = r.left + (r.Width() - font.StringWidth(label)) / 2;
+	const float y = r.top + (r.Height() - (height.ascent + height.descent)) / 2 + height.ascent;
+	menu->DrawString(label, BPoint(floorf(x + 0.5f), floorf(y + 0.5f)));
+	menu->PopState();
+}
+
+
 SnakeMenuItem::SnakeMenuItem(const char* label, BMessage* message, char shortcut,
 	uint32 modifiers)
 	:
@@ -45,6 +187,20 @@ SnakeMenuItem::SnakeMenuItem(BMessage* data)
 	:
 	BMenuItem(data)
 {
+}
+
+
+// the room the keys of a shortcut need beyond what Haiku sets aside for its own pictures of them
+void
+SnakeMenuItem::GetContentSize(float* _width, float* _height)
+{
+	_inherited::GetContentSize(_width, _height);
+	uint32 modifiers = 0;
+	if (_width != NULL && Menu() != NULL && Shortcut(&modifiers) != 0) {
+		const int keys = ((modifiers & B_SHIFT_KEY) != 0) + ((modifiers & B_COMMAND_KEY) != 0)
+			+ ((modifiers & B_CONTROL_KEY) != 0) + ((modifiers & B_OPTION_KEY) != 0);
+		*_width += 8 * keys + 10;
+	}
 }
 
 
@@ -249,38 +405,41 @@ SnakeMenuItem::_DrawShortcut(rgb_color color, bool menuHasSubmenus)
 	uint32 modifiers = 0;
 	char shortcut = Shortcut(&modifiers);
 	BRect bounds = Frame();
+	const bool active = IsSelected() && (IsEnabled() || Submenu() != NULL);
+	// (the same background as the row's: the pill's on a menu with a picture behind it)
+	rgb_color pillFill, pillText;
+	const bool pill = SnakeSelector::PillMenu(menu, &pillFill, &pillText);
+	const rgb_color background = pill ? pillFill : ui_color(B_MENU_BACKGROUND_COLOR);
 
 	BFont font;
 	menu->GetFont(&font);
-	BPoint where = ContentLocation();
 	// start from the right and walk our way back
-	where.x = bounds.right - font.Size();
+	float right = bounds.right - font.Size() * 0.6f;
 	if (menuHasSubmenus)
-		where.x -= bounds.Height() / 2;
+		right -= bounds.Height() / 2;
+	const float top = floorf(bounds.top + (bounds.Height() - kKeyHeight) / 2);
 
-	const float ascent = MenuPrivate(menu).Ascent();
+	char key[8];
 	if (shortcut == B_DELETE)
-		menu->DrawString(kDeleteShortcutUTF8, where + BPoint(0, ascent));
-	else
-		menu->DrawChar(shortcut, where + BPoint(0, ascent));
+		strlcpy(key, kDeleteShortcutUTF8, sizeof(key));
+	else {
+		key[0] = shortcut;
+		key[1] = '\0';
+	}
+	float width = KeyWidth(menu, key);
+	BRect cap(right - width, top, right, top + kKeyHeight - 1);
+	DrawKey(menu, cap, key, active, IsEnabled(), background, color);
+	right = cap.left - kKeyGap;
 
-	where.y += (bounds.Height() - 11) / 2 - 1;
-	where.x -= 4;
-
-	const BBitmap* keys[4] = {NULL, NULL, NULL, NULL};
-	if ((modifiers & B_COMMAND_KEY) != 0)
-		keys[0] = MenuPrivate::MenuItemCommand();
-	if ((modifiers & B_CONTROL_KEY) != 0)
-		keys[1] = MenuPrivate::MenuItemControl();
-	if ((modifiers & B_OPTION_KEY) != 0)
-		keys[2] = MenuPrivate::MenuItemOption();
-	if ((modifiers & B_SHIFT_KEY) != 0)
-		keys[3] = MenuPrivate::MenuItemShift();
+	static const uint32 order[4] = { B_COMMAND_KEY, B_CONTROL_KEY, B_OPTION_KEY, B_SHIFT_KEY };
 	for (int i = 0; i < 4; i++) {
-		if (keys[i] == NULL)
+		if ((modifiers & order[i]) == 0)
 			continue;
-		where.x -= keys[i]->Bounds().Width() + 1;
-		menu->DrawBitmap(keys[i], where);
+		const char* label = ModifierLabel(order[i]);
+		width = KeyWidth(menu, label);
+		cap.Set(right - width, top, right, top + kKeyHeight - 1);
+		DrawKey(menu, cap, label, active, IsEnabled(), background, color);
+		right = cap.left - kKeyGap;
 	}
 }
 
