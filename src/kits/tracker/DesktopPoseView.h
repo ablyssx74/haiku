@@ -53,6 +53,11 @@ public:
 	virtual void AttachedToWindow();
 	virtual void MessageReceived(BMessage* message);
 	virtual void Draw(BRect updateRect);
+	virtual void MouseDown(BPoint where);
+	virtual void MouseMoved(BPoint where, uint32 transit, const BMessage* dragMessage);
+	virtual void MouseUp(BPoint where);
+	virtual void MouseDragged(const BMessage*);
+	virtual void MouseLongDown(const BMessage*);
 
 	virtual void AdoptSystemColors();
 	virtual bool HasSystemColors() const;
@@ -86,6 +91,7 @@ private:
 			void				ApplyHideTrashIcon();
 
 
+	bool fTookPress;				// the last button press picked up a piece of the animation
 	SnakeAnimation fAnimation;		// the animated wallpaper, behind the icons
 
 	typedef BPoseView _inherited;

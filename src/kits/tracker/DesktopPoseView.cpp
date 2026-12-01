@@ -64,7 +64,8 @@ All rights reserved.
 
 DesktopPoseView::DesktopPoseView(Model* model, uint32 viewMode)
 	:
-	BPoseView(model, viewMode)
+	BPoseView(model, viewMode),
+	fTookPress(false)
 {
 	SetFlags(Flags() | B_DRAW_ON_CHILDREN);
 }
@@ -81,6 +82,66 @@ DesktopPoseView::AttachedToWindow()
 
 	if (!IsFilePanel())
 		fAnimation.Start(this);
+}
+
+
+// A piece of the animated wallpaper can be picked up with the left button (where no icon is, or a bird on one), carried,
+// and put down somewhere else.
+void
+DesktopPoseView::MouseDown(BPoint where)
+{
+	BMessage* message = Window() != NULL ? Window()->CurrentMessage() : NULL;
+	if (!IsFilePanel() && message != NULL && message->GetInt32("buttons", 0) == B_PRIMARY_MOUSE_BUTTON
+		&& (modifiers() & (B_SHIFT_KEY | B_COMMAND_KEY | B_CONTROL_KEY | B_OPTION_KEY)) == 0
+		&& fAnimation.Grab(this, where, FindPose(where) != NULL)) {
+		SetMouseEventMask(B_POINTER_EVENTS, B_NO_POINTER_HISTORY);
+		fTookPress = true;
+		return;
+	}
+	fTookPress = false;
+	_inherited::MouseDown(where);
+}
+
+
+// (the tracking filter reports a drag or a long press of a button the pieces have taken: not for the Desktop to start
+// a selection rectangle with)
+void
+DesktopPoseView::MouseDragged(const BMessage* message)
+{
+	if (fTookPress || fAnimation.Carrying())
+		return;
+	_inherited::MouseDragged(message);
+}
+
+
+void
+DesktopPoseView::MouseLongDown(const BMessage* message)
+{
+	if (fTookPress || fAnimation.Carrying())
+		return;
+	_inherited::MouseLongDown(message);
+}
+
+
+void
+DesktopPoseView::MouseMoved(BPoint where, uint32 transit, const BMessage* dragMessage)
+{
+	if (fAnimation.Carrying()) {
+		fAnimation.Carry(where);
+		return;
+	}
+	_inherited::MouseMoved(where, transit, dragMessage);
+}
+
+
+void
+DesktopPoseView::MouseUp(BPoint where)
+{
+	if (fAnimation.Carrying()) {
+		fAnimation.Drop(this, where);
+		return;
+	}
+	_inherited::MouseUp(where);
 }
 
 

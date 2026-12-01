@@ -1,6 +1,8 @@
 // The "Animated Doodles" tab of the SnakeTracker settings (see SnakeDoodlesView.h).
 #include "SnakeDoodlesView.h"
 
+#include <CardLayout.h>
+#include <CardView.h>
 #include <Catalog.h>
 #include <CheckBox.h>
 #include <LayoutBuilder.h>
@@ -22,8 +24,11 @@ namespace BPrivate {
 static const uint32 kEffect = 'adEf';
 static const uint32 kSwitched = 'adSw';
 static const uint32 kSlid = 'adSl';
-static const uint32 kShadowsSwitched = 'adSh';
-static const uint32 kCreature = 'adCr';
+static const uint32 kShadow = 'adSh';
+static const uint32 kObject = 'adOb';
+static const uint32 kSettingsFor = 'adSf';
+static const uint32 kWalked = 'adWk';		// a walking animal's choice
+static const uint32 kLand = 'adLn';
 static const uint32 kBirdNumber = 'adBn';
 static const uint32 kCloudNumber = 'adCn';
 
@@ -49,33 +54,80 @@ SnakeDoodlesView::SnakeDoodlesView()
 		"Scenes of your own go in folders in\n~/config/settings/AnimatedWallpapers, each with a scene.info\n"
 		"file and a folder of numbered PNG frames for each moving piece."));
 
-	BPopUpMenu* creatures = new BPopUpMenu("creatures");
-	const char* const names[2] = { B_TRANSLATE("Bird"), B_TRANSLATE("Mail daemon dove") };
-	for (int32 i = 0; i < 2; i++) {
-		BMessage* choice = new BMessage(kCreature);
-		choice->AddInt32("creature", i);
-		creatures->AddItem(new BMenuItem(names[i], choice));
+	BPopUpMenu* objects = new BPopUpMenu("objects", false, false);
+	// (what the menu lists, in its order; fObjectChosen keeps the same)
+	const char* const objectNames[kObjects] = { B_TRANSLATE("Birds"), B_TRANSLATE("Doves"),
+		B_TRANSLATE("Cardinals"), B_TRANSLATE("Butterflies"), B_TRANSLATE("UFO (flies)"), B_TRANSLATE("Plane (flies)"),
+		B_TRANSLATE("Paper plane (flies)"), B_TRANSLATE("Tracker dog (walks)"),
+		B_TRANSLATE("Hare (hops)"), B_TRANSLATE("Frog (leaps)"), B_TRANSLATE("Turtle (waddles)"),
+		B_TRANSLATE("Fetch (plays with a ball)"), B_TRANSLATE("Panda (sits eating)"),
+		B_TRANSLATE("Elephant (sits, sprays water)"), B_TRANSLATE("Swan (swims)"), B_TRANSLATE("Rubber duck (swims)"),
+		B_TRANSLATE("Fish (jumps out of the water)"), B_TRANSLATE("Abominable snowman (walks, arms out)"),
+		B_TRANSLATE("Clouds") };
+	for (int32 i = 0; i < kObjects; i++) {
+		BMessage* choice = new BMessage(kObject);
+		choice->AddInt32("which", i);
+		objects->AddItem(new BMenuItem(objectNames[i], choice));
 	}
-	fCreatureField = new BMenuField("creature", B_TRANSLATE("Creature:"), creatures);
+	fObjectsField = new BMenuField("objects", B_TRANSLATE("Objects:"), objects);
+	fObjectsField->SetToolTip(B_TRANSLATE("Choose any of them, to have them there together. Those that walk or sit go on\n"
+		"the tops of what is not sky in the wallpaper (no more than three of each). The swimmers need water in it,\n"
+		"found with \"Doodles interact with the wallpaper\"."));
+	memset(fObjectChosen, 0, sizeof(fObjectChosen));
+	memset(fWalker, 0, sizeof(fWalker));
+	fSettingsShown = -1;
+	fSettingsField = new BMenuField("settings for", B_TRANSLATE("Settings for:"), new BPopUpMenu("settings for"));
 
-	fBirdsBox = new BCheckBox("birds", B_TRANSLATE("Show birds"), new BMessage(kSwitched));
-	fCloudsBox = new BCheckBox("clouds", B_TRANSLATE("Show clouds"), new BMessage(kSwitched));
-	fShadowsBox = new BCheckBox("shadows", B_TRANSLATE("Show shadows of flying objects"),
-		new BMessage(kShadowsSwitched));
-	fShadowsBox->SetToolTip(B_TRANSLATE("Birds and clouds cast a soft shadow where the wallpaper is not open sky.\n"
-		"The sky is guessed from the picture's colors, so some pictures suit this better than others."));
-	fPerchingBox = new BCheckBox("perching", B_TRANSLATE("Birds rest on Desktop icons"), new BMessage(kSwitched));
-	fPerchingBox->SetToolTip(B_TRANSLATE("Now and then a bird flies down to an icon, sits on it for 15, 30 or 60 seconds\n"
-		"and flies off again. Two may share an icon."));
-	fWindowsBox = new BCheckBox("perch windows", B_TRANSLATE("Birds rest on window frames"), new BMessage(kSwitched));
-	fWindowsBox->SetToolTip(B_TRANSLATE("On the top of a window, and with it as it is moved. Birds show only over\n"
-		"the Desktop, so there must be room above the window with no other window there."));
-	fDockBox = new BCheckBox("perch dock", B_TRANSLATE("Birds rest on hDesktop icons"), new BMessage(kSwitched));
-	fDockBox->SetToolTip(B_TRANSLATE("On the icons of hDesktop's dock. They leave when the pointer comes to it."));
+	fWalkCount = Slider("walker count", 1, 3, kWalked);
+	fWalkSize = Slider("walker size", 25, 200, kWalked);
+	fWalkSpeed = Slider("walker speed", 10, 300, kWalked);
+	fWalkLooks = Slider("walker looks", 0, 100, kWalked);
+	fWalkLooks->SetToolTip(B_TRANSLATE("How likely it stops to look about after going a while, rather than ducking out of sight."));
+	fWalkPeeks = Slider("walker peeks", 0, 100, kWalked);
+	fWalkPeeks->SetToolTip(B_TRANSLATE("How likely it only peeks out from behind, and ducks again."));
+	fWalkSleeps = Slider("walker sleeps", 0, 100, kWalked);
+	fWalkSleeps->SetToolTip(B_TRANSLATE("The dog: how likely it lies down to sleep after walking a while. The elephant: how often it\n"
+		"sprays water. The swan and the duck: how likely they fly away now and then (0: they stay afloat\n"
+		"for good). The fish: how often it jumps."));
+	BPopUpMenu* wheres = new BPopUpMenu("wheres");
+	const char* const whereNames[3] = { B_TRANSLATE("Anywhere"), B_TRANSLATE("Far away"), B_TRANSLATE("Close by") };
+	for (int i = 0; i < 3; i++)
+		wheres->AddItem(new BMenuItem(whereNames[i], new BMessage(kWalked)));
+	fWalkWhereField = new BMenuField("walker where", B_TRANSLATE("Goes:"), wheres);
+	fWalkWhereField->SetToolTip(B_TRANSLATE("Far away: on tops higher up the screen; close by: low down. Anywhere when the\n"
+		"wallpaper has none there."));
+
+	fShadowField = new BMenuField("shadows", B_TRANSLATE("Shadows from:"),
+		new BPopUpMenu("shadows", false, false));
+	fShadowField->SetToolTip(B_TRANSLATE("What casts a soft shadow where the wallpaper is not open sky. Choose any of\n"
+		"them."));
+	fShadowChosen[0] = fShadowChosen[1] = fShadowChosen[2] = false;
+	BPopUpMenu* places = new BPopUpMenu("places", false, false);
+	const char* const placeNames[4] = { B_TRANSLATE("Desktop icons"), B_TRANSLATE("Window frames"),
+		B_TRANSLATE("hDesktop icons"), B_TRANSLATE("Wallpaper") };
+	for (int i = 0; i < 4; i++)
+		places->AddItem(new BMenuItem(placeNames[i], new BMessage(kLand)));
+	fLandField = new BMenuField("land", B_TRANSLATE("Flying things can land on:"), places);
+	fLandField->SetToolTip(B_TRANSLATE("Choose any of them. Now and then one flies down, rests for 15, 30 or 60\n"
+		"seconds and flies off again; two may share an icon. On a window it moves with it.\n"
+		"They show only over the Desktop, so there must be room above the window with no\n"
+		"other window there. From hDesktop's icons they leave when the pointer comes.\n"
+		"On the wallpaper: on the tops of what is not sky, smaller the farther up."));
 	fBirdCount = Slider("bird count", 0, 30, kBirdNumber);
 	fBirdSpeed = Slider("bird speed", 10, 300, kSlid);
 	fCloudCount = Slider("cloud count", 0, 30, kCloudNumber);
 	fCloudSpeed = Slider("cloud speed", 10, 300, kSlid);
+	fSceneBox = new BCheckBox("scene map", B_TRANSLATE("Doodles interact with the wallpaper"),
+		new BMessage(kSwitched));
+	fInteractBox = new BCheckBox("interact", B_TRANSLATE("Doodles react to each other"), new BMessage(kSwitched));
+	fInteractBox->SetToolTip(B_TRANSLATE("The dog joins Fetch, the hare and the frog run from the dog, everything runs from the\n"
+		"snowman, birds startle animals and are pushed aside by aircraft, a UFO beams up a walker now and\n"
+		"then, fish splash the swimmers, and a doodle let go with a throw is flung."));
+	fSceneBox->SetToolTip(SnakeAnimation::CanUnderstand()
+		? B_TRANSLATE("What is in the wallpaper is recognized, once for each picture, which takes a few seconds.\n"
+			"It tells where the sky is, for shadows, and what can be walked and sat on.\n"
+			"In a picture without open sky, birds and animals leave the wallpaper alone.")
+		: B_TRANSLATE("Needs the optional package SnakeSceneMap (64-bit Haiku)."));
 	static const char* const kWayNames[6] = { "bird x", "bird y", "bird z", "cloud x", "cloud y", "cloud z" };
 	for (int i = 0; i < 6; i++)
 		fWays[i] = Slider(kWayNames[i], -100, 100, kSlid);
@@ -84,36 +136,73 @@ SnakeDoodlesView::SnakeDoodlesView()
 	fShadowStrength = Slider("shadow strength", 0, 100, kSlid);
 	fShadowStrength->SetToolTip(B_TRANSLATE("Higher: more of the wallpaper takes shadows, and they are darker."));
 
+	BGroupView* birds = new BGroupView("birds", B_VERTICAL, B_USE_SMALL_SPACING);
+	BLayoutBuilder::Group<>(birds, B_VERTICAL, B_USE_SMALL_SPACING)
+		.Add(fBirdCount)
+		.Add(fBirdSize)
+		.Add(fBirdSpeed)
+		.Add(fWays[0])
+		.Add(fWays[1])
+		.Add(fWays[2])
+		.AddGlue();
+	BGroupView* walker = new BGroupView("walker options", B_VERTICAL, B_USE_SMALL_SPACING);
+	BLayoutBuilder::Group<>(walker, B_VERTICAL, B_USE_SMALL_SPACING)
+		.Add(fWalkCount)
+		.Add(fWalkSize)
+		.Add(fWalkSpeed)
+		.Add(fWalkLooks)
+		.Add(fWalkPeeks)
+		.Add(fWalkSleeps)
+		.AddGroup(B_HORIZONTAL)
+			.Add(fWalkWhereField)
+			.AddGlue()
+			.End()
+		.AddGlue();
+	fCreatureCards = new BCardView("creature");
+	fCreatureCards->AddChild(birds);
+	fCreatureCards->AddChild(walker);
+	fCreatureCards->CardLayout()->SetVisibleItem((int32)0);
+	BGroupView* clouds = new BGroupView("clouds", B_VERTICAL, B_USE_SMALL_SPACING);
+	BLayoutBuilder::Group<>(clouds, B_VERTICAL, B_USE_SMALL_SPACING)
+		.Add(new BStringView("", B_TRANSLATE("Clouds:")))
+		.Add(fCloudCount)
+		.Add(fCloudSize)
+		.Add(fCloudSpeed)
+		.Add(fWays[3])
+		.Add(fWays[4])
+		.Add(fWays[5])
+		.AddGlue();
+
 	fOptions = new BGroupView("options", B_VERTICAL);
 	BLayoutBuilder::Group<>(fOptions, B_VERTICAL, B_USE_SMALL_SPACING)
 		.AddGroup(B_HORIZONTAL)
-			.Add(fCreatureField)
+			.Add(fObjectsField)
 			.AddGlue()
 			.End()
 		.AddStrut(B_USE_SMALL_SPACING)
-		.AddGrid(B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING)
-			.Add(fBirdsBox, 0, 0)
-			.Add(fCloudsBox, 1, 0)
-			.Add(fBirdCount, 0, 1)
-			.Add(fCloudCount, 1, 1)
-			.Add(fBirdSize, 0, 2)
-			.Add(fCloudSize, 1, 2)
-			.Add(fBirdSpeed, 0, 3)
-			.Add(fCloudSpeed, 1, 3)
-			.Add(fWays[0], 0, 4)
-			.Add(fWays[3], 1, 4)
-			.Add(fWays[1], 0, 5)
-			.Add(fWays[4], 1, 5)
-			.Add(fWays[2], 0, 6)
-			.Add(fWays[5], 1, 6)
+		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING)
+			.AddGroup(B_VERTICAL, B_USE_SMALL_SPACING)
+				.AddGroup(B_HORIZONTAL)
+					.Add(fSettingsField)
+					.AddGlue()
+					.End()
+				.Add(fCreatureCards)
+				.End()
+			.Add(clouds)
 			.End()
 		.AddStrut(B_USE_SMALL_SPACING)
-		.Add(fPerchingBox)
-		.Add(fWindowsBox)
-		.Add(fDockBox)
+		.AddGroup(B_HORIZONTAL)
+			.Add(fLandField)
+			.AddGlue()
+			.End()
 		.AddStrut(B_USE_SMALL_SPACING)
-		.Add(fShadowsBox)
-		.Add(fShadowStrength);
+		.AddGroup(B_HORIZONTAL)
+			.Add(fShadowField)
+			.AddGlue()
+			.End()
+		.Add(fShadowStrength)
+		.Add(fSceneBox)
+		.Add(fInteractBox);
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_DEFAULT_SPACING)
 		.SetInsets(B_USE_WINDOW_INSETS)
@@ -132,12 +221,16 @@ void
 SnakeDoodlesView::AttachedToWindow()
 {
 	BGroupView::AttachedToWindow();
-	BControl* const controls[19] = { fBirdSize, fCloudSize, fBirdsBox, fCloudsBox, fShadowsBox, fPerchingBox,
-		fWindowsBox, fDockBox, fBirdCount,
+	BControl* const controls[15] = { fInteractBox, fSceneBox, fBirdSize, fCloudSize, fBirdCount,
 		fBirdSpeed, fCloudCount, fCloudSpeed, fShadowStrength, fWays[0], fWays[1], fWays[2], fWays[3], fWays[4], fWays[5] };
-	for (int i = 0; i < 19; i++)
+	for (int i = 0; i < 15; i++)
 		controls[i]->SetTarget(this);
-	fCreatureField->Menu()->SetTargetForItems(this);
+	BControl* const walkers[6] = { fWalkCount, fWalkSize, fWalkSpeed, fWalkLooks, fWalkPeeks, fWalkSleeps };
+	for (int i = 0; i < 6; i++)
+		walkers[i]->SetTarget(this);
+	fWalkWhereField->Menu()->SetTargetForItems(this);
+	fObjectsField->Menu()->SetTargetForItems(this);
+	fLandField->Menu()->SetTargetForItems(this);
 	_Show();
 }
 
@@ -160,9 +253,57 @@ SnakeDoodlesView::MessageReceived(BMessage* message)
 			break;
 		}
 
-		case kCreature:
+		case kLand:
+		{
+			// (each is switched on and off by itself)
+			BMenuItem* item = NULL;
+			if (message->FindPointer("source", (void**)&item) != B_OK || item == NULL)
+				break;
+			item->SetMarked(!item->IsMarked());
+			_LandLabel();
 			_Save();
 			break;
+		}
+
+		case kObject:
+		{
+			int32 which = 0;
+			if (message->FindInt32("which", &which) != B_OK || which < 0 || which >= kObjects)
+				break;
+			fObjectChosen[which] = !fObjectChosen[which];
+			// (its choices come up, to be made)
+			if (fObjectChosen[which] && which < kObjects - 1)
+				fSettingsShown = which < kFlying ? -1 : which - kFlying;
+			_ShowObjects();
+			_Save();
+			break;
+		}
+
+		case kSettingsFor:
+		{
+			int32 whose = -1;
+			message->FindInt32("whose", &whose);
+			fSettingsShown = whose;
+			_ShowObjects();
+			break;
+		}
+
+		case kWalked:
+		{
+			if (fSettingsShown < 0)
+				break;
+			int32* mine = fWalker[fSettingsShown];
+			mine[SnakeAnimation::kCount] = fWalkCount->Value();
+			mine[SnakeAnimation::kSize] = fWalkSize->Value();
+			mine[SnakeAnimation::kSpeed] = fWalkSpeed->Value();
+			mine[SnakeAnimation::kLooks] = fWalkLooks->Value();
+			mine[SnakeAnimation::kPeeks] = fWalkPeeks->Value();
+			mine[SnakeAnimation::kSleeps] = fWalkSleeps->Value();
+			mine[SnakeAnimation::kWhere] = max_c((int32)0,
+				fWalkWhereField->Menu()->IndexOf(fWalkWhereField->Menu()->FindMarked()));
+			_Save();
+			break;
+		}
 
 		case kBirdNumber:
 			fCountsChosen[0] = true;
@@ -174,12 +315,19 @@ SnakeDoodlesView::MessageReceived(BMessage* message)
 			_Save();
 			break;
 
-		case kShadowsSwitched:
+		case kShadow:
+		{
+			int32 which = 0;
+			if (message->FindInt32("which", &which) != B_OK || which < 0 || which > 2)
+				break;
+			fShadowChosen[which] = !fShadowChosen[which];
 			// (switched on with no strength, it would show nothing)
-			if (fShadowsBox->Value() != 0 && fShadowStrength->Value() == 0)
+			if (fShadowChosen[which] && fShadowStrength->Value() == 0)
 				fShadowStrength->SetValue(50);
+			_ShadowMenu();
 			_Save();
 			break;
+		}
 
 		case kSwitched:
 		case kSlid:
@@ -244,26 +392,210 @@ SnakeDoodlesView::_Show()
 		fOptions->Hide();
 	fCountsChosen[0] = options.birdCount >= 0;
 	fCountsChosen[1] = options.cloudCount >= 0;
-	fBirdsBox->SetValue(options.showBirds != 0);
-	fCloudsBox->SetValue(options.showClouds != 0);
-	fShadowsBox->SetValue(options.shadows != 0);
-	fPerchingBox->SetValue(options.perching != 0);
-	fWindowsBox->SetValue(options.perchWindows != 0);
-	fDockBox->SetValue(options.perchDock != 0);
+	fShadowChosen[0] = options.shadowBirds > 0;
+	fShadowChosen[1] = options.shadowDog > 0;
+	fShadowChosen[2] = options.shadowClouds > 0;
+	const int32 landing[4] = { options.perching, options.perchWindows, options.perchDock, options.perchScene };
+	for (int i = 0; i < 4; i++)
+		fLandField->Menu()->ItemAt(i)->SetMarked(landing[i] != 0);
+	fSceneBox->SetValue(options.understand != 0 && SnakeAnimation::CanUnderstand());
+	fInteractBox->SetValue(options.interact != 0);
 	const int32 ways[6] = { options.birdX, options.birdY, options.birdZ, options.cloudX, options.cloudY, options.cloudZ };
 	for (int i = 0; i < 6; i++)
 		fWays[i]->SetValue(ways[i]);
 	fBirdCount->SetValue(options.birdCount >= 0 ? options.birdCount : min_c(birds, 30));
 	fCloudCount->SetValue(options.cloudCount >= 0 ? options.cloudCount : min_c(clouds, 30));
-	BMenuItem* creature = fCreatureField->Menu()->ItemAt(options.birdCreature);
-	if (creature != NULL)
-		creature->SetMarked(true);
+	fObjectChosen[0] = options.showBirds != 0;
+	fObjectChosen[1] = options.showDove != 0;
+	fObjectChosen[2] = options.showCardinal != 0;
+	fObjectChosen[3] = options.showButterfly != 0;
+	fObjectChosen[4] = options.showUfo != 0;
+	fObjectChosen[5] = options.showPlane != 0;
+	fObjectChosen[6] = options.showPaperPlane != 0;
+	for (int i = 0; i < kWalkers; i++) {
+		memcpy(fWalker[i], options.walker[i], sizeof(fWalker[i]));
+		fObjectChosen[kFlying + i] = fWalker[i][SnakeAnimation::kShow] != 0;
+	}
+	fObjectChosen[kObjects - 1] = options.showClouds != 0;
 	fBirdSize->SetValue(options.birdSize);
 	fCloudSize->SetValue(options.cloudSize);
 	fBirdSpeed->SetValue(options.birdSpeed);
 	fCloudSpeed->SetValue(options.cloudSpeed);
 	fShadowStrength->SetValue(options.shadowStrength);
+	_LandLabel();
+	_ShowObjects();
+}
+
+
+// what the objects menu says while closed; on the left the choices of those there are (the menu above them says whose,
+// when there are both kinds); landing places for the flying ones only
+void
+SnakeDoodlesView::_ShowObjects()
+{
+	BMenu* menu = fObjectsField->Menu();
+	BString label;
+	int32 chosen = 0;
+	const char* const shorts[kObjects] = { B_TRANSLATE("Birds"), B_TRANSLATE("Doves"), B_TRANSLATE("Cardinals"),
+		B_TRANSLATE("Butterflies"), B_TRANSLATE("UFO"), B_TRANSLATE("Plane"), B_TRANSLATE("Paper plane"),
+		B_TRANSLATE("Dog"), B_TRANSLATE("Hare"), B_TRANSLATE("Frog"), B_TRANSLATE("Turtle"),
+		B_TRANSLATE("Fetch"), B_TRANSLATE("Panda"), B_TRANSLATE("Elephant"), B_TRANSLATE("Swan"), B_TRANSLATE("Duck"),
+		B_TRANSLATE("Fish"), B_TRANSLATE("Snowman"), B_TRANSLATE("Clouds") };
+	for (int32 i = 0; i < kObjects; i++) {
+		menu->ItemAt(i)->SetMarked(fObjectChosen[i]);
+		if (fObjectChosen[i]) {
+			if (chosen++ > 0)
+				label << ", ";
+			label << shorts[i];
+		}
+	}
+	if (chosen == 0)
+		label = B_TRANSLATE("None");
+	else if (chosen == kObjects)
+		label = B_TRANSLATE("All of them");
+	else if (chosen > 4) {
+		// (too many to name)
+		label = "";
+		label << chosen << " " << B_TRANSLATE("chosen");
+	}
+	if (fObjectsField->MenuItem() != NULL)
+		fObjectsField->MenuItem()->SetLabel(label.String());
+
+	// whose choices can show: those there are
+	BMenu* settings = fSettingsField->Menu();
+	while (settings->CountItems() > 0)
+		delete settings->RemoveItem((int32)0);
+	const char* const whoseNames[1 + kWalkers] = { B_TRANSLATE("Flying ones"), B_TRANSLATE("Tracker dog"),
+		B_TRANSLATE("Hare"), B_TRANSLATE("Frog"), B_TRANSLATE("Turtle"), B_TRANSLATE("Fetch"), B_TRANSLATE("Panda"),
+		B_TRANSLATE("Elephant"), B_TRANSLATE("Swan"), B_TRANSLATE("Rubber duck"), B_TRANSLATE("Fish"),
+		B_TRANSLATE("Abominable snowman") };
+	int32 first = -1;
+	bool found = false;
+	for (int32 whose = -1; whose < kWalkers; whose++) {
+		if (!(whose < 0 ? _Flyers() : fObjectChosen[kFlying + whose]))
+			continue;
+		if (settings->CountItems() == 0)
+			first = whose;
+		found |= whose == fSettingsShown;
+	}
+	if (!found)
+		fSettingsShown = first;
+	for (int32 whose = -1; whose < kWalkers; whose++) {
+		if (!(whose < 0 ? _Flyers() : fObjectChosen[kFlying + whose]))
+			continue;
+		BMessage* message = new BMessage(kSettingsFor);
+		message->AddInt32("whose", whose);
+		BMenuItem* item = new BMenuItem(whoseNames[whose + 1], message);
+		settings->AddItem(item);
+		item->SetMarked(whose == fSettingsShown);
+	}
+	settings->SetTargetForItems(this);
+	fSettingsField->SetEnabled(settings->CountItems() > 1);
+	_ShowWalker();
+	fCreatureCards->CardLayout()->SetVisibleItem((int32)(fSettingsShown >= 0 ? 1 : 0));
+	if (!_Flyers() && !fLandField->IsHidden(fLandField))
+		fLandField->Hide();
+	else if (_Flyers() && fLandField->IsHidden(fLandField))
+		fLandField->Show();
+	_ShadowMenu();
 	_Labels();
+}
+
+
+bool
+SnakeDoodlesView::_Flyers() const
+{
+	for (int i = 0; i < kFlying; i++) {
+		if (fObjectChosen[i])
+			return true;
+	}
+	return false;
+}
+
+
+bool
+SnakeDoodlesView::_Walkers() const
+{
+	for (int i = 0; i < kWalkers; i++) {
+		if (fObjectChosen[kFlying + i])
+			return true;
+	}
+	return false;
+}
+
+
+// the walking animal's choices into the controls
+void
+SnakeDoodlesView::_ShowWalker()
+{
+	if (fSettingsShown < 0)
+		return;
+	const int32* mine = fWalker[fSettingsShown];
+	fWalkCount->SetValue(mine[SnakeAnimation::kCount]);
+	fWalkSize->SetValue(mine[SnakeAnimation::kSize]);
+	fWalkSpeed->SetValue(mine[SnakeAnimation::kSpeed]);
+	fWalkLooks->SetValue(mine[SnakeAnimation::kLooks]);
+	fWalkPeeks->SetValue(mine[SnakeAnimation::kPeeks]);
+	fWalkSleeps->SetValue(mine[SnakeAnimation::kSleeps]);
+	BMenuItem* where = fWalkWhereField->Menu()->ItemAt(mine[SnakeAnimation::kWhere]);
+	if (where != NULL)
+		where->SetMarked(true);
+}
+
+
+// the things animated now, each of which can be given a shadow, and what the menu says while closed
+void
+SnakeDoodlesView::_ShadowMenu()
+{
+	const char* const names[3] = { B_TRANSLATE("Flying birds"), B_TRANSLATE("Walking animals"), B_TRANSLATE("Clouds") };
+	const bool there[3] = { _Flyers(), _Walkers(), fObjectChosen[kObjects - 1] };
+	BMenu* menu = fShadowField->Menu();
+	while (menu->CountItems() > 0)
+		delete menu->RemoveItem((int32)0);
+	BString label;
+	int32 chosen = 0;
+	for (int32 i = 0; i < 3; i++) {
+		if (!there[i])
+			continue;
+		BMessage* message = new BMessage(kShadow);
+		message->AddInt32("which", i);
+		BMenuItem* item = new BMenuItem(names[i], message);
+		item->SetMarked(fShadowChosen[i]);
+		menu->AddItem(item);
+		if (fShadowChosen[i]) {
+			if (chosen++ > 0)
+				label << ", ";
+			label << names[i];
+		}
+	}
+	menu->SetTargetForItems(this);
+	if (chosen == 0)
+		label = B_TRANSLATE("Nothing");
+	if (fShadowField->MenuItem() != NULL)
+		fShadowField->MenuItem()->SetLabel(label.String());
+	fShadowStrength->SetEnabled(chosen > 0);
+}
+
+
+// what the menu says while closed: the places chosen
+void
+SnakeDoodlesView::_LandLabel()
+{
+	BMenu* menu = fLandField->Menu();
+	BString label;
+	int32 chosen = 0;
+	for (int32 i = 0; i < menu->CountItems(); i++) {
+		if (!menu->ItemAt(i)->IsMarked())
+			continue;
+		if (chosen++ > 0)
+			label << ", ";
+		label << menu->ItemAt(i)->Label();
+	}
+	if (chosen == 0)
+		label = B_TRANSLATE("Nothing");
+	else if (chosen == menu->CountItems())
+		label = B_TRANSLATE("All of them");
+	if (fLandField->MenuItem() != NULL)
+		fLandField->MenuItem()->SetLabel(label.String());
 }
 
 
@@ -271,12 +603,31 @@ void
 SnakeDoodlesView::_Save()
 {
 	SnakeAnimation::Options options;
-	options.showBirds = fBirdsBox->Value() != 0;
-	options.showClouds = fCloudsBox->Value() != 0;
-	options.shadows = fShadowsBox->Value() != 0;
-	options.perching = fPerchingBox->Value() != 0;
-	options.perchWindows = fWindowsBox->Value() != 0;
-	options.perchDock = fDockBox->Value() != 0;
+	options.showBirds = fObjectChosen[0];
+	options.showDove = fObjectChosen[1];
+	options.showCardinal = fObjectChosen[2];
+	options.showButterfly = fObjectChosen[3];
+	options.showUfo = fObjectChosen[4];
+	options.showPlane = fObjectChosen[5];
+	options.showPaperPlane = fObjectChosen[6];
+	for (int i = 0; i < kWalkers; i++) {
+		memcpy(options.walker[i], fWalker[i], sizeof(fWalker[i]));
+		options.walker[i][SnakeAnimation::kShow] = fObjectChosen[kFlying + i];
+	}
+	options.showClouds = fObjectChosen[kObjects - 1];
+	options.shadowBirds = fShadowChosen[0];
+	options.shadowDog = fShadowChosen[1];
+	options.shadowClouds = fShadowChosen[2];
+	options.shadows = fShadowChosen[0] || fShadowChosen[1] || fShadowChosen[2];
+	options.perching = fLandField->Menu()->ItemAt(0)->IsMarked();
+	options.perchWindows = fLandField->Menu()->ItemAt(1)->IsMarked();
+	options.perchDock = fLandField->Menu()->ItemAt(2)->IsMarked();
+	options.perchScene = fLandField->Menu()->ItemAt(3)->IsMarked();
+	// (greyed out without the helper: what was chosen before stays)
+	SnakeAnimation::Options before;
+	SnakeAnimation::Current(&before);
+	options.interact = fInteractBox->Value() != 0;
+	options.understand = fSceneBox->IsEnabled() ? fSceneBox->Value() != 0 : before.understand;
 	options.birdX = fWays[0]->Value();
 	options.birdY = fWays[1]->Value();
 	options.birdZ = fWays[2]->Value();
@@ -285,8 +636,6 @@ SnakeDoodlesView::_Save()
 	options.cloudZ = fWays[5]->Value();
 	options.birdCount = fCountsChosen[0] ? fBirdCount->Value() : -1;
 	options.cloudCount = fCountsChosen[1] ? fCloudCount->Value() : -1;
-	options.birdCreature = max_c((int32)0,
-		fCreatureField->Menu()->IndexOf(fCreatureField->Menu()->FindMarked()));
 	options.birdSize = fBirdSize->Value();
 	options.cloudSize = fCloudSize->Value();
 	options.birdSpeed = fBirdSpeed->Value();
@@ -306,19 +655,28 @@ SnakeDoodlesView::_Labels()
 		const char* name;
 		const char* unit;
 		bool enabled;
-	} const sliders[7] = {
-		{ fBirdSize, B_TRANSLATE("Bird size"), "%", fBirdsBox->Value() != 0 },
-		{ fCloudSize, B_TRANSLATE("Cloud size"), "%", fCloudsBox->Value() != 0 },
-		{ fBirdCount, B_TRANSLATE("Bird quantity"), "", fBirdsBox->Value() != 0 },
-		{ fBirdSpeed, B_TRANSLATE("Bird speed"), "%", fBirdsBox->Value() != 0 },
-		{ fCloudCount, B_TRANSLATE("Cloud quantity"), "", fCloudsBox->Value() != 0 },
-		{ fCloudSpeed, B_TRANSLATE("Cloud speed"), "%", fCloudsBox->Value() != 0 },
-		{ fShadowStrength, B_TRANSLATE("Shadow strength"), "%", fShadowsBox->Value() != 0 }
+	} const sliders[13] = {
+		// (the dog sleeps and the elephant sprays; the panda and the elephant stay put; the swimmers do not peek)
+		{ fWalkSleeps, fSettingsShown == 6 ? B_TRANSLATE("Sprays water") : fSettingsShown == 7 || fSettingsShown == 8
+				? B_TRANSLATE("Flies away") : fSettingsShown == 9 ? B_TRANSLATE("Jumps often") : B_TRANSLATE("Lies down to sleep"),
+			"%", fSettingsShown == 0 || (fSettingsShown >= 6 && fSettingsShown != 10) },
+		{ fWalkCount, B_TRANSLATE("Quantity"), "", fSettingsShown >= 0 },
+		{ fWalkSize, B_TRANSLATE("Size"), "%", fSettingsShown >= 0 },
+		{ fWalkSpeed, B_TRANSLATE("Speed"), "%", fSettingsShown >= 0 },
+		{ fWalkLooks, B_TRANSLATE("Stops to look about"), "%", fSettingsShown >= 0 && fSettingsShown != 9 },
+		{ fWalkPeeks, B_TRANSLATE("Only peeks out"), "%", fSettingsShown >= 0 && (fSettingsShown < 7 || fSettingsShown == 10) },
+		{ fBirdSize, B_TRANSLATE("Size"), "%", _Flyers() },
+		{ fCloudSize, B_TRANSLATE("Cloud size"), "%", fObjectChosen[kObjects - 1] },
+		{ fBirdCount, B_TRANSLATE("Quantity of each"), "", _Flyers() },
+		{ fBirdSpeed, B_TRANSLATE("Speed"), "%", _Flyers() },
+		{ fCloudCount, B_TRANSLATE("Cloud quantity"), "", fObjectChosen[kObjects - 1] },
+		{ fCloudSpeed, B_TRANSLATE("Cloud speed"), "%", fObjectChosen[kObjects - 1] },
+		{ fShadowStrength, B_TRANSLATE("Shadow strength"), "%",
+			(_Flyers() && fShadowChosen[0]) || (_Walkers() && fShadowChosen[1])
+				|| (fObjectChosen[kObjects - 1] && fShadowChosen[2]) }
 	};
-	fCreatureField->SetEnabled(fBirdsBox->Value() != 0);
-	fPerchingBox->SetEnabled(fBirdsBox->Value() != 0);
-	fWindowsBox->SetEnabled(fBirdsBox->Value() != 0);
-	fDockBox->SetEnabled(fBirdsBox->Value() != 0);
+	fSceneBox->SetEnabled(SnakeAnimation::CanUnderstand());
+	fLandField->SetEnabled(_Flyers());
 	// the ways, each with the side it is set to
 	const char* const names[3] = { B_TRANSLATE("Left or right"), B_TRANSLATE("Down or up"), B_TRANSLATE("Away or nearer") };
 	const char* const sides[6] = { B_TRANSLATE("left"), B_TRANSLATE("right"), B_TRANSLATE("down"), B_TRANSLATE("up"),
@@ -332,9 +690,10 @@ SnakeDoodlesView::_Labels()
 		else
 			label << sides[(i % 3) * 2 + (value > 0)] << " " << (int32)(value > 0 ? value : -value);
 		fWays[i]->SetLabel(label.String());
-		fWays[i]->SetEnabled((i < 3 ? fBirdsBox : fCloudsBox)->Value() != 0);
+		fWays[i]->SetEnabled(i < 3 ? _Flyers() : fObjectChosen[kObjects - 1]);
 	}
-	for (int i = 0; i < 7; i++) {
+	fWalkWhereField->SetEnabled(fSettingsShown >= 0);
+	for (int i = 0; i < 13; i++) {
 		BString label(sliders[i].name);
 		label << ": " << sliders[i].slider->Value() << sliders[i].unit;
 		sliders[i].slider->SetLabel(label.String());

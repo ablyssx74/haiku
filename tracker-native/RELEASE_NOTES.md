@@ -1,9 +1,21 @@
-# snaketracker 1.0.83
+# snaketracker 1.0.84
 
 Tracker, Deskbar and menus with the hDesktop "snake trail" look.
 
 ## What's new
-- **No more white dot from a hidden Deskbar.** With hDesktop's "Hide the Deskbar", a dot flashed in the screen's top left corner when a program such as Tracker opened or closed: the Deskbar put its hidden window back there each time it laid itself out. It stays out of sight now.
+- **Animated Doodles.** A new tab in SnakeTracker Settings puts a moving wallpaper behind the Desktop's icons: pieces made of PNG pictures (a scene is a folder with a `scene.info` file and a folder of numbered frames for each piece; the bundled scene is "Clouds and Animals", and yours go in `~/config/settings/AnimatedWallpapers`). The **Objects** menu chooses what is there, any together:
+  - **Flying:** birds, doves, cardinals, butterflies, a UFO, a plane and a paper plane, and clouds.
+  - **Walking:** the Tracker dog, a hare, a frog, a turtle, Fetch with its ball, a panda, an elephant and an abominable snowman.
+  - **On the water:** a swan, a rubber duck and a fish that jumps out of the water, with splashes.
+  Each has its own quantity, size and speed; the birds and the clouds have a direction too, and shadows have a strength and choose what casts them. The pieces are made from icons of Haiku's artwork and of the HVIF Store (MIT license); the scene's `CREDITS` file names their makers.
+- **Birds rest** on Desktop icons (two share one), on window tops and tabs, following a window as it is moved, and on hDesktop's dock icons (with hDesktop 1.4.8).
+- **The doodles interact with the wallpaper** (optional package SnakeSceneMap, 64-bit only, not attached to this release): what is in the picture (sky, water, ground, people, buildings) is recognized once for each wallpaper, so that walkers walk on the ground and the edges of land, swimmers float on water, shadows lie where there is no sky, and clouds go behind people and what stands before the sky.
+- **The doodles react to each other** (a checkbox, on by default): the dog joins Fetch and runs after the hare and the frog, everything runs from the snowman, birds make animals look up and are pushed aside by aircraft, a UFO beams a walker up, flies about with it and puts it down somewhere else, a fish landing startles the swimmers, and swimmers keep one another company.
+- **Pick them up.** Press the left button on a doodle on the Desktop to pick it up, carry it and put it down somewhere else: a walker falls, bounces and is dazed, a fish or a duck splashes into water, a swan or duck put down on land flaps away. Let go while the pointer is moving fast and it is thrown.
+- **The Desktop's context menu closes at the first click**, however quick; it needed a second one now and then.
+
+Since 1.0.83 (if you skipped it):
+- **No more white dot from a hidden Deskbar.** With hDesktop's "Hide the Deskbar", a dot flashed in the screen's top left corner when a program such as Tracker opened or closed. It stays out of sight now.
 
 Since 1.0.82 (if you skipped it):
 - **Tracker has Haiku's own icon again** (in the Deskbar's list and in hDesktop's dock), so that icon themes and your own choice start from it. The snake stays in the Deskbar's header.
@@ -339,4 +351,4 @@ Since 1.0.17 (if you skipped it):
 - **Flat selector.** The selector is a single flat colour inside the outline. The light top edge and dark bottom edge are still available: turn off **Tracker preferences > Windows > Flat menu selector** to bring them back. The setting applies to Tracker and Deskbar menus, to every program's menus when SnakeControlLook is the control look, to menu bar titles and to the seam between submenu windows. hDesktop can override it with its `nav_snake_flat` setting while it runs.
 
 ## Install
-Two packages are attached: `snaketracker-1.0.82-1-x86_64.hpkg` for 64-bit Haiku and `snaketracker-1.0.82-1-x86_gcc2.hpkg` for 32-bit Haiku (gcc 2 / hybrid). Download the one for your system and install it **for the whole system**, not for "home". A home install is silently ignored, because the file that tells Haiku to start the new Tracker and Deskbar is only read from the system location.
+Two packages are attached: `snaketracker-1.0.84-1-x86_64.hpkg` for 64-bit Haiku and RenkuOS and `snaketracker-1.0.84-1-x86_gcc2.hpkg` for 32-bit Haiku (gcc 2 / hybrid). Download the one for your system and install it **for the whole system**, not for "home". A home install is silently ignored, because the file that tells Haiku to start the new Tracker and Deskbar is only read from the system location.

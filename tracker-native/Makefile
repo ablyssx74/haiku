@@ -221,3 +221,20 @@ clean:
 .PHONY: package server look install-look activate-look deactivate-look all app install install-launch uninstall-launch uninstall clean
 
 -include $(shell find $(OUT) -name "*.d" 2>/dev/null)
+
+# SnakeSceneMap, the optional package that recognizes what is in a wallpaper for the animated doodles (64-bit; needs
+# opencv and opencv_devel). The network is not in the repository: MODEL=<file.onnx>.
+SCENEMAP := $(OUT)/scenemap
+$(OUT)/SnakeSceneMap: scenemap/scenemap.cpp
+	@mkdir -p $(OUT)
+	$(CXX) -O2 -Wall -Wno-multichar -I/boot/system/develop/headers/opencv4 -o $@ $< -lopencv_dnn -lopencv_core -lbe
+
+scenemap-package: $(OUT)/SnakeSceneMap
+	@test -f "$(MODEL)" || { echo "give the network: make scenemap-package MODEL=<file.onnx>"; exit 1; }
+	rm -rf $(SCENEMAP) && mkdir -p $(SCENEMAP)/apps/SnakeTracker $(SCENEMAP)/data/SnakeSceneMap
+	cp $(OUT)/SnakeSceneMap $(SCENEMAP)/apps/SnakeTracker/
+	cp "$(MODEL)" $(SCENEMAP)/data/SnakeSceneMap/scene.onnx
+	sed 's/@VERSION@/$(PKG_VERSION)/g' scenemap/PackageInfo.in > $(SCENEMAP)/.PackageInfo
+	package create -C $(SCENEMAP) $(OUT)/snaketracker_scenemap-$(PKG_VERSION)-1-x86_64.hpkg
+
+.PHONY: scenemap-package

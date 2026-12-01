@@ -14,20 +14,40 @@
 //     piece <folder> count=7 y=330 spread=160 speed=75 from=0.12 to=1.0 time=16 rise=-200
 // A bird whose folder also has perch.png (and may have perch2.png: the same bird looking round), a picture of it sitting
 // with its feet at the middle of the picture's foot, now and then flies down to a Desktop icon, to an icon of hDesktop's
-// dock or to the top of a window, rests there (15, 30 or 60 seconds) and flies off to join the others again. Two may share
+// dock or to the top of a window, rests there (15, 30 or 60 seconds) and flies off, away into the distance until it is
+// gone, each time in another manner; a while later it comes out of the distance again. Two may share
 // an icon: the one there hops aside, beating its wings (perch3.png and perch4.png, if the folder has them; they may be
 // higher than perch.png), to make room. A bird on a window follows it as it is moved. The Desktop is below every window,
 // so a bird shows only where no other window is; over hDesktop's dock, hDesktop draws it, from pictures sent to it.
+// Sitting, a bird looks round (perch2.png), up and down (perch5.png, perch6.png), and some sing, their beaks opening
+// (perch7.png and, head up, perch8.png).
 // A folder "feather" in a piece's folder holds the same pictures with finer detail (feathers): they show when the piece is
 // more than 70% of its full size, coming in gradually.
-// A bird line may be for another creature than the first one: "creature=1" (the mail daemon's dove in the bundled scene);
-// the settings choose which flies. "faces=left" says that the pictures look to the left: they are mirrored for flying to
+// A bird line may be for another creature than the first one: "creature=1" (the mail daemon's dove in the bundled scene),
+// then walking ones: "creature=2" (the Tracker dog), 3 (hare), 4 (frog), 5 (turtle), 6 (Fetch), 7 (panda), 8 (elephant),
+// 9 (swan), 10 (rubber duck), 11 (fish, "gait=jump": it jumps out of the water, with splashes); and flying ones again, 12
+// (cardinal) and 13 (butterfly). The settings choose which are
+// there, any together; each walking one has choices of its own. "faces=left" says that the pictures look to the left: they are mirrored for flying to
 // the right.
+// Birds may also rest on those tops: smaller the higher up the screen, as farther off.
+// "gait=hop" has one that walks move in hops, "gait=leap" in higher ones with rests between, "gait=waddle" rocking,
+// "gait=play" slowly, busy at play; "gait=sit" has it stay where it sits (its 8 pictures of what it does there, 9 and 10
+// looking up and down, and if it has them 4 more of something it does now and then). "walks=water" with "gait=swim" has
+// it float on the wallpaper's water, which only the recognizing map can tell. A flying one with "gait=flutter" bobs as
+// it flies.
+// With "walks=ground" a piece goes on foot along the tops of what is not sky in the wallpaper, such as a ridge or the
+// ground: it comes up from behind one, walks, stops to look about, and ducks out of sight behind it again. Its pictures
+// are 8 of walking, one standing, one looking and, if it may sleep, 4 of sleeping; its feet level along the pictures' foot; it is as large as "to" far down
+// the screen and smaller higher up, and tilts to the slope under it as it goes.
 // "group=bird" or "group=cloud" puts a line's pieces under the settings' choices for birds or clouds: shown or not, how
 // many, how fast.
-// Shadows: the wallpaper is looked over for its open sky (what reaches down from the top, evenly and not much darker);
+// Shadows (chosen for the birds, the walkers and the clouds each): the wallpaper is looked over for its open sky (what
+// reaches down from the top, evenly and not much darker);
 // elsewhere, as on hills and buildings, a flying piece casts a soft shadow below and beside it, away from the brightest
 // part of the sky. It is a guess from the picture's colors: nothing knows how far anything in it is.
+// With the optional SnakeSceneMap installed (see tracker-native/scenemap), the picture is also looked over by a program
+// that recognizes what is in it, once for each picture; its map, kept in the user's cache, then says where the sky is,
+// and where there are tops to walk and sit on (none in a picture without a sky to speak of).
 // Only the areas the pieces leave and enter are drawn again, and nothing is drawn where windows cover the Desktop.
 // app_server puts such an update on the screen whole, with the wallpaper, the pieces and the icons over them, so nothing
 // flickers. (Built with gcc 2 on 32-bit Haiku.)
@@ -50,6 +70,8 @@
 #include <View.h>
 #include <Window.h>
 
+#include <image.h>
+
 #include <WindowInfo.h>
 
 #include <math.h>
@@ -66,20 +88,32 @@ const uint32 kSnakeAnimationDockAsk = 'hdBq';
 const uint32 kSnakeAnimationDockIcons = 'hdBa';
 const uint32 kSnakeAnimationDockBirds = 'hdBd';
 
+}	// namespace BPrivate
+
+extern char** environ;
+
+namespace BPrivate {
+
 class SnakeAnimation {
 public:
+	// the walking creatures (the dog, hare, frog, turtle, Fetch, panda, elephant, swan, duck), and the choices for each: there or not, how many (1 to 3), size and speed in percent, how
+	// likely it stops to look about, and only peeks, where it goes (anywhere, far up the screen, low down), how likely it
+	// lies down to sleep (the dog)
+	enum { kWalkers = 11, kWalkerFields = 8 };
+	enum { kShow, kCount, kSize, kSpeed, kLooks, kPeeks, kWhere, kSleeps };
+
 	// what the settings say about the scene
 	struct Options {
 		Options()
 			:
 			showBirds(1),
 			showClouds(1),
-			shadows(0),
-			birdCount(-1),
+			shadows(1),
+			birdCount(1),
 			cloudCount(-1),
 			birdSpeed(100),
 			cloudSpeed(100),
-			shadowStrength(0),
+			shadowStrength(17),
 			perching(1),
 			perchWindows(1),
 			perchDock(1),
@@ -91,8 +125,26 @@ public:
 			cloudZ(0),
 			birdSize(100),
 			cloudSize(100),
-			birdCreature(0)
+			birdCreature(0),
+			understand(1),
+			perchScene(1),
+			shadowBirds(-1),
+			shadowClouds(-1),
+			shadowDog(1),
+			showDove(-1),
+			showCardinal(0),
+			showButterfly(0),
+			showUfo(0),
+			showPlane(0),
+			showPaperPlane(0),
+			interact(1)
 		{
+			for (int i = 0; i < kWalkers; i++) {
+				// (the sitting ones close by at first; the dog sleeps now and then, the elephant sprays)
+				const int32 start[kWalkerFields] = { i == 0, 1, i >= 7 && i <= 9 ? 30 : 100, 100, 65, i == 5 || i == 6 ? 0 : 30,
+					i == 5 || i == 6 ? 2 : 0, i == 0 ? 20 : i == 6 ? 35 : i == 9 ? 50 : 0 };
+				memcpy(walker[i], start, sizeof(start));
+			}
 		}
 
 		int32 showBirds;
@@ -116,6 +168,21 @@ public:
 		int32 birdSize;			// in percent of the scene's own
 		int32 cloudSize;
 		int32 birdCreature;		// which of the scene's creatures fly as its birds
+		int32 understand;		// what is in the wallpaper is recognized, when SnakeSceneMap is installed
+		int32 perchScene;		// birds rest on the tops of things in the wallpaper
+		// what casts shadows (-1: as "shadows", from before they were chosen one by one)
+		int32 shadowBirds;
+		int32 shadowClouds;
+		int32 shadowDog;
+		int32 showDove;
+		int32 showCardinal;
+		int32 showButterfly;
+		int32 showUfo;
+		int32 showPlane;
+		int32 showPaperPlane;
+		int32 interact;			// the doodles react to each other
+		// those that walk, sit or swim (creatures 2 to 10, see kWalkers), each its own choices
+		int32 walker[kWalkers][kWalkerFields];
 	};
 
 	SnakeAnimation()
@@ -132,6 +199,21 @@ public:
 		fSunX(0),
 		fSampled(0),
 		fWallpaperHash(0),
+		fMapKey(0),
+		fMapWanted(0),
+		fMapWantedSince(0),
+		fMapRunning(0),
+		fMapFailed(0),
+		fTrackCount(0),
+		fWalkers(false),
+		fCoverClouds(false),
+		fSplashCount(0),
+		fGrabbed(-1),
+		fTrailCount(0),
+		fWaterCount(0),
+		fLines(0),
+		fHelper(-1),
+		fHelperLooked(0),
 		fIconCount(0),
 		fIconsSeen(0),
 		fDockCount(0),
@@ -157,6 +239,10 @@ public:
 		delete fRunner;
 		Clear();
 		delete[] fSolid;
+		for (int i = 0; i < fTrackCount; i++)
+			delete[] fTracks[i].line;
+		for (int i = 0; i < fWaterCount; i++)
+			delete[] fWaters[i].line;
 	}
 
 	// the folder of the scene chosen, or empty; and the choices made for it
@@ -194,7 +280,23 @@ public:
 		options.birdSpeed = max_c(10, min_c(options.birdSpeed, 300));
 		options.cloudSpeed = max_c(10, min_c(options.cloudSpeed, 300));
 		options.shadowStrength = max_c(0, min_c(options.shadowStrength, 100));
-		options.birdCreature = max_c(0, min_c(options.birdCreature, 1));
+		options.birdCreature = max_c(0, min_c(options.birdCreature, 2));
+		if (options.showDove < 0) {
+			// (from before they could be there together: the one that was chosen)
+			options.showDove = options.birdCreature == 1 && options.showBirds != 0;
+			options.walker[0][kShow] = options.birdCreature == 2 && options.walker[0][kShow] != 0;
+			options.showBirds = options.birdCreature == 0 && options.showBirds != 0;
+		}
+		if (options.shadowBirds < 0)
+			options.shadowBirds = options.shadows;
+		if (options.shadowClouds < 0)
+			options.shadowClouds = options.shadows;
+		for (int i = 0; i < kWalkers; i++) {
+			static const int32 least[kWalkerFields] = { 0, 1, 25, 10, 0, 0, 0, 0 };
+			static const int32 most[kWalkerFields] = { 1, kMostWalkers, 200, 300, 100, 100, 2, 100 };
+			for (int k = 0; k < kWalkerFields; k++)
+				options.walker[i][k] = max_c(least[k], min_c(options.walker[i][k], most[k]));
+		}
 		options.birdSize = max_c(25, min_c(options.birdSize, 200));
 		options.cloudSize = max_c(25, min_c(options.cloudSize, 200));
 		int32* const ways[6] = { &options.birdX, &options.birdY, &options.birdZ, &options.cloudX, &options.cloudY,
@@ -273,6 +375,7 @@ public:
 	// the view that draws the Desktop, once it is in its window
 	void Start(BView* view)
 	{
+		RemoveLeftPictures();
 		fTarget = BMessenger(view);
 		Wait(1000000);
 	}
@@ -282,7 +385,8 @@ public:
 	// it is wanted (SetWallpaper()).
 	bool WantsWallpaper() const
 	{
-		return Shadows() && fPieceCount > 0 && system_time() - fSampled > 3000000;
+		const bool perches = fOptions.perchScene != 0 && Flyers();
+		return (Shadows() || fWalkers || perches) && fPieceCount > 0 && system_time() - fSampled > 3000000;
 	}
 
 	static BRect SampleRect(BRect bounds, int which)
@@ -302,7 +406,7 @@ public:
 			for (int32 at = 0; at < strips[i]->BitsLength(); at += 13)
 				hash = (hash ^ bits[at]) * 16777619u;
 		}
-		hash += fOptions.shadowStrength;
+		hash += fOptions.shadowStrength + fOptions.understand * 1000;
 		if (fSolid != NULL && hash == fWallpaperHash)
 			return false;
 		fWallpaperHash = hash;
@@ -314,6 +418,11 @@ public:
 	{
 		delete[] fSolid;
 		fSolid = NULL;
+		fTrackCount = 0;
+		fWaterCount = 0;
+		fLines++;
+		ResetWalkers();
+		DropWanted();
 		if (picture == NULL)
 			return;
 		const int width = picture->Bounds().IntegerWidth() + 1, height = picture->Bounds().IntegerHeight() + 1;
@@ -411,6 +520,7 @@ public:
 			}
 		}
 		fSolid = new uint8[cells];
+		fCoverClouds = false;
 		for (int column = 0; column < fColumns; column++) {
 			int near[9];
 			int count = 0;
@@ -427,13 +537,27 @@ public:
 		delete[] rough;
 		delete[] color;
 		delete[] light;
+		// (with recognition on, the wallpaper's lines wait for the map: the guess from the colors would have birds and
+		// dogs standing on nothing in pictures without a sky)
+		if (fOptions.understand != 0 && CanUnderstand())
+			Understand(*picture);
+		else
+			FindTracks();
+	}
+
+	// whether the program that recognizes what is in a wallpaper is installed
+	static bool CanUnderstand()
+	{
+		BString helper, model;
+		return HelperPaths(helper, model) && BEntry(helper.String()).Exists() && BEntry(model.String()).Exists();
 	}
 
 	// Birds perch on Desktop icons: true when the view should tell where those are now (SetIcons(), each the square of an
 	// icon's picture, in the view's places).
 	bool WantsIcons() const
 	{
-		return (fOptions.perching != 0 || fOptions.perchWindows != 0 || fOptions.perchDock != 0) && fOptions.showBirds != 0
+		return (fOptions.perching != 0 || fOptions.perchWindows != 0 || fOptions.perchDock != 0 || fOptions.perchScene != 0)
+			&& Flyers()
 			&& fPieceCount > 0 && system_time() - fIconsSeen > (Perched() > 0 ? 250000 : 1000000);
 	}
 
@@ -481,23 +605,32 @@ public:
 		}
 		// (after a pause, as when the Desktop was busy, the pieces go on from where they are)
 		const float passed = min_c((now - fLast) / 1000000.0f, 0.2f);
+		WatchHelper(now);
 		fLast = now;
 		const BRect bounds = view->Bounds();
-		if (fOptions.showBirds != 0) {
+		Interact(bounds, passed);
+		if (Flyers()) {
 			AskDock(view, now);
 			WatchWindows(view, now);
 		}
 		// a bird on a window that is being moved follows it more often than the wings beat
-		Wait(now - fWindowMoved < 500000 ? 33000 : 1000000 / fFps);
+		Wait(now - fWindowMoved < 500000 || fGrabbed >= 0 ? 33000 : 1000000 / fFps);
 		fFrameClock += passed * fFps;
 		const int beats = (int)(fFrameClock + 0.25f);
 		fFrameClock -= beats;
 		BRegion changed;
+		AgeSplashes(passed, changed);
+		if (fBeamChanged.IsValid()) {
+			changed.Include(fBeamChanged);
+			fBeamChanged = BRect();
+		}
 		for (int i = 0; i < fPieceCount; i++) {
 			Piece& piece = fPieces[i];
 			const Kind& kind = fKinds[piece.kind];
-			if (piece.shown.IsValid())
-				changed.Include(piece.shown);
+			if (piece.shown.IsValid()) {
+				const float more = fKinds[piece.kind].gait == kGaitSwim ? piece.shown.Width() * 0.35f : 0;
+				changed.Include(piece.shown.InsetByCopy(-more, -more * 0.4f));
+			}
 			if (piece.shade.IsValid())
 				changed.Include(piece.shade);
 			piece.shade = BRect();
@@ -506,24 +639,60 @@ public:
 				piece.phase = kFlying;
 				continue;
 			}
-			const float step = passed * (kind.group == kBirds ? fOptions.birdSpeed
+			const float step = passed * (kind.walks ? Mine(kind)[kSpeed] : kind.group == kBirds ? fOptions.birdSpeed
 				: kind.group == kClouds ? fOptions.cloudSpeed : 100) / 100.0f;
 			piece.frame += beats;
-			if (piece.phase != kFlying) {
-				Perch(piece, kind, bounds, passed, step, beats);
-				changed.Include(piece.shown);
-				continue;
+			if (piece.phase == kAway) {
+				// out of sight; then out of the distance again, fading in
+				piece.shown = BRect();
+				piece.phaseTime += passed;
+				if (piece.phaseTime < piece.lasting)
+					continue;
+				piece.phase = kFlying;
+				piece.flights++;
+				piece.age = 0;
+				piece.fade = 0;
+				SetOff(piece, kind, bounds);
 			}
-			if (kind.deep)
+			if (piece.phase == kFlying && !kind.walks && piece.fade < 1)
+				piece.fade = min_c(1.0f, piece.fade + passed / 1.2f);
+			if (kind.walks)
+				Walk(piece, kind, bounds, passed, step);
+			else if (piece.held)
+				HoldFlyer(piece, kind, bounds, passed);
+			else if (piece.phase != kFlying)
+				Perch(piece, kind, bounds, passed, step, beats);
+			else if (kind.deep)
 				FlyNearer(piece, kind, bounds, step);
 			else
 				Drift(piece, kind, bounds, passed, step);
+			if (!kind.walks && !piece.held && piece.phase == kFlying && piece.shown.IsValid())
+				ApplyNudge(piece, passed);
 			changed.Include(piece.shown);
-			if (Shadows() && fSolid != NULL) {
-				CastShadow(piece, kind, bounds);
-				if (piece.shade.IsValid())
-					changed.Include(piece.shade);
+			if (kind.gait == kGaitSwim && piece.shown.IsValid()) {
+				const float more = piece.shown.Width() * 0.35f;
+				changed.Include(piece.shown.InsetByCopy(-more, -more * 0.4f));
 			}
+			if (!piece.shown.IsValid() || !Shadows() || !CastsShadow(kind) || fSolid == NULL)
+				continue;
+			if (kind.walks) {
+				// (under its feet, and gone as it goes behind what it walks on; none on water)
+				if (kind.gait != kGaitSwim && kind.gait != kGaitJump && piece.sink < 0.35f && piece.track >= 0 && piece.track < fTrackCount) {
+					const BPoint feet((piece.shown.left + piece.shown.right) / 2,
+						TrackHeight(fTracks[piece.track], piece.along, bounds));
+					GroundShadow(piece, kind, feet, piece.shown.Width() + 1, 1 - piece.sink / 0.35f, bounds,
+						tanf(piece.tilt));
+				}
+			} else if (piece.phase == kResting) {
+				// (sitting on the wallpaper; on an icon or a window there is no ground for it)
+				if (piece.spot == kOnScene) {
+					const BPoint feet((piece.shown.left + piece.shown.right) / 2, piece.shown.bottom);
+					GroundShadow(piece, kind, feet, (piece.shown.Width() + 1) * 0.8f, 1, bounds);
+				}
+			} else
+				CastShadow(piece, kind, bounds);
+			if (piece.shade.IsValid())
+				changed.Include(piece.shade);
 		}
 		ChoosePercher(view, bounds, now);
 		Order();
@@ -546,11 +715,22 @@ public:
 				view->DrawBitmap(piece.shadow, piece.shade.OffsetToCopy(B_ORIGIN), piece.shade);
 		}
 		for (int i = 0; i < fPieceCount; i++) {
-			const Piece& piece = fPieces[fOrder[i]];
+			Piece& piece = fPieces[fOrder[i]];
 			if (piece.phase != kFlying || !piece.shown.IsValid() || !update.Intersects(piece.shown))
 				continue;
-			view->DrawBitmap(Flying(piece), piece.shown.LeftTop());
+			if (fKinds[piece.kind].walks)
+				DrawWalker(view, piece);
+			else if (fCoverClouds && fKinds[piece.kind].group == kClouds && fSolid != NULL)
+				DrawBehind(view, piece);
+			else
+				view->DrawBitmap(Flying(piece), piece.shown.LeftTop());
 		}
+		for (int i = 0; i < fSplashCount; i++) {
+			if (update.Intersects(SplashRect(fSplashes[i])))
+				DrawSplash(view, fSplashes[i]);
+		}
+		if (fBeamRect.IsValid() && update.Intersects(fBeamRect))
+			DrawBeams(view);
 		view->PopState();
 	}
 
@@ -561,7 +741,7 @@ public:
 		view->SetDrawingMode(B_OP_ALPHA);
 		view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
 		for (int i = 0; i < fPieceCount; i++) {
-			const Piece& piece = fPieces[i];
+			Piece& piece = fPieces[i];
 			if (piece.phase == kFlying || !piece.shown.IsValid() || !update.Intersects(piece.shown))
 				continue;
 			BBitmap* picture = PerchPicture(piece);
@@ -581,19 +761,95 @@ public:
 		view->PopState();
 	}
 
+	// ---- the pointer: a piece can be picked up with the left button, carried, and put down somewhere else
+	bool Carrying() const
+	{
+		return fGrabbed >= 0;
+	}
+
+	// picks up what is at `where`, if anything (a cloud only where there is no icon); true when it is
+	bool Grab(BView* view, BPoint where, bool overIcon)
+	{
+		if (fGrabbed >= 0)
+			return false;
+		for (int i = fPieceCount - 1; i >= 0; i--) {
+			Piece& piece = fPieces[fOrder[i]];
+			Kind& kind = fKinds[piece.kind];
+			if (piece.held || !piece.shown.IsValid() || !piece.shown.Contains(where))
+				continue;
+			if (piece.phase == kAway || piece.phase == kLanding || piece.phase == kLeaving)
+				continue;
+			if (piece.phase == kResting && piece.spot != kOnIcon && piece.spot != kOnScene)
+				continue;
+			if (kind.group == kClouds && overIcon)
+				continue;
+			const BBitmap* picture = kind.walks ? piece.tilted : piece.phase == kFlying ? Flying(piece)
+				: PerchPicture(piece);
+			if (picture == NULL || Opaque(picture, (int)(where.x - piece.shown.left), (int)(where.y - piece.shown.top)) < 40)
+				continue;
+			PickUp(view, fOrder[i], where);
+			return true;
+		}
+		return false;
+	}
+
+	void Carry(BPoint where)
+	{
+		fCursor = where;
+		if (fTrailCount == kTrail) {
+			memmove(fTrailPoint, fTrailPoint + 1, sizeof(BPoint) * (kTrail - 1));
+			memmove(fTrailTime, fTrailTime + 1, sizeof(bigtime_t) * (kTrail - 1));
+			fTrailCount--;
+		}
+		fTrailPoint[fTrailCount] = where;
+		fTrailTime[fTrailCount++] = system_time();
+	}
+
+	// puts down what is carried
+	void Drop(BView* view, BPoint where)
+	{
+		if (fGrabbed < 0)
+			return;
+		fCursor = where;
+		Piece& piece = fPieces[fGrabbed];
+		fGrabbed = -1;
+		if (!piece.held)
+			return;
+		const Kind& kind = fKinds[piece.kind];
+		if (kind.walks)
+			LetGoWalker(piece, kind, view->Bounds());
+		else
+			LetGoFlyer(piece, kind, view->Bounds());
+		piece.held = false;
+		fLast = system_time();
+		view->Invalidate();
+	}
+
 private:
-	enum { kMaxKinds = 24, kMaxFrames = 120, kMaxPieces = 200, kLevels = 20, kMostOfAGroup = 40, kCell = 6,
-		kOptionCount = 20, kMostIcons = 64, kMostWindows = 96, kFlatLevels = 24, kPoses = 4, kMostPerched = 4 };
+	enum { kMaxKinds = 32, kMaxFrames = 120, kMaxPieces = 200, kLevels = 20, kMostOfAGroup = 40, kCell = 6,
+		kBaseOptions = 32, kOptionCount = kBaseOptions + kWalkers * 8, kMostIcons = 64, kMostWindows = 96, kFlatLevels = 24, kPoses = 8, kMostPerched = 4 };
 	enum { kOther, kBirds, kClouds };
-	enum { kFlying, kLanding, kResting, kLeaving };
-	enum { kOnIcon, kOnDock, kOnTab, kOnBorder };
+	enum { kFlying, kLanding, kResting, kLeaving, kAway };
+	// the manners of flying off
+	enum { kRises, kSwoops, kDips, kWeaves, kCircles, kLeaveWays };
+	enum { kHidden, kRising, kWalking, kLooking, kSinking, kSleeping, kFlyingOff, kFalling, kDazed };
+	enum { kGaitWalk, kGaitHop, kGaitLeap, kGaitWaddle, kGaitPlay, kGaitSit, kGaitSwim, kGaitFlutter, kGaitJump };
+	enum { kCardinal = 2 + kWalkers, kButterfly, kUfo, kPlane, kPaperPlane };
+	enum { kMostTracks = 48, kMostWalkers = 3 };
+	enum { kOnIcon, kOnDock, kOnTab, kOnBorder, kOnScene };
+	// the sizes a bird sits at: as on an icon, and smaller for tops farther off
+	enum { kRestSizes = 3 };
 
 	// A moving picture: its frames, and for one that comes out of the distance the frames again at each of its sizes.
 	struct Kind {
 		BBitmap** pictures;		// levels * frameCount of them, the farthest (smallest) level first
+		BBitmap** originals;	// a walker's frames as they came, from which its pictures are made when first wanted
 		int frameCount;
 		int levels;
 		bool deep;				// comes out of the distance (or goes into it), on a flight of its own
+		bool walks;				// on foot, along the wallpaper's lines
+		int creature;
+		int gait;
 		float width[kFlatLevels];
 		float height[kFlatLevels];
 		float scale;
@@ -603,11 +859,11 @@ private:
 		uint8** shades;		// each picture's shape, blurred, for its shadow; made when first wanted
 		BBitmap* source[kPoses];	// the bird sitting, sitting looking round, and twice with its wings out
 		BBitmap* fine[kPoses];	// ... with finer detail, for when it sits large
-		BBitmap* rest[kPoses];	// ... and at the size for the icons there are now
-		BBitmap* turned[kPoses];	// ... mirrored, as first wanted
+		BBitmap* rest[kRestSizes][kPoses];		// ... and at the sizes for sitting there are now
+		BBitmap* turned[kRestSizes][kPoses];	// ... mirrored, as first wanted
 		bool turns;				// its pictures look to the left: mirrored for one heading right
 		BBitmap** mirrors;		// the mirrored ones of `pictures`, as first wanted
-		int restHeight;
+		int restHeight[kRestSizes];
 		// its line of the scene, from which its pieces are made
 		int count;
 		float y;
@@ -658,8 +914,66 @@ private:
 		bool scooting;
 		int pose;
 		bool right;			// heading to the right
+		float fade;			// 1: wholly seen; less: fading out, or in
+		// on its way off
+		int manner;
+		BPoint goal;
+		float swing;
+		float leaving;		// how far, 0 to 1
+		float lasting;		// how long it takes, or stays away
+		int restSize;		// the size it sits at
+		uint32 lines;		// of the wallpaper's lines, which were there when it chose one
+		// one that walks
+		int walk;
+		float walkTime;
+		float walkStay;
+		float sink;			// how much of it is behind the line it walks on, 0 to 1
+		float along;		// where on its track, in columns
+		float gone;			// how far it has walked, in pictures' heights, for its legs
+		int track;
+		bool peeking;		// only looks out, and ducks again
+		float tilt;			// the slope it stands at, in radians (down to the right: above 0)
+		BBitmap* tilted;	// its picture turned to that slope
+		BPoint flyFrom;		// a swimmer flying away: where it took off; one dropped: where its feet are
+		bool held;			// carried by the pointer
+		float cooldown;		// before it reacts to another again
+		float hurry;		// how long it is startled and goes fast
+		int chasing;		// the piece it runs after, or -1
+		int fleeing;		// the piece it runs from, or -1
+		float fleeTime;
+		BPoint nudge;		// a flyer pushed aside, and how fast it still is
+		BPoint nudgeV;
+		bool thrown;		// let go with a throw: flying through the air
+		BPoint velocity;
+		float spin;
+		bool ufo;			// a UFO hovering over a walker
+		bool carrying;		// ... that has taken it up, and flies about with it
+		int carrier;		// a walker taken up: the UFO that has it, or -1
+		int hoverTarget;
+		float beam;			// a walker in a UFO's beam: how far it is lifted, 0 to 1
+		BPoint grab;		// where its middle (a flyer: its corner) is from the pointer
+		float fallSpeed;
+		int bounces;
 		BPoint from;
 		int fromLevel;
+	};
+
+	// a splash of a fish jumping: where, how wide, how old, of what kind
+	struct Splash {
+		float x;
+		float y;
+		float width;
+		float age;
+		int kind;
+	};
+	enum { kMostSplashes = 12 };
+
+	// a stretch of the top of something in the wallpaper that can be walked along: the height of its line, in cells, at
+	// each column of cells from the first
+	struct Track {
+		int first;
+		int count;
+		float* line;
 	};
 
 	// a window as it was last seen, in the Desktop's places
@@ -676,19 +990,221 @@ private:
 	{
 		static const char* const names[kOptionCount] = { "show_birds", "show_clouds", "shadows", "bird_count",
 			"cloud_count", "bird_speed", "cloud_speed", "shadow_strength", "perching", "perch_windows", "perch_dock",
-			"bird_x", "bird_y", "bird_z", "cloud_x", "cloud_y", "cloud_z", "bird_size", "cloud_size",
-			"bird_creature" };
+			"bird_x", "bird_y", "bird_z", "cloud_x", "cloud_y", "cloud_z", "bird_size", "cloud_size", "bird_creature",
+			"scene_map", "perch_wallpaper", "shadow_birds", "shadow_clouds", "shadow_dog", "show_dove",
+			"show_cardinal", "show_butterfly", "show_ufo", "show_plane", "show_paper_plane", "interact",
+			// the walkers', in the order of kShow...
+			"show_dog", "dog_count", "dog_size", "dog_speed", "dog_looks", "dog_peeks", "dog_where", "dog_sleeps",
+			"show_hare", "hare_count", "hare_size", "hare_speed", "hare_looks", "hare_peeks", "hare_where", "hare_sleeps",
+			"show_frog", "frog_count", "frog_size", "frog_speed", "frog_looks", "frog_peeks", "frog_where", "frog_sleeps",
+			"show_turtle", "turtle_count", "turtle_size", "turtle_speed", "turtle_looks", "turtle_peeks", "turtle_where",
+			"turtle_sleeps",
+			"show_fetch", "fetch_count", "fetch_size", "fetch_speed", "fetch_looks", "fetch_peeks", "fetch_where",
+			"fetch_sleeps",
+			"show_panda", "panda_count", "panda_size", "panda_speed", "panda_looks", "panda_peeks", "panda_where",
+			"panda_sleeps",
+			"show_elephant", "elephant_count", "elephant_size", "elephant_speed", "elephant_looks", "elephant_peeks",
+			"elephant_where", "elephant_sleeps",
+			"show_swan", "swan_count", "swan_size", "swan_speed", "swan_looks", "swan_peeks", "swan_where", "swan_sleeps",
+			"show_duck", "duck_count", "duck_size", "duck_speed", "duck_looks", "duck_peeks", "duck_where", "duck_sleeps",
+			"show_fish", "fish_count", "fish_size", "fish_speed", "fish_looks", "fish_peeks", "fish_where", "fish_sleeps",
+			"show_yeti", "yeti_count", "yeti_size", "yeti_speed", "yeti_looks", "yeti_peeks", "yeti_where", "yeti_sleeps" };
 		return names[i];
 	}
 
 	static int32* OptionValue(Options& options, int i)
 	{
-		int32* const values[kOptionCount] = { &options.showBirds, &options.showClouds, &options.shadows,
+		if (i >= kBaseOptions)
+			return &options.walker[(i - kBaseOptions) / kWalkerFields][(i - kBaseOptions) % kWalkerFields];
+		int32* const values[kBaseOptions] = { &options.showBirds, &options.showClouds, &options.shadows,
 			&options.birdCount, &options.cloudCount, &options.birdSpeed, &options.cloudSpeed, &options.shadowStrength,
 			&options.perching, &options.perchWindows, &options.perchDock, &options.birdX, &options.birdY, &options.birdZ,
-			&options.cloudX, &options.cloudY, &options.cloudZ, &options.birdSize, &options.cloudSize,
-			&options.birdCreature };
+			&options.cloudX, &options.cloudY, &options.cloudZ, &options.birdSize, &options.cloudSize, &options.birdCreature,
+			&options.understand, &options.perchScene, &options.shadowBirds, &options.shadowClouds, &options.shadowDog,
+			&options.showDove, &options.showCardinal, &options.showButterfly, &options.showUfo, &options.showPlane,
+			&options.showPaperPlane, &options.interact };
 		return values[i];
+	}
+
+	// what a cell of a scene map holds (SnakeSceneMap's numbers)
+	enum { kMapOther, kMapSky, kMapMountain, kMapBuilding, kMapTree, kMapGround, kMapWater, kMapPerson, kMapKinds };
+
+	static bool HelperPaths(BString& helper, BString& model)
+	{
+		BPath apps, data;
+		if (find_directory(B_SYSTEM_APPS_DIRECTORY, &apps) != B_OK
+			|| find_directory(B_SYSTEM_DATA_DIRECTORY, &data) != B_OK)
+			return false;
+		helper = apps.Path();
+		helper << "/SnakeTracker/SnakeSceneMap";
+		model = data.Path();
+		model << "/SnakeSceneMap/scene.onnx";
+		return true;
+	}
+
+	// the file in the cache for a picture: its map, or the picture on its way to the helper
+	static BString MapFile(uint32 key, const char* kind)
+	{
+		BPath path;
+		if (find_directory(B_USER_CACHE_DIRECTORY, &path) != B_OK || path.Append("snaketracker_scenemaps") != B_OK)
+			return BString();
+		create_directory(path.Path(), 0755);
+		BString file(path.Path());
+		char name[32];
+		sprintf(name, "/%08x.%s", (unsigned)key, kind);
+		file << name;
+		return file;
+	}
+
+	// forgets the picture waiting for the helper
+	void DropWanted()
+	{
+		if (fMapWanted != 0 && fMapWanted != fMapRunning)
+			remove(MapFile(fMapWanted, "picture").String());
+		fMapWanted = 0;
+	}
+
+	// pictures that a Tracker that ended left on their way to the helper
+	static void RemoveLeftPictures()
+	{
+		const BString example = MapFile(0, "picture");
+		BPath path(example.String());
+		BPath folder;
+		if (path.GetParent(&folder) != B_OK)
+			return;
+		BDirectory directory(folder.Path());
+		BEntry entry;
+		while (directory.GetNextEntry(&entry) == B_OK) {
+			char name[B_FILE_NAME_LENGTH];
+			if (entry.GetName(name) == B_OK && strstr(name, ".picture") != NULL)
+				entry.Remove();
+		}
+	}
+
+	// takes the picture's map from the cache, or notes that it is to be made
+	void Understand(const BBitmap& picture)
+	{
+		const int width = picture.Bounds().IntegerWidth() + 1, height = picture.Bounds().IntegerHeight() + 1;
+		uint32 key = 2166136261u;
+		for (int32 at = 0; at < picture.BitsLength(); at += 29)
+			key = (key ^ ((const uint8*)picture.Bits())[at]) * 16777619u;
+		key = (key ^ (uint32)(width * 31 + height)) | 1;
+		fMapKey = key;
+		if (UseMap(MapFile(key, "map")) || key == fMapFailed || key == fMapRunning)
+			return;
+		FILE* file = fopen(MapFile(key, "picture").String(), "wb");
+		if (file == NULL)
+			return;
+		const int32 size[2] = { width, height };
+		bool written = fwrite("SNPX", 1, 4, file) == 4 && fwrite(size, 4, 2, file) == 2;
+		for (int y = 0; y < height && written; y++) {
+			written = fwrite((const uint8*)picture.Bits() + y * picture.BytesPerRow(), 4, width, file)
+				== (size_t)width;
+		}
+		if (fclose(file) != 0 || !written) {
+			remove(MapFile(key, "picture").String());
+			return;
+		}
+		fMapWanted = key;
+		fMapWantedSince = system_time();
+	}
+
+	// The map says where the sky is: shadows lie elsewhere. A map with hardly any sky, or none at the top, or nothing
+	// but sky, is not trusted to be right, and the guess from the colors stays.
+	bool UseMap(const BString& path)
+	{
+		if (fSolid == NULL || path.Length() == 0)
+			return false;
+		FILE* file = fopen(path.String(), "rb");
+		if (file == NULL)
+			return false;
+		char magic[4];
+		int32 size[2];
+		uint8* map = NULL;
+		if (fread(magic, 1, 4, file) == 4 && memcmp(magic, "SNM1", 4) == 0 && fread(size, 4, 2, file) == 2
+			&& size[0] >= 16 && size[0] <= 1024 && size[1] >= 16 && size[1] <= 1024) {
+			map = new uint8[size[0] * size[1]];
+			if (fread(map, 1, size[0] * size[1], file) != (size_t)(size[0] * size[1])) {
+				delete[] map;
+				map = NULL;
+			}
+		}
+		fclose(file);
+		if (map == NULL)
+			return false;
+		int sky = 0, top = 0;
+		for (int32 i = 0; i < size[0] * size[1]; i++)
+			sky += map[i] == kMapSky;
+		for (int32 x = 0; x < size[0]; x++)
+			top += map[x] == kMapSky;
+		const float share = (float)sky / (size[0] * size[1]);
+		const bool trusted = share > 0.05f && share < 0.95f && top > size[0] * 0.3f;
+		// (water to float on is there whether or not there is a sky)
+		FindWater(map, size[0], size[1]);
+		ResetWalkers();
+		if (trusted) {
+			for (int row = 0; row < fRows; row++) {
+				for (int column = 0; column < fColumns; column++) {
+					const int x = (int)((column + 0.5f) * size[0] / fColumns);
+					const int y = (int)((row + 0.5f) * size[1] / fRows);
+					fSolid[row * fColumns + column] = map[y * size[0] + x] == kMapSky ? 0 : 255;
+				}
+			}
+		}
+		fCoverClouds = trusted;
+		if (trusted) {
+			FindTracks();
+			// (the edges of the ground too, such as a cliff's or a beach's, where there is no sky behind them)
+			uint8* ground = new uint8[fRows * fColumns];
+			for (int row = 0; row < fRows; row++) {
+				for (int column = 0; column < fColumns; column++) {
+					const int x = (int)((column + 0.5f) * size[0] / fColumns);
+					const int y = (int)((row + 0.5f) * size[1] / fRows);
+					ground[row * fColumns + column] = map[y * size[0] + x] == kMapGround ? 255 : 0;
+				}
+			}
+			AddTracks(ground);
+			delete[] ground;
+		}
+		delete[] map;
+		return true;
+	}
+
+	// Starts the helper for a picture that has stayed (a changing Desktop picture is let settle first), and takes its map
+	// when it is done.
+	void WatchHelper(bigtime_t now)
+	{
+		if (now - fHelperLooked < 500000)
+			return;
+		fHelperLooked = now;
+		if (fHelper >= 0) {
+			status_t result;
+			if (wait_for_thread_etc(fHelper, B_RELATIVE_TIMEOUT, 0, &result) == B_TIMED_OUT)
+				return;
+			fHelper = -1;
+			remove(MapFile(fMapRunning, "picture").String());
+			if (!BEntry(MapFile(fMapRunning, "map").String()).Exists())
+				fMapFailed = fMapRunning;		// (not tried again and again)
+			else if (fMapRunning == fMapKey && fOptions.understand != 0)
+				UseMap(MapFile(fMapRunning, "map"));
+			fMapRunning = 0;
+		}
+		if (fMapWanted == 0 || now - fMapWantedSince < 4000000 || fOptions.understand == 0)
+			return;
+		BString helper, model;
+		if (!HelperPaths(helper, model))
+			return;
+		const BString picture = MapFile(fMapWanted, "picture"), map = MapFile(fMapWanted, "map");
+		const char* arguments[4] = { helper.String(), picture.String(), map.String(), NULL };
+		const thread_id thread = load_image(3, arguments, (const char**)environ);
+		if (thread >= 0 && resume_thread(thread) == B_OK) {
+			fHelper = thread;
+			fMapRunning = fMapWanted;
+		} else {
+			fMapFailed = fMapWanted;
+			remove(picture.String());
+		}
+		fMapWanted = 0;
 	}
 
 	static int CreatureOf(const char* line)
@@ -720,7 +1236,12 @@ private:
 		return mirror;
 	}
 
-	BBitmap* Flying(const Piece& piece)
+	BBitmap* Flying(Piece& piece)
+	{
+		return Faded(piece, Wings(piece));
+	}
+
+	BBitmap* Wings(const Piece& piece)
 	{
 		Kind& kind = fKinds[piece.kind];
 		const int index = piece.level * kind.frameCount + piece.frame % kind.frameCount;
@@ -729,9 +1250,16 @@ private:
 		return kind.pictures[index];
 	}
 
+	// a walking creature's choices
+	const int32* Mine(const Kind& kind) const
+	{
+		return fOptions.walker[max_c(0, min_c(kind.creature - 2, kWalkers - 1))];
+	}
+
 	bool Shadows() const
 	{
-		return fOptions.shadows != 0 && fOptions.shadowStrength > 0;
+		return (fOptions.shadowBirds > 0 || fOptions.shadowClouds > 0 || fOptions.shadowDog > 0)
+			&& fOptions.shadowStrength > 0;
 	}
 
 	// a number from 0 up to 1, by chance
@@ -755,7 +1283,8 @@ private:
 
 	bool Shown(const Kind& kind) const
 	{
-		return kind.group == kBirds ? fOptions.showBirds != 0 : kind.group != kClouds || fOptions.showClouds != 0;
+		// (creatures not chosen are not loaded)
+		return kind.group != kClouds || fOptions.showClouds != 0;
 	}
 
 	// how much a cell of the wallpaper takes a shadow, smoothly from cell to cell
@@ -805,6 +1334,69 @@ private:
 		return shade;
 	}
 
+	bool CastsShadow(const Kind& kind) const
+	{
+		return (kind.walks ? fOptions.shadowDog : kind.group == kClouds ? fOptions.shadowClouds
+			: fOptions.shadowBirds) > 0;
+	}
+
+	float Darkness() const
+	{
+		return (0.12f + 0.0055f * fOptions.shadowStrength) * min_c(1.0f, fOptions.shadowStrength / 15.0f);
+	}
+
+	// a piece's picture for its shadow, as large as needed
+	bool RoomForShadow(Piece& piece, const Kind& kind, int width, int height)
+	{
+		if (piece.shadow != NULL && piece.shadow->Bounds().IntegerWidth() + 1 >= width
+			&& piece.shadow->Bounds().IntegerHeight() + 1 >= height)
+			return true;
+		const int most = max_c(width, (int)kind.width[kind.levels - 1]);
+		const int tallest = max_c(height, (int)kind.height[kind.levels - 1]);
+		delete piece.shadow;
+		piece.shadow = new BBitmap(BRect(0, 0, most - 1, tallest - 1), B_RGBA32);
+		if (piece.shadow->InitCheck() != B_OK) {
+			delete piece.shadow;
+			piece.shadow = NULL;
+		}
+		return piece.shadow != NULL;
+	}
+
+	// the shadow under one standing at `feet`: a soft oval on the ground, as wide as its body
+	void GroundShadow(Piece& piece, const Kind& kind, BPoint feet, float across, float strength, BRect bounds,
+		float slope = 0)
+	{
+		const int width = max_c(6, (int)(across * 0.9f)), oval = max_c(4, width / 5);
+		// (along a slope it leans with the ground)
+		const int lean = (int)(fabsf(slope) * width);
+		const int height = oval + lean;
+		const float aside = (feet.x - bounds.left < fSunX ? -1 : 1) * width * 0.12f;
+		const float left = (int)(feet.x - width / 2 + aside), top = (int)(feet.y - oval * 0.4f - lean / 2.0f);
+		const BRect place(left, top, left + width - 1, top + height - 1);
+		if (!RoomForShadow(piece, kind, width, height))
+			return;
+		const float darkness = min_c(1.0f, Darkness() * 1.5f) * strength * 255;
+		bool any = false;
+		for (int y = 0; y < height; y++) {
+			uint8* out = (uint8*)piece.shadow->Bits() + y * piece.shadow->BytesPerRow();
+			for (int x = 0; x < width; x++, out += 4) {
+				const float dx = (x + 0.5f) / width * 2 - 1;
+				const float dy = (y + 0.5f - lean / 2.0f - slope * dx * width / 2) / oval * 2 - 1;
+				const float within = max_c(0.0f, 1 - (dx * dx + dy * dy));
+				// (the line it stands on is where the ground begins: a little above it counts too)
+				const float solid = Solid(place.left + x - bounds.left,
+					max_c(place.top + y, feet.y + slope * dx * width / 2 + 3) - bounds.top);
+				out[0] = 40;
+				out[1] = 24;
+				out[2] = 18;
+				out[3] = (uint8)(darkness * min_c(1.0f, within * 1.6f) * solid);
+				any |= out[3] > 0;
+			}
+		}
+		if (any)
+			piece.shade = place;
+	}
+
 	// the shadow of a piece as it is now, where there is something below and beside it to take it
 	void CastShadow(Piece& piece, const Kind& kind, BRect bounds)
 	{
@@ -825,23 +1417,15 @@ private:
 		if (!any)
 			return;
 		const int index = piece.level * kind.frameCount + piece.frame % kind.frameCount;
-		// (a scene's frames may differ in size: one that does not match the piece casts none)
+		// (a scene's frames may differ in size: one that does not match the piece casts none, as does one sitting)
 		if (kind.pictures[index]->Bounds().IntegerWidth() + 1 != (int)width
 			|| kind.pictures[index]->Bounds().IntegerHeight() + 1 != (int)height)
 			return;
 		if (kind.shades[index] == NULL)
 			kind.shades[index] = Blurred(kind.pictures[index]);
-		if (piece.shadow == NULL) {
-			const float most = kind.width[kind.levels - 1], tallest = kind.height[kind.levels - 1];
-			piece.shadow = new BBitmap(BRect(0, 0, most - 1, tallest - 1), B_RGBA32);
-			if (piece.shadow->InitCheck() != B_OK) {
-				delete piece.shadow;
-				piece.shadow = NULL;
-				return;
-			}
-		}
-		const float darkness = (0.12f + 0.0055f * fOptions.shadowStrength)
-			* min_c(1.0f, fOptions.shadowStrength / 15.0f);
+		if (!RoomForShadow(piece, kind, (int)width, (int)height))
+			return;
+		const float darkness = Darkness();
 		const uint8* shade = kind.shades[index];
 		for (int y = 0; y < (int)height; y++) {
 			uint8* out = (uint8*)piece.shadow->Bits() + y * piece.shadow->BytesPerRow();
@@ -950,6 +1534,11 @@ private:
 		const float x = bounds.left + (int)(piece.startX + piece.goX * way - width / 2);
 		const float y = bounds.top + (int)(piece.startY + piece.goY * way - height / 2);
 		piece.shown.Set(x, y, x + width - 1, y + height - 1);
+		if (kind.gait == kGaitFlutter) {
+			// (up and down and from side to side, never straight)
+			const float at = piece.age * 7 + piece.number * 2.1f;
+			piece.shown.OffsetBy((int)(sinf(at * 0.43f) * width * 0.35f), (int)(sinf(at) * height * 0.3f));
+		}
 	}
 
 	// A piece that goes across the screen (x and y are its middle): the way the settings send it, back in at the far side
@@ -1032,11 +1621,28 @@ private:
 		piece.shown.Set(x, y, x + kind.width[level] - 1, y + kind.height[level] - 1);
 	}
 
+	bool Flyers() const
+	{
+		return fOptions.showBirds != 0 || fOptions.showDove != 0 || fOptions.showCardinal != 0
+			|| fOptions.showButterfly != 0 || fOptions.showUfo != 0 || fOptions.showPlane != 0
+			|| fOptions.showPaperPlane != 0;
+	}
+
+	bool WantsCreature(int creature) const
+	{
+		if (creature >= 2 && creature < 2 + kWalkers)
+			return fOptions.walker[creature - 2][kShow] != 0;
+		return (creature == 0 ? fOptions.showBirds : creature == 1 ? fOptions.showDove
+			: creature == kCardinal ? fOptions.showCardinal : creature == kButterfly ? fOptions.showButterfly
+			: creature == kUfo ? fOptions.showUfo : creature == kPlane ? fOptions.showPlane
+			: creature == kPaperPlane ? fOptions.showPaperPlane : 0) != 0;
+	}
+
 	int Perched() const
 	{
 		int count = 0;
 		for (int i = 0; i < fPieceCount; i++)
-			count += fPieces[i].phase != kFlying;
+			count += fPieces[i].phase != kFlying && fPieces[i].phase != kAway;
 		return count;
 	}
 
@@ -1064,27 +1670,46 @@ private:
 		return max_c(16, min_c(160, (int)(icon * 0.75f * fOptions.birdSize / 100)));
 	}
 
-	bool ReadyToRest(Kind& kind)
+	bool ReadyToRest(Kind& kind, int size)
 	{
-		const int height = RestHeight();
-		if (kind.restHeight != height) {
+		static const float share[kRestSizes] = { 1.0f, 0.7f, 0.48f };
+		const int height = max_c(14, (int)(RestHeight() * share[size]));
+		if (kind.restHeight[size] != height) {
 			for (int i = 0; i < kPoses; i++) {
-				delete kind.rest[i];
-				kind.rest[i] = NULL;
-				delete kind.turned[i];
-				kind.turned[i] = NULL;
+				delete kind.rest[size][i];
+				kind.rest[size][i] = NULL;
+				delete kind.turned[size][i];
+				kind.turned[size][i] = NULL;
 				if (kind.source[i] == NULL || kind.source[0] == NULL)
 					continue;
 				// (all at the scale of the first: those with raised wings are higher)
 				const float scale = height / (kind.source[0]->Bounds().Height() + 1);
 				const int w = max_c(8, (int)((kind.source[i]->Bounds().Width() + 1) * scale));
 				const int h = max_c(8, (int)((kind.source[i]->Bounds().Height() + 1) * scale));
-				kind.rest[i] = Scaled(kind.source[i], w, h, 1.0f);
-				Detail(kind.rest[i], kind.fine[i], w, h, 1.0f, scale);
+				kind.rest[size][i] = Scaled(kind.source[i], w, h, 1.0f);
+				Detail(kind.rest[size][i], kind.fine[i], w, h, 1.0f, scale);
 			}
-			kind.restHeight = height;
+			kind.restHeight[size] = height;
 		}
-		return kind.rest[0] != NULL;
+		return kind.rest[size][0] != NULL;
+	}
+
+	// where a bird's feet go on a top in the wallpaper, and whether it would be seen there: on the screen, and under no
+	// window
+	bool SceneFeet(int index, float along, const BBitmap* picture, BRect bounds, BPoint& feet) const
+	{
+		if (index < 0 || index >= fTrackCount)
+			return false;
+		const Track& track = fTracks[index];
+		feet.Set((int)(bounds.left + (track.first + along + 0.5f) * kCell), (int)TrackHeight(track, along, bounds));
+		const BRect bird = Standing(picture, feet);
+		if (!bounds.Contains(bird))
+			return false;
+		for (int i = 0; i < fWindowCount; i++) {
+			if (fWindows[i].body.Intersects(bird) || (fWindows[i].tab.IsValid() && fWindows[i].tab.Intersects(bird)))
+				return false;
+		}
+		return true;
 	}
 
 	// the picture's rectangle with its feet at a point
@@ -1137,12 +1762,17 @@ private:
 	// where the feet of a bird at its place go now; false: the place is gone (the icon moved, the window closed or covered)
 	bool Target(Piece& piece, const Kind& kind, BRect bounds, BPoint& feet)
 	{
-		if (kind.rest[0] == NULL)
+		const BBitmap* sitting = kind.rest[piece.restSize][0];
+		if (sitting == NULL)
 			return false;
+		if (piece.spot == kOnScene) {
+			return fOptions.perchScene != 0 && piece.lines == fLines
+				&& SceneFeet(piece.track, piece.anchor, sitting, bounds, feet);
+		}
 		if (piece.spot == kOnTab || piece.spot == kOnBorder) {
 			const OpenWindow* window = fOptions.perchWindows != 0 ? WindowSeen(piece.window) : NULL;
 			return window != NULL && window->perch
-				&& WindowFeet(*window, piece.spot, piece.anchor, kind.rest[0], bounds, feet);
+				&& WindowFeet(*window, piece.spot, piece.anchor, sitting, bounds, feet);
 		}
 		const bool dock = piece.spot == kOnDock;
 		if (dock ? fOptions.perchDock == 0 : fOptions.perching == 0)
@@ -1164,7 +1794,7 @@ private:
 		// (on top of the icon's picture, a little into the room around it)
 		feet.Set((piece.icon.left + piece.icon.right) / 2,
 			piece.icon.top + (piece.icon.Height() + 1) * (dock ? 0.08f : 0.14f));
-		const float shift = (kind.rest[0]->Bounds().Width() + 1) * 0.4f;
+		const float shift = (sitting->Bounds().Width() + 1) * 0.4f;
 		float side = piece.side;
 		if (piece.scooting) {
 			const float part = max_c(0.0f, min_c(1.0f, piece.scoot / 1.1f));
@@ -1179,7 +1809,7 @@ private:
 	{
 		if (fNextPerch == 0)
 			fNextPerch = now + 6000000;
-		if (now < fNextPerch || fOptions.showBirds == 0)
+		if (now < fNextPerch || !Flyers())
 			return;
 		fNextPerch = now + 1000000;
 		int birds = 0;
@@ -1189,13 +1819,14 @@ private:
 			return;
 
 		// a kind of place, among those there are
-		float weight[3] = { fOptions.perching != 0 && fIconCount > 0 ? 0.4f : 0,
-			fOptions.perchDock != 0 && fDockCount > 0 ? 0.25f : 0, 0 };
+		float weight[4] = { fOptions.perching != 0 && fIconCount > 0 ? 0.4f : 0,
+			fOptions.perchDock != 0 && fDockCount > 0 ? 0.25f : 0, 0,
+			fOptions.perchScene != 0 && fTrackCount > 0 ? 0.4f : 0 };
 		for (int i = 0; i < fWindowCount && fOptions.perchWindows != 0; i++) {
 			if (fWindows[i].perch)
 				weight[2] = 0.35f;
 		}
-		const float total = weight[0] + weight[1] + weight[2];
+		const float total = weight[0] + weight[1] + weight[2] + weight[3];
 		if (total <= 0)
 			return;
 
@@ -1218,7 +1849,8 @@ private:
 			}
 		}
 		float pick = Dice() * total;
-		const int wanted = pick < weight[0] ? 0 : pick < weight[0] + weight[1] ? 1 : 2;
+		const int wanted = pick < weight[0] ? 0 : pick < weight[0] + weight[1] ? 1
+			: pick < weight[0] + weight[1] + weight[2] ? 2 : 3;
 		if (spot < 0 && wanted < 2) {
 			for (int tries = 0; tries < 6 && spot < 0; tries++) {
 				const int count = wanted == 0 ? fIconCount : fDockCount;
@@ -1238,13 +1870,49 @@ private:
 				return;
 		}
 
+		int track = -1;
+		float along = 0;
+		int size = 0;
+		if (spot < 0 && wanted == 3) {
+			// a top, the longer the likelier, but not by much: a hat or a rock is worth sitting on too
+			float all = 0;
+			for (int i = 0; i < fTrackCount; i++)
+				all += sqrtf(fTracks[i].count);
+			for (int tries = 0; tries < 12 && spot < 0; tries++) {
+				float at = Dice() * all;
+				int i = 0;
+				while (i + 1 < fTrackCount && at >= sqrtf(fTracks[i].count))
+					at -= sqrtf(fTracks[i++].count);
+				const float where = fTracks[i].count * (0.1f + 0.8f * Dice());
+				const float down = (TrackHeight(fTracks[i], where, bounds) - bounds.top) / (bounds.Height() + 1);
+				size = down < 0.45f ? 2 : down < 0.7f ? 1 : 0;
+				const float x = bounds.left + (fTracks[i].first + where + 0.5f) * kCell;
+				const float y = TrackHeight(fTracks[i], where, bounds);
+				bool taken = false;
+				for (int k = 0; k < fPieceCount; k++) {
+					const Piece& other = fPieces[k];
+					taken |= (other.phase == kLanding || other.phase == kResting) && other.spot == kOnScene
+						&& other.shown.IsValid() && fabsf(Middle(other.shown).x - x) < RestHeight()
+						&& fabsf(other.shown.bottom - y) < RestHeight();
+				}
+				if (!taken) {
+					spot = kOnScene;
+					track = i;
+					along = where;
+					icon.Set(x, y, x, y);
+				}
+			}
+			if (spot < 0)
+				return;
+		}
+
 		// the bird: one on the screen, neither tiny nor far off just now, near the place if it is known
 		int best = -1;
 		float nearest = 0;
 		for (int i = 0; i < fPieceCount; i++) {
 			const Piece& piece = fPieces[i];
 			const Kind& kind = fKinds[piece.kind];
-			if (piece.phase != kFlying || !kind.deep || kind.source[0] == NULL || !piece.shown.IsValid()
+			if (piece.phase != kFlying || piece.held || !kind.deep || kind.source[0] == NULL || !piece.shown.IsValid()
 				|| !bounds.Contains(Middle(piece.shown)) || piece.level < kind.levels / 3)
 				continue;
 			const BPoint from = Middle(piece.shown);
@@ -1258,14 +1926,21 @@ private:
 			return;
 		Piece& piece = fPieces[best];
 		Kind& kind = fKinds[piece.kind];
-		if (!ReadyToRest(kind))
+		if (spot != kOnScene)
+			size = 0;
+		if (!ReadyToRest(kind, size))
 			return;
+		if (spot == kOnScene) {
+			BPoint feet;
+			if (!SceneFeet(track, along, kind.rest[size][0], bounds, feet))
+				return;
+		}
 
 		float anchor = 0;
 		int32 token = -1;
 		if (spot < 0) {
 			// a free stretch of some window's top
-			const float width = kind.rest[0]->Bounds().Width() + 1;
+			const float width = kind.rest[0][0]->Bounds().Width() + 1;
 			for (int tries = 0; tries < 24 && spot < 0; tries++) {
 				const OpenWindow& window = fWindows[(int)(Dice() * fWindowCount)];
 				if (!window.perch)
@@ -1278,7 +1953,7 @@ private:
 					? width * 0.4f + Dice() * max_c(0.0f, window.tab.Width() - width * 0.8f)
 					: width * 0.5f + Dice() * max_c(0.0f, room);	// (from the right end)
 				BPoint feet;
-				if (!WindowFeet(window, where, along, kind.rest[0], bounds, feet))
+				if (!WindowFeet(window, where, along, kind.rest[0][0], bounds, feet))
 					continue;
 				bool taken = false;
 				for (int i = 0; i < fPieceCount; i++) {
@@ -1286,7 +1961,7 @@ private:
 					if ((other.phase == kLanding || other.phase == kResting) && other.window == window.token
 						&& (other.spot == kOnTab || other.spot == kOnBorder)) {
 						BPoint there;
-						taken |= WindowFeet(window, other.spot, other.anchor, kind.rest[0], bounds, there)
+						taken |= WindowFeet(window, other.spot, other.anchor, kind.rest[0][0], bounds, there)
 							&& fabsf(there.x - feet.x) < width * 0.9f && fabsf(there.y - feet.y) < width * 0.5f;
 					}
 				}
@@ -1304,7 +1979,10 @@ private:
 		piece.icon = icon;
 		piece.key = key;
 		piece.window = token;
-		piece.anchor = anchor;
+		piece.anchor = spot == kOnScene ? along : anchor;
+		piece.restSize = size;
+		piece.track = track;
+		piece.lines = fLines;
 		piece.side = piece.sideTo = 0;
 		piece.scooting = false;
 		if (resident >= 0) {
@@ -1332,15 +2010,35 @@ private:
 		fNextPerch = now + 4000000 + (bigtime_t)(Dice() * 8000000);
 	}
 
-	BBitmap* PerchPicture(const Piece& piece)
+	BBitmap* PerchPicture(Piece& piece)
 	{
 		Kind& kind = fKinds[piece.kind];
 		if (piece.phase != kResting)
 			return Flying(piece);
-		const int pose = kind.rest[piece.pose] != NULL ? piece.pose : 0;
+		BBitmap** sitting = kind.rest[piece.restSize];
+		const int pose = sitting[piece.pose] != NULL ? piece.pose : 0;
 		if (kind.turns && piece.right)
-			return Mirrored(kind.rest[pose], kind.turned[pose]);
-		return kind.rest[pose];
+			return Mirrored(sitting[pose], kind.turned[piece.restSize][pose]);
+		return sitting[pose];
+	}
+
+	// what a sitting bird does just now, a new thing every second and a half or so: it sits, turns to look round, looks
+	// up or down, or sings (some of them do), its beak opening and closing
+	static int SittingPose(const Piece& piece, BBitmap* const* sitting)
+	{
+		const float time = piece.phaseTime + piece.number * 1.3f;
+		const int slot = (int)(time / 1.6f);
+		const float v = (slot * 0.7548776f + piece.number * 0.5698402f + piece.flights * 0.381966f);
+		const float chance = v - (int)v;
+		const bool singer = (piece.number + piece.flights) % 3 != 1;
+		int pose = chance < 0.38f ? 0 : chance < 0.5f ? 1 : chance < 0.64f ? 4 : chance < 0.76f ? 5 : 0;
+		if (chance >= 0.76f && singer) {
+			// (a phrase: some notes level, some with its head up)
+			const bool up = slot % 2 == 0;
+			const bool open = fmodf(time, 0.42f) < 0.26f;
+			pose = open ? (up ? 7 : 6) : (up ? 4 : 0);
+		}
+		return sitting[pose] != NULL ? pose : 0;
 	}
 
 	void Perch(Piece& piece, const Kind& kind, BRect bounds, float passed, float step, int beats)
@@ -1354,7 +2052,8 @@ private:
 			Rejoin(piece, kind, bounds);
 		}
 		// the size at which the flying bird is about as wide as the sitting one with its wings out
-		const int landing = LevelFor(kind, kind.rest[0] != NULL ? (kind.rest[0]->Bounds().Width() + 1) * 1.9f : 64);
+		BBitmap* const* sitting = kind.rest[piece.restSize];
+		const int landing = LevelFor(kind, sitting[0] != NULL ? (sitting[0]->Bounds().Width() + 1) * 1.9f : 64);
 		const float lift = kind.height[landing] * 0.22f;
 		if (piece.phase == kLanding) {
 			if (fabsf(feet.x - piece.from.x) > 8)
@@ -1376,7 +2075,7 @@ private:
 		if (piece.phase == kResting) {
 			float hop = 0;
 			// (looks round now and then)
-			piece.pose = kind.rest[1] != NULL && fmodf(piece.phaseTime + piece.number * 1.3f, 3.7f) > 2.6f ? 1 : 0;
+			piece.pose = SittingPose(piece, sitting);
 			if (piece.scooting) {
 				piece.scoot += passed;
 				if (piece.scoot >= 1.1f) {
@@ -1384,15 +2083,15 @@ private:
 					piece.scooting = false;
 				} else if (piece.scoot > 0) {
 					// up and across, beating its wings
-					hop = sinf(M_PI * piece.scoot / 1.1f) * kind.restHeight * 0.28f;
+					hop = sinf(M_PI * piece.scoot / 1.1f) * kind.restHeight[piece.restSize] * 0.28f;
 					const int flap = (piece.frame / 2) % 2 == 0 ? 2 : 3;
-					if (kind.rest[flap] != NULL)
+					if (sitting[flap] != NULL)
 						piece.pose = flap;
 				}
 				Target(piece, kind, bounds, feet);
 			}
 			feet.y -= hop;
-			piece.shown = Standing(kind.rest[piece.pose] != NULL ? kind.rest[piece.pose] : kind.rest[0], feet);
+			piece.shown = Standing(sitting[piece.pose] != NULL ? sitting[piece.pose] : sitting[0], feet);
 			if (piece.phaseTime > piece.stay) {
 				piece.from = BPoint(feet.x, feet.y - lift);
 				piece.fromLevel = landing;
@@ -1400,36 +2099,96 @@ private:
 				Rejoin(piece, kind, bounds);
 			}
 		}
-		if (piece.phase == kLeaving) {
-			const float part = min_c(1.0f, piece.phaseTime / 3.0f);
-			// its new flight goes on while it makes its way into it
-			piece.age = min_c(piece.life * 0.9f, piece.age + step);
-			float size, way;
-			Flight(piece, piece.age / piece.life, size, way);
-			const BPoint target(bounds.left + piece.startX + piece.goX * way, bounds.top + piece.startY + piece.goY * way);
-			const int level = LevelOfSize(kind, size);
-			// (slowly off its place, then quicker)
-			const float eased = part * part * (3 - 2 * part);
-			const BPoint pull(piece.from.x, piece.from.y - 170);
-			piece.frame += part < 0.4f ? beats : 0;
-			piece.size = size;
-			if (fabsf(target.x - piece.from.x) > 8)
-				piece.right = target.x > piece.from.x;
-			Place(piece, kind, Curve(piece.from, pull, target, eased),
-				(int)(piece.fromLevel + (level - piece.fromLevel) * eased + 0.5f));
-			if (part >= 1)
-				piece.phase = kFlying;
-		}
+		if (piece.phase == kLeaving)
+			FlyOff(piece, kind, bounds, step, beats);
 	}
 
-	// a flight to leave a place into: one of its own, joined where it is well on its way
+	// leaves a place: off to a spot in the distance, a different one each time, in one of several manners
 	void Rejoin(Piece& piece, const Kind& kind, BRect bounds)
 	{
 		piece.flights++;
-		SetOff(piece, kind, bounds);
-		piece.age = piece.life * 0.4f;
 		piece.phase = kLeaving;
 		piece.phaseTime = 0;
+		piece.leaving = 0;
+		piece.manner = (int)(Dice() * kLeaveWays) % kLeaveWays;
+		// somewhere high in the view, well off to one side or the other, or nearly straight away
+		const float side = Dice() < 0.5f ? -1.0f : 1.0f;
+		float x = piece.from.x - bounds.left + side * bounds.Width() * (0.05f + 0.55f * Dice());
+		if (x < bounds.Width() * 0.04f || x > bounds.Width() * 0.96f)
+			x = bounds.Width() * (0.04f + 0.92f * Dice());
+		const float highest = bounds.Height() * 0.04f;
+		const float lowest = max_c(highest + 10, min_c(bounds.Height() * 0.55f, piece.from.y - bounds.top - 60));
+		piece.goal.Set(bounds.left + x, bounds.top + highest + (lowest - highest) * Dice());
+		piece.swing = (Dice() < 0.5f ? -1.0f : 1.0f) * (0.7f + 0.6f * Dice());
+		piece.lasting = 3.6f + 2.4f * Dice();
+	}
+
+	// on its way off: smaller and smaller, and at last fading away
+	void FlyOff(Piece& piece, const Kind& kind, BRect bounds, float step, int beats)
+	{
+		piece.leaving += step / piece.lasting;
+		const float part = min_c(1.0f, piece.leaving);
+		// (as something going straight away from one: its size falls fast at first, and it seems to slow as it gets far)
+		const float near = kind.width[piece.fromLevel], far = kind.width[0] * 0.8f;
+		const float going = part * part * (3 - 2 * part) * 0.4f + part * 0.6f;
+		const float width = near * far / (far + (near - far) * going);
+		const float way = near > far + 1 ? (near - width) / (near - far) : going;
+		const float eased = going * 0.45f + way * 0.55f;
+		const BPoint from = piece.from, goal = piece.goal;
+		const float apart = hypotf(goal.x - from.x, goal.y - from.y);
+		BPoint pull((from.x + goal.x) / 2, min_c(from.y, goal.y) - 90);
+		if (piece.manner == kRises)
+			pull.Set(from.x, goal.y - 60);			// up first, then across
+		else if (piece.manner == kSwoops)
+			pull.Set(from.x - (goal.x - from.x) * 0.8f * fabsf(piece.swing), (from.y + goal.y) / 2);	// out the other way
+		else if (piece.manner == kDips)
+			pull.Set(from.x + (goal.x - from.x) * 0.35f, from.y + 150);	// down off its place, and up again
+		BPoint at = Curve(from, pull, goal, eased);
+		// (what it does besides, dying away as it gets far)
+		const float sway = sinf(M_PI * min_c(1.0f, eased * 1.1f)) * (1 - eased * 0.6f);
+		if (piece.manner == kWeaves) {
+			at.x += sinf(eased * 4.0f * M_PI) * apart * 0.12f * sway * piece.swing;
+		} else if (piece.manner == kCircles) {
+			const float turn = eased * 3.0f * M_PI, round = min_c(190.0f, apart * 0.3f) * sway;
+			at.x += sinf(turn) * round * piece.swing;
+			at.y += (cosf(turn) - 1) * round * 0.5f;
+		}
+		piece.frame += part < 0.3f ? beats : 0;		// (quicker wingbeats to get away)
+		const float last = (at.x - Middle(piece.shown).x);
+		if (fabsf(last) > 2)
+			piece.right = last > 0;
+		piece.size = 0.001f + kind.from * width / max_c(1.0f, far);
+		Place(piece, kind, at, LevelFor(kind, width));
+		piece.fade = part < 0.72f ? 1.0f : max_c(0.0f, (1 - part) / 0.28f);
+		if (part >= 1) {
+			// gone: for a while
+			piece.phase = kAway;
+			piece.shown = BRect();
+			piece.phaseTime = 0;
+			piece.lasting = 3 + 6 * Dice();
+		}
+	}
+
+	// the picture of one that is fading, made in a bitmap of its own
+	BBitmap* Faded(Piece& piece, BBitmap* picture)
+	{
+		if (picture == NULL || piece.fade >= 0.99f)
+			return picture;
+		if (piece.tilted == NULL || piece.tilted->Bounds() != picture->Bounds()) {
+			delete piece.tilted;
+			piece.tilted = new BBitmap(picture->Bounds(), B_RGBA32);
+			if (piece.tilted->InitCheck() != B_OK) {
+				delete piece.tilted;
+				piece.tilted = NULL;
+				return picture;
+			}
+		}
+		memcpy(piece.tilted->Bits(), picture->Bits(), min_c(piece.tilted->BitsLength(), picture->BitsLength()));
+		uint8* bits = (uint8*)piece.tilted->Bits();
+		const int share = (int)(max_c(0.0f, piece.fade) * 256);
+		for (int32 i = 3; i < piece.tilted->BitsLength(); i += 4)
+			bits[i] = (uint8)((bits[i] * share) >> 8);
+		return piece.tilted;
 	}
 
 	// asks hDesktop where its dock's icons are
@@ -1458,7 +2217,7 @@ private:
 		BMessage message(kSnakeAnimationDockBirds);
 		bool any = false;
 		for (int i = 0; i < fPieceCount; i++) {
-			const Piece& piece = fPieces[i];
+			Piece& piece = fPieces[i];
 			if (piece.phase == kFlying || piece.spot != kOnDock || !piece.shown.IsValid())
 				continue;
 			BBitmap* picture = PerchPicture(piece);
@@ -1532,7 +2291,7 @@ private:
 	// the windows there are: all of them now and then, and each time those with a bird on them
 	void WatchWindows(BView* view, bigtime_t now)
 	{
-		if (fOptions.perchWindows == 0) {
+		if (fOptions.perchWindows == 0 && fOptions.perchScene == 0) {
 			fWindowCount = 0;
 			return;
 		}
@@ -1589,13 +2348,1506 @@ private:
 		return false;
 	}
 
+	// those on foot or afloat start anew
+	void ResetWalkers()
+	{
+		for (int i = 0; i < fPieceCount; i++) {
+			if (fKinds[fPieces[i].kind].walks) {
+				fPieces[i].walk = kHidden;
+				fPieces[i].walkTime = 0;
+				fPieces[i].walkStay = 1 + 2 * Dice();
+				fPieces[i].track = -1;
+				fPieces[i].shown = BRect();
+			}
+		}
+	}
+
+	// Lines to float along: every few rows of the screen's cells, the stretches of water (with more of it just below)
+	// long enough to swim on.
+	void FindWater(const uint8* map, int width, int height)
+	{
+		for (int i = 0; i < fWaterCount; i++)
+			delete[] fWaters[i].line;
+		fWaterCount = 0;
+		for (int row = 4; row < fRows - 2 && fWaterCount < kMostTracks; row += 5) {
+			int start = -1;
+			for (int column = 0; column <= fColumns; column++) {
+				bool water = false;
+				if (column < fColumns) {
+					const int x = (int)((column + 0.5f) * width / fColumns);
+					const int y = (int)((row + 0.5f) * height / fRows), under = (int)((row + 2.5f) * height / fRows);
+					water = map[y * width + x] == kMapWater && map[min_c(under, height - 1) * width + x] == kMapWater;
+				}
+				if (water && start < 0)
+					start = column;
+				if (!water && start >= 0) {
+					if (column - start >= fColumns / 16 && fWaterCount < kMostTracks) {
+						Track& track = fWaters[fWaterCount++];
+						track.first = start;
+						track.count = column - start;
+						track.line = new float[track.count];
+						for (int i = 0; i < track.count; i++)
+							track.line[i] = row;
+					}
+					start = -1;
+				}
+			}
+		}
+	}
+
+	// the lines a walker may go along: the tops, or the water
+	const Track* Ways(const Kind& kind, int& count) const
+	{
+		const bool swims = kind.gait == kGaitSwim || kind.gait == kGaitJump;
+		count = swims ? fWaterCount : fTrackCount;
+		return swims ? fWaters : fTracks;
+	}
+
+	// The tops of what is not sky: wherever, going down a column, a few cells of sky end. Neighboring columns' tops at
+	// nearly the same height make a track; long enough ones are kept, smoothed.
+	void FindTracks()
+	{
+		for (int i = 0; i < fTrackCount; i++)
+			delete[] fTracks[i].line;
+		fTrackCount = 0;
+		fLines++;
+		ResetWalkers();
+		if (fSolid == NULL)
+			return;
+		AddTracks(fSolid);
+	}
+
+	// the lines along the tops of what `solid` (a cell each, 255 for what is solid) holds, added to those there are
+	void AddTracks(const uint8* solid)
+	{
+		struct Run {
+			int first;
+			int last;
+			int row;
+			float* line;
+		};
+		const int most = fColumns;
+		Run* runs = new Run[most];
+		int count = 0;
+		for (int column = 0; column < fColumns; column++) {
+			for (int row = max_c(3, (int)(fRows * 0.1f)); row < fRows - 2; row++) {
+				if (solid[row * fColumns + column] < 128 || solid[(row - 1) * fColumns + column] >= 128
+					|| solid[(row - 2) * fColumns + column] >= 128 || solid[(row - 3) * fColumns + column] >= 128)
+					continue;
+				int best = -1;
+				for (int i = 0; i < count; i++) {
+					if (runs[i].last == column - 1 && abs(runs[i].row - row) <= 2
+						&& (best < 0 || abs(runs[i].row - row) < abs(runs[best].row - row)))
+						best = i;
+				}
+				if (best < 0) {
+					// (a run that ended and was short makes room)
+					for (int i = 0; i < count && best < 0 && count == most; i++) {
+						if (runs[i].last < column - 1 && runs[i].last - runs[i].first < fColumns / 8) {
+							delete[] runs[i].line;
+							runs[i] = runs[--count];
+							best = -2;
+						}
+					}
+					if (count == most)
+						continue;
+					best = count++;
+					runs[best].first = column;
+					runs[best].line = new float[fColumns];
+				}
+				runs[best].last = column;
+				runs[best].row = row;
+				runs[best].line[column - runs[best].first] = row;
+			}
+		}
+		// the longest first
+		while (fTrackCount < kMostTracks) {
+			int longest = -1;
+			for (int i = 0; i < count; i++) {
+				if (runs[i].line != NULL && (longest < 0
+						|| runs[i].last - runs[i].first > runs[longest].last - runs[longest].first))
+					longest = i;
+			}
+			if (longest < 0 || runs[longest].last - runs[longest].first + 1 < 5)
+				break;
+			Track& track = fTracks[fTrackCount++];
+			track.first = runs[longest].first;
+			track.count = runs[longest].last - runs[longest].first + 1;
+			track.line = new float[track.count];
+			for (int i = 0; i < track.count; i++) {
+				float sum = 0;
+				int number = 0;
+				for (int k = max_c(0, i - 3); k <= min_c(track.count - 1, i + 3); k++, number++)
+					sum += runs[longest].line[k];
+				track.line[i] = sum / number;
+			}
+			delete[] runs[longest].line;
+			runs[longest].line = NULL;
+		}
+		for (int i = 0; i < count; i++)
+			delete[] runs[i].line;
+		delete[] runs;
+	}
+
+	// the height of a track's line at a place along it, in the view's places (beyond its ends: as at the ends)
+	float TrackHeight(const Track& track, float along, BRect bounds) const
+	{
+		const float at = max_c(0.0f, min_c(track.count - 1.0f, along));
+		const int i = (int)at, next = min_c(i + 1, track.count - 1);
+		return bounds.top + (track.line[i] + (track.line[next] - track.line[i]) * (at - i)) * kCell + 2;
+	}
+
+	// whether a line is in the part of the screen a walker is asked to keep to: far (higher up) or near (low down)
+	bool Wanted(const Track& track, int where) const
+	{
+		const float down = track.line[track.count / 2] / fRows;
+		return where == 1 ? down < 0.6f : down >= 0.6f;
+	}
+
+	// how high a walker is at a height on the screen: small far up, large far down
+	float WalkerHeight(float y, BRect bounds, int size) const
+	{
+		const float down = max_c(0.0f, min_c(1.0f, ((y - bounds.top) / (bounds.Height() + 1) - 0.25f) / 0.65f));
+		return (36 + 96 * down) * size / 100.0f * max_c(0.6f, bounds.Height() / 1080);
+	}
+
+	// how high off the ground a hopping one is, `at` of the way through a hop (0 to 1), and how fast it moves then,
+	// against its mean
+	static float Hop(int gait, float at, float& pace)
+	{
+		const float from = gait == kGaitHop ? 0.12f : 0.1f, to = gait == kGaitHop ? 0.75f : 0.5f;
+		if (at < from || at > to) {
+			pace = 0;
+			return 0;
+		}
+		pace = 1 / (to - from);
+		return sinf(M_PI * (at - from) / (to - from)) * (gait == kGaitHop ? 0.3f : 0.75f);
+	}
+
+	void Walk(Piece& piece, const Kind& kind, BRect bounds, float passed, float step)
+	{
+		const int32* mine = Mine(kind);
+		piece.walkTime += passed;
+		if (piece.held) {
+			Held(piece, kind, bounds, passed);
+			return;
+		}
+		if (Hurt(piece, kind, bounds, passed))
+			return;
+		if (kind.gait == kGaitJump) {
+			Jump(piece, kind, bounds, passed);
+			return;
+		}
+		float lift = 0;
+		const bool swims = kind.gait == kGaitSwim, sits = kind.gait == kGaitSit;
+		int ways = 0;
+		const Track* tracks = Ways(kind, ways);
+		if (piece.walk == kHidden) {
+			piece.shown = BRect();
+			if (piece.walkTime < piece.walkStay || ways == 0)
+				return;
+			// up from behind some line, the longer the likelier
+			// (long enough to walk on: they come first; every stretch of water will do)
+			int long_ones = swims ? ways : 0;
+			while (long_ones < ways && tracks[long_ones].count >= (sits ? fColumns / 16 : fColumns / 8))
+				long_ones++;
+			// (where asked: far up the screen or near its foot; anywhere when there is no such line)
+			int total = 0;
+			bool anywhere = mine[kWhere] == 0;
+			for (int pass = 0; pass < 2 && total == 0; pass++, anywhere = true) {
+				for (int i = 0; i < long_ones; i++) {
+					if (anywhere || Wanted(tracks[i], mine[kWhere]))
+						total += tracks[i].count;
+				}
+				if (total > 0)
+					break;
+			}
+			if (total == 0)
+				return;
+			int pick = (int)(Dice() * total);
+			for (int i = 0; i < long_ones; i++) {
+				if (!anywhere && !Wanted(tracks[i], mine[kWhere]))
+					continue;
+				piece.track = i;
+				if (pick < tracks[i].count)
+					break;
+				pick -= tracks[i].count;
+			}
+			piece.along = tracks[piece.track].count * (0.1f + 0.8f * Dice());
+			piece.right = Dice() < 0.5f;
+			piece.peeking = !swims && Dice() * 100 < mine[kPeeks];
+			piece.sink = 1;
+			piece.walk = kRising;
+			piece.walkTime = 0;
+		}
+		if (piece.track < 0 || piece.track >= ways) {
+			piece.walk = kHidden;
+			piece.shown = BRect();
+			return;
+		}
+		const Track& track = tracks[piece.track];
+		float y = TrackHeight(track, piece.along, bounds);
+		const float height = WalkerHeight(y, bounds, mine[kSize]);
+		int frame = 8;		// standing
+		if (piece.walk == kRising) {
+			// (peeking, only its head and back come up)
+			const float to = piece.peeking ? 0.45f : 0;
+			const float part = min_c(1.0f, piece.walkTime / 1.6f);
+			piece.sink = 1 + (to - 1) * part * part * (3 - 2 * part);
+			if (part >= 1) {
+				piece.walk = piece.peeking ? kLooking : kWalking;
+				piece.walkTime = 0;
+				piece.walkStay = piece.peeking ? 3 + 2 * Dice() : sits ? 6 + 8 * Dice() : 4 + 6 * Dice();
+				// (one that only sleeps lies down soon)
+				if (!swims && !piece.peeking && mine[kSleeps] >= 100 && kind.frameCount >= 14 && kind.gait != kGaitPlay)
+					piece.walkStay = 1.5f;
+			}
+		} else if (piece.walk == kWalking) {
+			const float factor = Steer(piece, kind, passed);
+			float pace = kind.speed * step * height / 90 * factor;
+			// (Fetch: now and then it trots with the ball in its mouth, or bows, front paws on the ground, to the ball)
+			int mood = 0;
+			if (kind.gait == kGaitPlay && kind.frameCount >= 16) {
+				const float t = fmodf(piece.walkTime + piece.number * 5, 20.0f);
+				mood = t < 11 ? 0 : t < 15 ? 1 : 2;
+				if (mood == 2)
+					pace = 0;
+			}
+			if (sits) {
+				// busy where it is
+				pace = 0;
+				piece.gone += step;
+			} else if (kind.gait == kGaitHop || kind.gait == kGaitLeap) {
+				// it goes only while off the ground
+				piece.gone += step * factor / (kind.gait == kGaitHop ? 0.75f : 1.5f);
+				float quick = 0;
+				lift = Hop(kind.gait, piece.gone - floorf(piece.gone), quick) * height;
+				pace *= quick;
+			} else
+				piece.gone += pace / height;
+			piece.along += (piece.right ? pace : -pace) / kCell;
+			if (piece.along < 1 || piece.along > track.count - 2) {
+				piece.right = piece.along < 1;
+				piece.along = max_c(1.0f, min_c(track.count - 2.0f, piece.along));
+			}
+			if (kind.gait == kGaitHop || kind.gait == kGaitLeap) {
+				const float at = piece.gone - floorf(piece.gone);
+				// (a leaper rests, standing, between leaps)
+				frame = kind.gait == kGaitHop ? (int)(at * 8) % 8 : at < 0.64f ? min_c(7, (int)(at * 12.5f)) : 8;
+			} else if (sits)
+				frame = (int)(piece.gone * 4) % 8;
+			else if (swims)
+				frame = (int)(piece.walkTime * 6 + piece.number * 3) % 8;
+			else if (kind.gait == kGaitPlay) {
+				frame = mood == 0 ? (int)(piece.walkTime * 9) % 8 : mood == 1 ? 12 + (int)(piece.walkTime * 6) % 4
+					: 10 + (int)(piece.walkTime * 2.5f) % 2;
+			}
+			else
+				frame = (int)(piece.gone * (kind.gait == kGaitWaddle ? 6 : 9)) % 8;
+			// (one that hops finishes its hop first)
+			if (piece.walkTime > piece.walkStay && lift <= 0) {
+				// it stops to look about, or ducks behind
+				if (swims && Dice() * 100 < mine[kSleeps]) {
+					// it flies away
+					piece.walk = kFlyingOff;
+					piece.flyFrom = BPoint(bounds.left + (track.first + piece.along + 0.5f) * kCell,
+						y + 1 + kind.height[piece.level] * 0.07f);
+				} else if (!swims && kind.frameCount >= 14 && kind.gait != kGaitPlay && Dice() * 100 < mine[kSleeps]) {
+					// the dog lies down to sleep; the elephant sprays water
+					piece.walk = kSleeping;
+					piece.walkStay = sits ? 3 + 2 * Dice() : mine[kSleeps] >= 100 ? 120 + 120 * Dice() : 20 + 40 * Dice();
+				} else if (Dice() * 100 < mine[kLooks]) {
+					piece.walk = kLooking;
+					piece.walkStay = 2.5f + 2.5f * Dice();
+				} else if ((sits && Dice() < 0.8f) || swims) {
+					piece.walkStay = 6 + 8 * Dice();		// (it stays at it; one afloat never dives)
+				} else
+					piece.walk = kSinking;
+				piece.walkTime = 0;
+			}
+		} else if (piece.walk == kLooking) {
+			frame = fmodf(piece.walkTime, 2.4f) > 1.1f ? 9 : 8;
+			if (piece.walkTime > piece.walkStay) {
+				if (swims && Dice() * 100 < mine[kSleeps]) {
+					piece.walk = kFlyingOff;
+					piece.flyFrom = BPoint(bounds.left + (track.first + piece.along + 0.5f) * kCell,
+						y + 1 + kind.height[piece.level] * 0.07f);
+				} else if (swims || (!piece.peeking && Dice() < (sits ? 0.85f : 0.5f))) {
+					piece.walk = kWalking;
+					piece.right = Dice() < 0.5f;
+					piece.walkStay = 4 + 6 * Dice();
+				} else
+					piece.walk = kSinking;
+				piece.walkTime = 0;
+			}
+		} else if (piece.walk == kSleeping) {
+			// (breathing slowly, or the water flying)
+			frame = 10 + (int)(piece.walkTime * (sits ? 7.0f : 1.4f)) % 4;
+			if (piece.walkTime > piece.walkStay || mine[kSleeps] == 0) {
+				piece.walk = kLooking;
+				piece.walkTime = 0;
+				piece.walkStay = 2.5f + 2 * Dice();
+			}
+		} else if (piece.walk == kFlyingOff) {
+			// (up off the water: the wings beat, it runs along it, climbs and fades into the distance)
+			frame = 10 + (int)(piece.walkTime * 9) % 8;
+			if (piece.walkTime >= 7) {
+				piece.walk = kHidden;
+				piece.walkTime = 0;
+				piece.walkStay = 25 + 35 * Dice();
+				piece.fade = 1;
+				piece.shown = BRect();
+				return;
+			}
+		} else if (piece.walk == kSinking) {
+			const float from = piece.peeking ? 0.45f : 0;
+			const float part = min_c(1.0f, piece.walkTime / 1.4f);
+			piece.sink = from + (1 - from) * part * part * (3 - 2 * part);
+			if (part >= 1) {
+				piece.walk = kHidden;
+				piece.walkTime = 0;
+				piece.walkStay = 2 + 5 * Dice();
+				piece.shown = BRect();
+				return;
+			}
+		}
+		y = TrackHeight(track, piece.along, bounds);
+		// the picture whose height is nearest
+		int level = 0;
+		for (int i = 1; i < kind.levels; i++) {
+			if (fabsf(kind.height[i] - height) < fabsf(kind.height[level] - height))
+				level = i;
+		}
+		piece.level = level;
+		piece.pose = min_c(frame, kind.frameCount - 1);
+		// the slope under it, from where its front and hind feet are, taken up smoothly
+		const float reach = kind.width[level] * 0.38f / kCell;
+		const float rise = TrackHeight(track, piece.along + reach, bounds) - TrackHeight(track, piece.along - reach, bounds);
+		const float slope = swims ? 0 : max_c(-0.45f, min_c(0.45f, atan2f(rise, 2 * reach * kCell)));
+		if (piece.walk == kRising && piece.walkTime <= passed)
+			piece.tilt = slope;		// (it comes up already leaning as the ground does)
+		else
+			piece.tilt += (slope - piece.tilt) * min_c(1.0f, passed * 7);
+		BPoint feet(bounds.left + (track.first + piece.along + 0.5f) * kCell,
+			// (one afloat sits a little in the water)
+			y + 1 + kind.height[level] * (piece.sink + (swims ? 0.07f : 0)) - lift);
+		if (piece.walk == kFlyingOff) {
+			const float t = piece.walkTime / 7, way = piece.right ? 1.0f : -1.0f;
+			const float far = bounds.Width() * 0.6f, high = bounds.Height() * 0.6f;
+			feet.x = piece.flyFrom.x + way * far * powf(t, 1.6f);
+			feet.y = piece.flyFrom.y - high * t * t;
+			piece.fade = t < 0.65f ? 1.0f : max_c(0.0f, (1 - t) / 0.35f);
+			piece.tilt = -way * min_c(0.7f, atan2f(2 * high * t, 1.6f * far * powf(t, 0.6f) + 1));
+		} else
+			piece.fade = 1;
+		if (piece.beam > 0) {
+			// (in a UFO's beam: lifted, and turning a little)
+			feet.y -= piece.beam * kind.height[level] * 0.45f;
+			piece.tilt += 0.08f * sinf(piece.walkTime * 5) * piece.beam;
+		}
+		// (one that waddles rocks from side to side as it goes)
+		const float rock = kind.gait == kGaitWaddle && piece.walk == kWalking ? 0.09f * sinf(piece.gone * 6 / 8 * 2 * M_PI)
+			: 0;
+		piece.tilt += rock;
+		Tilt(piece, kind, feet);
+		piece.tilt -= rock;
+		piece.size = 0.0005f;
+	}
+
+	// a cloud, but not where something stands before the sky: a person, a tree, a building, the land
+	void DrawBehind(BView* view, Piece& piece)
+	{
+		const BRect bounds = view->Bounds();
+		BRegion visible(piece.shown);
+		const int first = max_c(0, (int)floorf((piece.shown.top - bounds.top) / kCell));
+		const int last = min_c(fRows - 1, (int)floorf((piece.shown.bottom - bounds.top) / kCell));
+		const int left = max_c(0, (int)floorf((piece.shown.left - bounds.left) / kCell));
+		const int right = min_c(fColumns - 1, (int)floorf((piece.shown.right - bounds.left) / kCell));
+		for (int row = first; row <= last; row++) {
+			for (int column = left; column <= right; column++) {
+				if (fSolid[row * fColumns + column] < 128)
+					continue;
+				int end = column;
+				while (end + 1 <= right && fSolid[row * fColumns + end + 1] >= 128)
+					end++;
+				visible.Exclude(BRect(bounds.left + column * kCell, bounds.top + row * kCell,
+					bounds.left + (end + 1) * kCell - 1, bounds.top + (row + 1) * kCell - 1));
+				column = end;
+			}
+		}
+		view->PushState();
+		view->ConstrainClippingRegion(&visible);
+		view->DrawBitmap(Flying(piece), piece.shown.LeftTop());
+		view->PopState();
+	}
+
+	static int Opaque(const BBitmap* picture, int x, int y)
+	{
+		if (x < 0 || y < 0 || x > picture->Bounds().IntegerWidth() || y > picture->Bounds().IntegerHeight())
+			return 0;
+		return ((const uint8*)picture->Bits())[y * picture->BytesPerRow() + x * 4 + 3];
+	}
+
+	void PickUp(BView* view, int index, BPoint where)
+	{
+		Piece& piece = fPieces[index];
+		const Kind& kind = fKinds[piece.kind];
+		piece.held = true;
+		fGrabbed = index;
+		fCursor = fCursorBefore = fGrabStart = where;
+		fTrailCount = 0;
+		DropCarried(piece, view->Bounds());
+		piece.ufo = false;
+		piece.carrier = -1;
+		piece.thrown = false;
+		piece.chasing = piece.fleeing = -1;
+		piece.nudge = piece.nudgeV = BPoint(0, 0);
+		if (kind.walks) {
+			piece.grab = Middle(piece.shown) - where;
+			if (piece.walk == kFlyingOff || piece.walk == kFalling || piece.walk == kDazed)
+				piece.walk = kLooking;
+			piece.walkTime = 0;
+			return;
+		}
+		if (piece.phase != kFlying) {
+			// off its perch: a flight of its own again
+			piece.phase = kFlying;
+			piece.window = -1;
+			SetOff(piece, kind, view->Bounds());
+			piece.age = 0;
+			piece.fade = 1;
+			float size, way;
+			Flight(piece, 0, size, way);
+			piece.size = size;
+			piece.level = LevelOfSize(kind, size);
+			piece.grab = BPoint(-kind.width[piece.level] / 2, -kind.height[piece.level] / 2);
+		} else
+			piece.grab = piece.shown.LeftTop() - where;
+		piece.phaseTime = 0;
+	}
+
+	// a flying piece in the hand: it flaps, and wriggles if it is a creature
+	void HoldFlyer(Piece& piece, const Kind& kind, BRect bounds, float passed)
+	{
+		if (piece.ufo) {
+			Hover(piece, kind, bounds, passed);
+			return;
+		}
+		piece.phaseTime += passed;
+		piece.frame++;
+		const bool creature = kind.group == kBirds && kind.gait != kGaitFlutter && kind.creature < kUfo;
+		const float wriggle = creature ? 2.0f * sinf(piece.phaseTime * 34) : 0;
+		const float width = kind.width[piece.level], height = kind.height[piece.level];
+		const float x = floorf(fCursor.x + piece.grab.x + wriggle), y = floorf(fCursor.y + piece.grab.y);
+		piece.shown.Set(x, y, x + width - 1, y + height - 1);
+		piece.fade = 1;
+		(void)bounds;
+	}
+
+	// put down: it goes on from where it is
+	void LetGoFlyer(Piece& piece, const Kind& kind, BRect bounds, bool allowThrow = true)
+	{
+		const BPoint mid((piece.shown.left + piece.shown.right) / 2 - bounds.left,
+			(piece.shown.top + piece.shown.bottom) / 2 - bounds.top);
+		if (kind.deep) {
+			float size, way;
+			Flight(piece, piece.age / piece.life, size, way);
+			piece.startX += mid.x - (piece.startX + piece.goX * way);
+			piece.startY += mid.y - (piece.startY + piece.goY * way);
+		} else {
+			piece.x = mid.x;
+			piece.y = mid.y;
+		}
+		// (thrown: it is flung on, and slows)
+		const BPoint v = allowThrow ? ThrowVelocity() : BPoint(0, 0);
+		if (fabsf(v.x) + fabsf(v.y) > 650) {
+			piece.nudgeV = BPoint(v.x * 0.7f, v.y * 0.7f);
+			piece.nudge = BPoint(0, 0);
+		}
+	}
+
+	// a walker in the hand: it dangles, its legs going, and swings as the pointer moves
+	void Held(Piece& piece, const Kind& kind, BRect bounds, float passed)
+	{
+		const float height = kind.height[piece.level];
+		BPoint middle;
+		float vx;
+		if (piece.carrier >= 0 && piece.carrier < fPieceCount) {
+			// taken up by a UFO: it comes up to hang under it, and swings as that goes
+			const Piece& ufo = fPieces[piece.carrier];
+			const float settle = min_c(1.0f, passed * 2.5f);
+			piece.grab.x -= piece.grab.x * settle;
+			piece.grab.y -= piece.grab.y * settle;
+			const BPoint anchor((ufo.shown.left + ufo.shown.right) / 2, ufo.shown.bottom + height / 2 + 4);
+			vx = (anchor.x - piece.nudge.x) / max_c(passed, 0.01f);
+			piece.nudge = anchor;
+			middle = anchor + piece.grab;
+			piece.sink = 1;
+		} else {
+			vx = (fCursor.x - fCursorBefore.x) / max_c(passed, 0.01f);
+			fCursorBefore = fCursor;
+			middle = fCursor + piece.grab;
+			piece.sink = 0;
+		}
+		const float target = max_c(-0.6f, min_c(0.6f, vx * 0.0005f)) + 0.1f * sinf(piece.walkTime * 9);
+		piece.tilt += (target - piece.tilt) * min_c(1.0f, passed * 8);
+		piece.pose = min_c((int)(piece.walkTime * 14) % 8, kind.frameCount - 1);
+		piece.fade = 1;
+		piece.size = 0.0005f;
+		const BPoint feet(middle.x - sinf(piece.tilt) * height / 2, middle.y + cosf(piece.tilt) * height / 2);
+		piece.flyFrom = feet;
+		Tilt(piece, kind, feet);
+		(void)bounds;
+	}
+
+	// how fast the pointer was going as it was let go, in places a second (0 if it had stopped)
+	BPoint ThrowVelocity() const
+	{
+		if (fTrailCount < 2 || system_time() - fTrailTime[fTrailCount - 1] > 90000)
+			return BPoint(0, 0);
+		int first = fTrailCount - 1;
+		while (first > 0 && fTrailTime[fTrailCount - 1] - fTrailTime[first - 1] < 130000)
+			first--;
+		const float seconds = (fTrailTime[fTrailCount - 1] - fTrailTime[first]) / 1000000.0f;
+		if (seconds < 0.02f)
+			return BPoint(0, 0);
+		float x = (fTrailPoint[fTrailCount - 1].x - fTrailPoint[first].x) / seconds;
+		float y = (fTrailPoint[fTrailCount - 1].y - fTrailPoint[first].y) / seconds;
+		const float speed = hypotf(x, y);
+		if (speed > 2600) {
+			x *= 2600 / speed;
+			y *= 2600 / speed;
+		}
+		return BPoint(x, y);
+	}
+
+	// the line, of those a walker may be on, that is the nearest to its feet to land on: below it, in reach, and the
+	// column it is over; the cost is 5000 and up when it is over none of them
+	int PickLine(const Track* tracks, int ways, BPoint feet, BRect bounds, float& along, float& cost) const
+	{
+		const float column = (feet.x - bounds.left) / kCell - 0.5f;
+		int best = 0;
+		float bestCost = 1e30f;
+		for (int i = 0; i < ways; i++) {
+			const Track& track = tracks[i];
+			float value;
+			if (column >= track.first && column <= track.first + track.count - 1) {
+				const float y = TrackHeight(track, column - track.first, bounds) + 1;
+				value = y >= feet.y - 4 ? y - feet.y : (feet.y - y) * 4 + 1000;
+			} else {
+				const float edge = column < track.first ? track.first : track.first + track.count - 1.0f;
+				value = 5000 + fabsf(column - edge) * kCell + fabsf(TrackHeight(track, edge - track.first, bounds) - feet.y);
+			}
+			if (value < bestCost) {
+				bestCost = value;
+				best = i;
+			}
+		}
+		along = max_c(1.0f, min_c(tracks[best].count - 2.0f, column - tracks[best].first));
+		cost = bestCost;
+		return best;
+	}
+
+	// put down: it falls to the nearest line it can stand (or float) on, below it if there is one; thrown, it is flung
+	// first; a swimmer put down away from any water flaps off instead
+	void LetGoWalker(Piece& piece, const Kind& kind, BRect bounds, bool allowThrow = true)
+	{
+		int ways = 0;
+		const Track* tracks = Ways(kind, ways);
+		piece.sink = 0;
+		piece.peeking = false;
+		piece.beam = 0;
+		piece.chasing = piece.fleeing = -1;
+		if (ways == 0) {
+			piece.walk = kHidden;
+			piece.walkTime = 0;
+			piece.walkStay = 2;
+			piece.shown = BRect();
+			return;
+		}
+		const BPoint feet = piece.flyFrom;
+		float cost;
+		piece.track = PickLine(tracks, ways, feet, bounds, piece.along, cost);
+		piece.walkTime = 0;
+		piece.fallSpeed = 0;
+		piece.bounces = 0;
+		piece.thrown = false;
+		const BPoint v = allowThrow ? ThrowVelocity() : BPoint(0, 0);
+		if (kind.gait == kGaitSwim && cost >= 5000 && fabsf(v.x) + fabsf(v.y) < 650) {
+			// not over water: it takes off
+			piece.walk = kFlyingOff;
+			return;
+		}
+		const float target = TrackHeight(tracks[piece.track], piece.along, bounds) + 1;
+		piece.life = max_c(0.0f, target - feet.y);
+		if (fabsf(v.x) + fabsf(v.y) >= 650) {
+			piece.thrown = true;
+			piece.velocity = v;
+			piece.spin = max_c(-9.0f, min_c(9.0f, v.x * 0.006f));
+			piece.life = 600;
+			if (v.x != 0)
+				piece.right = v.x > 0;
+		}
+		piece.walk = kFalling;
+	}
+
+	// a walker dropped: falling, a bounce, and dazed for a while
+	bool Hurt(Piece& piece, const Kind& kind, BRect bounds, float passed)
+	{
+		if (piece.walk != kFalling && piece.walk != kDazed)
+			return false;
+		int ways = 0;
+		const Track* tracks = Ways(kind, ways);
+		if (piece.track < 0 || piece.track >= ways) {
+			piece.walk = kHidden;
+			piece.walkTime = 0;
+			piece.walkStay = 2;
+			piece.shown = BRect();
+			return true;
+		}
+		const bool water = kind.gait == kGaitSwim || kind.gait == kGaitJump;
+		const float height = kind.height[piece.level], width = kind.width[piece.level];
+		const float gravity = 2400 * max_c(0.6f, bounds.Height() / 1080);
+		BPoint feet;
+		if (piece.walk == kFalling) {
+			feet = piece.flyFrom;
+			if (piece.thrown) {
+				// flung: along its way, turning over, to land on whatever line it comes down on
+				piece.velocity.y += gravity * passed;
+				feet.x += piece.velocity.x * passed;
+				feet.y += piece.velocity.y * passed;
+				if (feet.x < bounds.left + width / 2 || feet.x > bounds.right - width / 2) {
+					feet.x = max_c(bounds.left + width / 2, min_c(bounds.right - width / 2, feet.x));
+					piece.velocity.x = -piece.velocity.x * 0.5f;
+					piece.spin = -piece.spin;
+				}
+				float cost;
+				piece.track = PickLine(tracks, ways, feet, bounds, piece.along, cost);
+				if (kind.gait == kGaitSwim && cost >= 5000 && piece.velocity.y > 0) {
+					// (a swimmer thrown over the land flaps off)
+					piece.thrown = false;
+					piece.walk = kFlyingOff;
+					piece.flyFrom = feet;
+					piece.walkTime = 0;
+					piece.right = piece.velocity.x > 0;
+					return true;
+				}
+				piece.tilt += piece.spin * passed;
+			} else {
+				piece.fallSpeed += gravity * passed;
+				feet.y += piece.fallSpeed * passed;
+				piece.tilt += (0 - piece.tilt) * min_c(1.0f, passed * 5);
+			}
+			piece.pose = min_c((int)(piece.walkTime * 14) % 8, kind.frameCount - 1);
+		}
+		const Track& track = tracks[piece.track];
+		const float tx = bounds.left + (track.first + piece.along + 0.5f) * kCell;
+		const float ty = TrackHeight(track, piece.along, bounds) + 1 + (kind.gait == kGaitSwim ? height * 0.07f : 0);
+		if (piece.walk == kFalling) {
+			if (!piece.thrown)
+				feet.x += (tx - feet.x) * min_c(1.0f, passed * 6);
+			const float speed = piece.thrown ? piece.velocity.y : piece.fallSpeed;
+			if (feet.y >= ty && speed > 0) {
+				feet.y = ty;
+				const int bounces = piece.thrown && water ? 3 : 1;
+				if (piece.bounces < bounces && speed > (piece.thrown ? 250 : 500)) {
+					piece.bounces++;
+					const float give = water ? 0.6f : 0.4f;
+					if (piece.thrown) {
+						piece.velocity.y = -piece.velocity.y * give;
+						piece.velocity.x *= 0.7f;
+					} else
+						piece.fallSpeed = -piece.fallSpeed * 0.3f;
+					if (water)
+						AddSplash(feet.x, ty, width * 0.8f, piece.thrown ? 4 : 1 + (int)(Dice() * 4) % 4);
+				} else {
+					if (water)
+						AddSplash(feet.x, ty, width * 0.6f, 0);
+					piece.thrown = false;
+					piece.walk = kDazed;
+					piece.walkTime = 0;
+					// (a short fall, hardly a drop, hardly dazes it)
+					piece.walkStay = max_c(0.7f, min_c(3.5f, 0.8f + piece.life / (height * 3) * 2.5f));
+					feet.x = bounds.left + (track.first + piece.along + 0.5f) * kCell;
+				}
+			}
+			piece.flyFrom = feet;
+		} else {
+			feet = BPoint(tx, ty);
+			const float left = max_c(0.0f, 1 - piece.walkTime / piece.walkStay);
+			piece.tilt = 0.16f * sinf(piece.walkTime * 16) * left;
+			piece.pose = min_c(fmodf(piece.walkTime, 0.9f) > 0.45f ? 9 : 8, kind.frameCount - 1);
+			if (piece.walkTime > piece.walkStay) {
+				piece.tilt = 0;
+				if (kind.gait == kGaitJump) {
+					// the fish is off again at once
+					piece.walk = kHidden;
+					piece.walkTime = 0;
+					piece.walkStay = 0.25f;
+					piece.shown = BRect();
+					return true;
+				}
+				piece.walk = kLooking;
+				piece.walkTime = 0;
+				piece.walkStay = 1.5f + Dice();
+				piece.right = Dice() < 0.5f;
+			}
+		}
+		piece.fade = 1;
+		piece.sink = 0;
+		piece.size = 0.0005f;
+		Tilt(piece, kind, feet);
+		return true;
+	}
+
+	// ---- the doodles and each other
+
+	static bool AirCraft(const Kind& kind)
+	{
+		return !kind.walks && kind.group == kBirds && kind.creature >= kUfo;
+	}
+
+	// a piece that is on its feet somewhere, to react or be reacted to
+	static bool Out(const Piece& piece)
+	{
+		return piece.shown.IsValid() && !piece.held && (piece.walk == kWalking || piece.walk == kLooking)
+			&& piece.track >= 0;
+	}
+
+	// the aircraft are drawn first: behind the clouds
+	float OrderKey(const Piece& piece) const
+	{
+		return AirCraft(fKinds[piece.kind]) ? -1.0f : piece.size;
+	}
+
+	// which creature runs after which: the dog after the hare and the frog; the snowman after the others
+	static bool Hunts(int hunter, int hunted)
+	{
+		if (hunter == 2)
+			return hunted == 3 || hunted == 4;
+		if (hunter == 12)
+			return hunted >= 2 && hunted <= 6;
+		return false;
+	}
+
+	// where a walker goes now: after what it chases, away from what it runs from, or near a friend; the pace it goes
+	// at, against its own
+	float Steer(Piece& piece, const Kind& kind, float passed)
+	{
+		float factor = 1;
+		if (piece.hurry > 0) {
+			piece.hurry -= passed;
+			factor = 2.4f;
+		}
+		if (fOptions.interact == 0) {
+			piece.chasing = piece.fleeing = -1;
+			return factor;
+		}
+		const int self = (int)(&piece - fPieces);
+		if (piece.fleeing >= 0) {
+			const Piece& other = fPieces[piece.fleeing];
+			piece.fleeTime -= passed;
+			if (!Out(other) || other.track != piece.track || piece.fleeTime <= 0) {
+				const bool done = piece.fleeTime <= 0;
+				piece.fleeing = -1;
+				if (done && kind.gait != kGaitSit) {
+					// it ducks out of sight, behind the line
+					piece.walk = kSinking;
+					piece.walkTime = 0;
+					return factor;
+				}
+			} else {
+				piece.right = other.along < piece.along;
+				return max_c(factor, 2.0f);
+			}
+		}
+		if (piece.chasing >= 0) {
+			const Piece& other = fPieces[piece.chasing];
+			piece.fleeTime -= passed;
+			const float apart = fabsf(other.along - piece.along);
+			if (!Out(other) || other.track != piece.track || piece.fleeTime <= 0 || other.fleeing != self) {
+				piece.chasing = -1;
+				piece.cooldown = 12;
+			} else if (apart < 2.5f) {
+				// it has caught up: it sniffs about
+				piece.chasing = -1;
+				piece.cooldown = 15;
+				piece.walk = kLooking;
+				piece.walkTime = 0;
+				piece.walkStay = 3;
+				return factor;
+			} else {
+				piece.right = other.along > piece.along;
+				return max_c(factor, 2.0f);
+			}
+		}
+		// friends: the dog goes to Fetch's game; swimmers keep each other company
+		const bool dog = kind.creature == 2, swimmer = kind.gait == kGaitSwim;
+		if (dog || swimmer) {
+			int best = -1;
+			float near = 40;
+			for (int i = 0; i < fPieceCount; i++) {
+				const Piece& other = fPieces[i];
+				const Kind& there = fKinds[other.kind];
+				if (i == self || !there.walks || !Out(other) || other.track != piece.track)
+					continue;
+				if (dog ? there.creature != 6 : there.gait != kGaitSwim)
+					continue;
+				const float apart = fabsf(other.along - piece.along);
+				if (apart < near) {
+					near = apart;
+					best = i;
+				}
+			}
+			if (best >= 0) {
+				const Piece& other = fPieces[best];
+				if (near > 9)
+					piece.right = other.along > piece.along;
+				else if (near < 4)
+					piece.right = other.along < piece.along;
+				return near <= 9 ? factor * (dog ? 0.8f : 0.45f) : factor;
+			}
+		}
+		return factor;
+	}
+
+	// a flyer pushed aside moves on a little, and settles back
+	void ApplyNudge(Piece& piece, float passed)
+	{
+		if (piece.nudge.x == 0 && piece.nudge.y == 0 && piece.nudgeV.x == 0 && piece.nudgeV.y == 0)
+			return;
+		piece.nudge.x += piece.nudgeV.x * passed;
+		piece.nudge.y += piece.nudgeV.y * passed;
+		const float slow = powf(0.12f, passed);
+		piece.nudgeV.x *= slow;
+		piece.nudgeV.y *= slow;
+		const float back = 1 - min_c(1.0f, passed * 0.6f);
+		piece.nudge.x *= back;
+		piece.nudge.y *= back;
+		if (fabsf(piece.nudge.x) + fabsf(piece.nudge.y) + fabsf(piece.nudgeV.x) + fabsf(piece.nudgeV.y) < 1) {
+			piece.nudge = piece.nudgeV = BPoint(0, 0);
+			return;
+		}
+		piece.shown.OffsetBy(floorf(piece.nudge.x), floorf(piece.nudge.y));
+	}
+
+	// something splashed on the water: swimmers near look; those very near are startled and swim off
+	void WaterDisturbed(float x, float y, float width)
+	{
+		if (fOptions.interact == 0)
+			return;
+		for (int i = 0; i < fPieceCount; i++) {
+			Piece& other = fPieces[i];
+			if (fKinds[other.kind].gait != kGaitSwim || !Out(other) || other.cooldown > 0)
+				continue;
+			const float mx = (other.shown.left + other.shown.right) / 2, my = (other.shown.top + other.shown.bottom) / 2;
+			if (fabsf(my - y) > width * 3)
+				continue;
+			const float dx = fabsf(mx - x);
+			if (dx < width * 1.8f) {
+				other.hurry = 3;
+				other.right = mx > x;
+				other.walk = kWalking;
+				other.walkTime = 0;
+				other.walkStay = 4;
+				other.cooldown = 6;
+			} else if (dx < width * 5) {
+				other.walk = kLooking;
+				other.walkTime = 0;
+				other.walkStay = 2;
+				other.right = x > mx;
+				other.cooldown = 6;
+			}
+		}
+	}
+
+	// the UFO lets go of the walker it hovered over, and goes on
+	void ReleaseUfo(Piece& piece, const Kind& kind, BRect bounds)
+	{
+		DropCarried(piece, bounds);
+		piece.ufo = false;
+		piece.held = false;
+		piece.cooldown = 30;
+		piece.hoverTarget = -1;
+		LetGoFlyer(piece, kind, bounds, false);
+	}
+
+	// a UFO that has a walker lets it go, to fall where it is
+	void DropCarried(Piece& ufo, BRect bounds)
+	{
+		if (!ufo.carrying)
+			return;
+		ufo.carrying = false;
+		const int self = (int)(&ufo - fPieces);
+		if (ufo.hoverTarget < 0 || ufo.hoverTarget >= fPieceCount)
+			return;
+		Piece& walker = fPieces[ufo.hoverTarget];
+		if (!walker.held || walker.carrier != self)
+			return;
+		walker.held = false;
+		walker.carrier = -1;
+		walker.beam = 0;
+		LetGoWalker(walker, fKinds[walker.kind], bounds, false);
+	}
+
+	// a UFO with a walker: it flies about with it, from place to place, and then puts it down
+	void CarryAround(Piece& piece, const Kind& kind, BRect bounds, float passed)
+	{
+		const int self = (int)(&piece - fPieces);
+		Piece* walker = piece.hoverTarget >= 0 && piece.hoverTarget < fPieceCount ? &fPieces[piece.hoverTarget] : NULL;
+		if (walker == NULL || !walker->held || walker->carrier != self || fOptions.interact == 0
+			|| piece.phaseTime > piece.stay) {
+			ReleaseUfo(piece, kind, bounds);
+			return;
+		}
+		const float width = kind.width[piece.level], height = kind.height[piece.level];
+		BPoint at((piece.shown.left + piece.shown.right) / 2, (piece.shown.top + piece.shown.bottom) / 2);
+		const float toGo = hypotf(piece.goal.x - at.x, piece.goal.y - at.y);
+		if (toGo < 40) {
+			// a new place to go: anywhere in the upper part of the screen
+			piece.goal = BPoint(bounds.left + bounds.Width() * (0.08f + 0.84f * Dice()),
+				bounds.top + bounds.Height() * (0.1f + 0.45f * Dice()));
+		} else {
+			const float speed = 380 * max_c(0.6f, bounds.Height() / 1080) * min_c(1.0f, 0.3f + piece.phaseTime * 0.5f);
+			const float go = min_c(toGo, speed * passed);
+			at.x += (piece.goal.x - at.x) / toGo * go;
+			at.y += (piece.goal.y - at.y) / toGo * go;
+		}
+		const float x = floorf(at.x - width / 2), y = floorf(at.y - height / 2 + sinf(piece.phaseTime * 3) * 2);
+		piece.shown.Set(x, y, x + width - 1, y + height - 1);
+		piece.fade = 1;
+		walker->beam = 1;
+		walker->walk = kLooking;
+		walker->walkStay = 2;
+	}
+
+	// a UFO over a walker: it comes to hang above it, and lights a beam that lifts it a little
+	void Hover(Piece& piece, const Kind& kind, BRect bounds, float passed)
+	{
+		piece.phaseTime += passed;
+		piece.fade = 1;
+		if (piece.carrying) {
+			CarryAround(piece, kind, bounds, passed);
+			return;
+		}
+		Piece* walker = piece.hoverTarget >= 0 && piece.hoverTarget < fPieceCount ? &fPieces[piece.hoverTarget] : NULL;
+		if (walker == NULL || !Out(*walker) || piece.phaseTime > 9 || fOptions.interact == 0) {
+			ReleaseUfo(piece, kind, bounds);
+			return;
+		}
+		const float width = kind.width[piece.level], height = kind.height[piece.level];
+		BPoint at((piece.shown.left + piece.shown.right) / 2, (piece.shown.top + piece.shown.bottom) / 2);
+		const BPoint want((walker->shown.left + walker->shown.right) / 2, walker->shown.top - height * 0.7f - 10);
+		const float follow = min_c(1.0f, passed * 2.2f);
+		at.x += (want.x - at.x) * follow;
+		at.y += (want.y - at.y) * follow + sinf(piece.phaseTime * 3) * 1.2f;
+		const float x = floorf(at.x - width / 2), y = floorf(at.y - height / 2);
+		piece.shown.Set(x, y, x + width - 1, y + height - 1);
+		const bool there = fabsf(want.x - at.x) + fabsf(want.y - at.y) < width * 0.35f;
+		const bool beaming = there && piece.phaseTime < 7.5f;
+		walker->beam = beaming ? min_c(1.0f, walker->beam + passed * 1.8f) : walker->beam;
+		if (walker->beam > 0 && beaming) {
+			walker->walk = kLooking;
+			walker->walkTime = 0;
+			walker->walkStay = 2;
+		}
+		if (beaming && walker->beam >= 1 && piece.phaseTime > 3.0f) {
+			// the beam is full: it takes the walker up, and flies off with it
+			const BPoint anchor((piece.shown.left + piece.shown.right) / 2,
+				piece.shown.bottom + kind.height[piece.level] * 0 + walker->shown.Height() / 2 + 4);
+			walker->grab = Middle(walker->shown) - anchor;
+			walker->nudge = anchor;
+			walker->carrier = (int)(&piece - fPieces);
+			walker->held = true;
+			walker->walkTime = 0;
+			walker->chasing = walker->fleeing = -1;
+			piece.carrying = true;
+			piece.phaseTime = 0;
+			piece.stay = 7 + 5 * Dice();
+			piece.goal = BPoint((piece.shown.left + piece.shown.right) / 2, (piece.shown.top + piece.shown.bottom) / 2);
+		}
+		if (!beaming && piece.phaseTime >= 7.5f && walker->beam <= 0)
+			ReleaseUfo(piece, kind, bounds);
+	}
+
+	// the beams of the UFOs over walkers
+	void DrawBeams(BView* view)
+	{
+		for (int i = 0; i < fPieceCount; i++) {
+			const Piece& ufo = fPieces[i];
+			if (!ufo.ufo || ufo.hoverTarget < 0 || ufo.hoverTarget >= fPieceCount || !ufo.shown.IsValid())
+				continue;
+			const Piece& walker = fPieces[ufo.hoverTarget];
+			if (!walker.shown.IsValid() || walker.beam <= 0.02f)
+				continue;
+			const float top = ufo.shown.bottom - ufo.shown.Height() * 0.25f, foot = walker.shown.bottom + 3;
+			const float mid = (ufo.shown.left + ufo.shown.right) / 2;
+			const float narrow = ufo.shown.Width() * 0.16f, wide = walker.shown.Width() * 0.65f;
+			const float centre = (walker.shown.left + walker.shown.right) / 2;
+			BPoint corners[4] = { BPoint(mid - narrow, top), BPoint(mid + narrow, top),
+				BPoint(centre + wide, foot), BPoint(centre - wide, foot) };
+			view->SetHighColor(200, 255, 210, (uint8)(95 * walker.beam));
+			view->FillPolygon(corners, 4);
+			view->SetHighColor(235, 255, 240, (uint8)(150 * walker.beam));
+			view->FillEllipse(BPoint(centre, foot), wide, wide * 0.18f);
+		}
+	}
+
+	// the pass that has the doodles notice one another
+	void Interact(BRect bounds, float passed)
+	{
+		BRect beam;
+		for (int i = 0; i < fPieceCount; i++) {
+			Piece& piece = fPieces[i];
+			if (piece.cooldown > 0)
+				piece.cooldown -= passed;
+			if (piece.beam > 0)
+				piece.beam = max_c(0.0f, piece.beam - passed * 1.0f);
+		}
+		if (fOptions.interact != 0) {
+			for (int i = 0; i < fPieceCount; i++) {
+				Piece& piece = fPieces[i];
+				const Kind& kind = fKinds[piece.kind];
+				if (!piece.shown.IsValid() || piece.held || !Shown(kind))
+					continue;
+				const BPoint mid((piece.shown.left + piece.shown.right) / 2, (piece.shown.top + piece.shown.bottom) / 2);
+				if (kind.walks) {
+					if (!Out(piece) || kind.gait == kGaitJump)
+						continue;
+					// the hunters: after the nearest of those they hunt
+					if (piece.cooldown <= 0 && piece.chasing < 0 && piece.fleeing < 0 && piece.walk == kWalking) {
+						int best = -1;
+						float near = 35;
+						for (int k = 0; k < fPieceCount; k++) {
+							Piece& other = fPieces[k];
+							if (k == i || !fKinds[other.kind].walks || !Out(other) || other.track != piece.track
+								|| other.chasing >= 0 || other.fleeing >= 0 || other.beam > 0
+								|| !Hunts(kind.creature, fKinds[other.kind].creature))
+								continue;
+							const float apart = fabsf(other.along - piece.along);
+							if (apart < near) {
+								near = apart;
+								best = k;
+							}
+						}
+						if (best >= 0) {
+							Piece& other = fPieces[best];
+							piece.chasing = best;
+							piece.fleeTime = 8;
+							other.fleeing = i;
+							other.fleeTime = 7;
+							if (other.walk == kLooking) {
+								other.walk = kWalking;
+								other.walkTime = 0;
+								other.walkStay = 6;
+							}
+						}
+					}
+					// a flyer overhead: a walker looks up
+					if (piece.cooldown <= 0 && piece.chasing < 0 && piece.fleeing < 0 && piece.beam <= 0
+						&& kind.gait != kGaitSit) {
+						const float reach = max_c(150.0f, piece.shown.Height() * 1.3f);
+						for (int k = 0; k < fPieceCount; k++) {
+							const Piece& bird = fPieces[k];
+							const Kind& there = fKinds[bird.kind];
+							if (there.walks || there.group != kBirds || AirCraft(there) || bird.phase != kFlying
+								|| !bird.shown.IsValid())
+								continue;
+							const float bx = (bird.shown.left + bird.shown.right) / 2;
+							const float by = (bird.shown.top + bird.shown.bottom) / 2;
+							if (hypotf(bx - mid.x, by - mid.y) < reach) {
+								piece.walk = kLooking;
+								piece.walkTime = 0;
+								piece.walkStay = 1.8f + Dice();
+								piece.cooldown = 10;
+								piece.right = bx > mid.x;
+								break;
+							}
+						}
+					}
+					// the elephant sprays: a fish jumps up at it
+					if (kind.creature == 8 && piece.walk == kSleeping && piece.walkTime < 0.4f) {
+						for (int k = 0; k < fPieceCount; k++) {
+							Piece& fish = fPieces[k];
+							if (fKinds[fish.kind].gait == kGaitJump && fish.walk == kHidden && !fish.held
+								&& fish.walkStay - fish.walkTime > 0.6f)
+								fish.walkStay = fish.walkTime + 0.5f;
+						}
+					}
+					continue;
+				}
+				if (AirCraft(kind) && piece.phase == kFlying) {
+					// an aircraft passing close pushes the birds and the paper plane aside
+					const float reach = max_c(170.0f, piece.shown.Width() * 0.9f);
+					for (int k = 0; k < fPieceCount; k++) {
+						Piece& other = fPieces[k];
+						const Kind& there = fKinds[other.kind];
+						if (k == i || there.walks || there.group != kBirds || other.phase != kFlying || other.held
+							|| other.cooldown > 0 || !other.shown.IsValid() || (AirCraft(there) && there.creature != kPaperPlane)
+							|| (kind.creature == kPaperPlane))
+							continue;
+						const float ox = (other.shown.left + other.shown.right) / 2;
+						const float oy = (other.shown.top + other.shown.bottom) / 2;
+						const float apart = hypotf(ox - mid.x, oy - mid.y);
+						if (apart < reach && apart > 1) {
+							other.nudgeV = BPoint((ox - mid.x) / apart * 520, (oy - mid.y) / apart * 520);
+							other.cooldown = 3;
+						}
+					}
+					// a UFO now and then stops over a walker
+					if (kind.creature == kUfo && !piece.ufo && piece.cooldown <= 0 && Dice() < passed * 0.04f
+						&& piece.shown.Intersects(bounds)) {
+						int best = -1;
+						float near = 1e30f;
+						for (int k = 0; k < fPieceCount; k++) {
+							const Piece& walker = fPieces[k];
+							if (!fKinds[walker.kind].walks || !Out(walker) || fKinds[walker.kind].gait == kGaitJump
+								|| walker.beam > 0 || !walker.shown.Intersects(bounds))
+								continue;
+							const float apart = fabsf((walker.shown.left + walker.shown.right) / 2 - mid.x);
+							if (apart < near) {
+								near = apart;
+								best = k;
+							}
+						}
+						if (best >= 0) {
+							piece.ufo = true;
+							piece.held = true;
+							piece.hoverTarget = best;
+							piece.phaseTime = 0;
+						}
+					}
+				}
+			}
+		}
+		// where the beams are, for the next drawing
+		for (int i = 0; i < fPieceCount; i++) {
+			const Piece& ufo = fPieces[i];
+			if (!ufo.ufo || ufo.hoverTarget < 0 || ufo.hoverTarget >= fPieceCount || !ufo.shown.IsValid())
+				continue;
+			const Piece& walker = fPieces[ufo.hoverTarget];
+			if (!walker.shown.IsValid())
+				continue;
+			BRect box(min_c(ufo.shown.left, walker.shown.left) - 12, ufo.shown.top,
+				max_c(ufo.shown.right, walker.shown.right) + 12, walker.shown.bottom + 8);
+			beam = beam.IsValid() ? (beam | box) : box;
+		}
+		if (fBeamRect.IsValid() || beam.IsValid()) {
+			fBeamChanged = fBeamRect.IsValid() ? (beam.IsValid() ? (fBeamRect | beam) : fBeamRect) : beam;
+			fBeamRect = beam;
+		}
+	}
+
+	void AddSplash(float x, float y, float width, int kind)
+	{
+		if (fSplashCount == kMostSplashes) {
+			memmove(fSplashes, fSplashes + 1, sizeof(Splash) * (kMostSplashes - 1));
+			fSplashCount--;
+		}
+		Splash& splash = fSplashes[fSplashCount++];
+		splash.x = x;
+		splash.y = y;
+		splash.width = width;
+		splash.age = 0;
+		splash.kind = kind;
+	}
+
+	static BRect SplashRect(const Splash& splash)
+	{
+		return BRect(splash.x - splash.width * 2.2f - 4, splash.y - splash.width * 2.0f - 4,
+			splash.x + splash.width * 2.2f + 4, splash.y + splash.width * 0.5f + 4);
+	}
+
+	// the splashes grow older; where they were is to be drawn again
+	void AgeSplashes(float passed, BRegion& changed)
+	{
+		int kept = 0;
+		for (int i = 0; i < fSplashCount; i++) {
+			changed.Include(SplashRect(fSplashes[i]));
+			fSplashes[i].age += passed;
+			if (fSplashes[i].age < 1.1f)
+				fSplashes[kept++] = fSplashes[i];
+		}
+		fSplashCount = kept;
+	}
+
+	// a fish jumping out of the water or coming down into it: rings, a burst of drops, a crown, a spout, a skim
+	void DrawSplash(BView* view, const Splash& splash)
+	{
+		const float p = splash.age / 1.1f, w = splash.width;
+		const BPoint at(splash.x, splash.y);
+		view->PushState();
+		view->SetHighColor(240, 250, 255, 255);
+		for (int ring = 0; ring < 3; ring++) {
+			// (the kinds with fewer rings leave the others out)
+			if (ring >= (splash.kind == 3 ? 3 : splash.kind == 4 ? 2 : splash.kind == 0 ? 3 : 1))
+				break;
+			const float r = (0.15f + 1.0f * p - ring * 0.2f) * w;
+			if (r <= 0)
+				continue;
+			view->SetHighColor(240, 250, 255, (uint8)(190 * (1 - p) * (1 - p)));
+			if (splash.kind == 4) {
+				const float side = ring == 0 ? -0.5f : 0.5f;
+				view->StrokeEllipse(BPoint(at.x + side * w * (0.4f + p), at.y), r * 0.5f, r * 0.12f);
+			} else
+				view->StrokeEllipse(at, r, r * 0.22f);
+		}
+		const float up = splash.kind == 2 ? 3.0f : 2.2f;
+		if (splash.kind == 1 || splash.kind == 3 || splash.kind == 4) {
+			// drops thrown up and falling back
+			const int drops = splash.kind == 1 ? 9 : splash.kind == 3 ? 5 : 6;
+			for (int k = 0; k < drops; k++) {
+				const float angle = M_PI * (0.12f + 0.76f * (drops == 1 ? 0.5f : k / (drops - 1.0f)));
+				const float side = cosf(angle) * (splash.kind == 4 ? 0.6f : 1.0f);
+				const float lift = (splash.kind == 4 ? 0.9f : up) * (0.7f + 0.3f * sinf(k * 2.3f));
+				const float t = p * 1.1f;
+				const float px = at.x + side * w * 1.1f * t * (1 + 0.2f * sinf(k * 1.7f));
+				const float py = at.y - w * (lift * t - 2.4f * t * t) * 0.9f;
+				if (py > at.y + 1 || p > 0.95f)
+					continue;
+				view->SetHighColor(235, 248, 255, (uint8)(220 * (1 - p)));
+				view->FillEllipse(BPoint(px, py), 1.6f, 1.9f);
+			}
+		}
+		if (splash.kind == 2) {
+			// a crown: thin sheets rising round and bending out
+			const float rise = w * 0.85f * sinf(M_PI * min_c(1.0f, p * 1.2f));
+			for (int k = 0; k < 11; k++) {
+				const float angle = M_PI * (0.08f + 0.84f * k / 10.0f);
+				const float ox = cosf(angle) * w * (0.28f + 0.35f * p), oy = sinf(angle) * w * 0.07f;
+				const float h = rise * (0.65f + 0.35f * sinf(angle));
+				view->SetHighColor(235, 248, 255, (uint8)(230 * (1 - p)));
+				view->SetPenSize(2);
+				view->StrokeLine(BPoint(at.x + ox, at.y + oy), BPoint(at.x + ox * 1.18f, at.y + oy - h));
+				view->FillEllipse(BPoint(at.x + ox * 1.2f, at.y + oy - h - 1), 1.6f, 1.6f);
+			}
+		}
+		if (splash.kind == 3) {
+			// a spout in the middle, standing and falling
+			const float h = w * 1.1f * sinf(M_PI * min_c(1.0f, p * 1.25f));
+			view->SetHighColor(240, 250, 255, (uint8)(200 * (1 - p)));
+			view->FillEllipse(BPoint(at.x, at.y - h / 2), w * 0.09f + 1, h / 2 + 1);
+		}
+		view->PopState();
+	}
+
+	// A fish: under the water out of sight until it jumps; then it comes out of the water, flies in an arch, turned as it
+	// goes, and comes down into it, with a splash at each end.
+	void Jump(Piece& piece, const Kind& kind, BRect bounds, float passed)
+	{
+		const int32* mine = Mine(kind);
+		int ways = 0;
+		const Track* tracks = Ways(kind, ways);
+		if (piece.walk != kFlyingOff) {
+			piece.shown = BRect();
+			piece.fade = 1;
+			if (piece.walkTime < piece.walkStay || ways == 0)
+				return;
+			// from some stretch of water, the longer the likelier
+			int total = 0;
+			bool anywhere = mine[kWhere] == 0;
+			for (int pass = 0; pass < 2 && total == 0; pass++, anywhere = true) {
+				for (int i = 0; i < ways; i++) {
+					if (anywhere || Wanted(tracks[i], mine[kWhere]))
+						total += tracks[i].count;
+				}
+			}
+			if (total == 0)
+				return;
+			int pick = (int)(Dice() * total);
+			piece.track = 0;
+			for (int i = 0; i < ways; i++) {
+				if (!anywhere && !Wanted(tracks[i], mine[kWhere]))
+					continue;
+				piece.track = i;
+				if (pick < tracks[i].count)
+					break;
+				pick -= tracks[i].count;
+			}
+			const Track& track = tracks[piece.track];
+			float along = track.count * (0.1f + 0.8f * Dice());
+			const float startY = TrackHeight(track, along, bounds);
+			const float height = WalkerHeight(startY, bounds, mine[kSize]);
+			int level = 0;
+			for (int i = 1; i < kind.levels; i++) {
+				if (fabsf(kind.height[i] - height) < fabsf(kind.height[level] - height))
+					level = i;
+			}
+			piece.level = level;
+			const float width = kind.width[level];
+			// (how far it goes: a few of its lengths, toward where there is room)
+			float far = (3 + 5 * Dice()) * width;
+			bool right = Dice() < 0.5f;
+			const float room = (right ? track.count - 2 - along : along - 1) * kCell - width * 0.5f;
+			if (room < far * 0.6f)
+				right = !right;
+			const float room2 = (right ? track.count - 2 - along : along - 1) * kCell - width * 0.5f;
+			far = max_c(width * 1.2f, min_c(far, room2));
+			piece.right = right;
+			const float landAlong = max_c(1.0f, min_c(track.count - 2.0f, along + (right ? far : -far) / kCell));
+			piece.flyFrom = BPoint(bounds.left + (track.first + along + 0.5f) * kCell, startY + 1);
+			piece.from = BPoint(bounds.left + (track.first + landAlong + 0.5f) * kCell,
+				TrackHeight(track, landAlong, bounds) + 1);
+			piece.gone = kind.height[level] * (1.0f + 2.0f * Dice());
+			piece.walkStay = 0.7f + 0.6f * Dice();
+			piece.fromLevel = (int)(Dice() * 5) % 5;
+			piece.walk = kFlyingOff;
+			piece.walkTime = 0;
+			AddSplash(piece.flyFrom.x, piece.flyFrom.y, width * (0.5f + 0.4f * Dice()), (int)(Dice() * 5) % 5);
+		}
+		const float t = min_c(1.0f, piece.walkTime / piece.walkStay);
+		const float width = kind.width[piece.level], height = kind.height[piece.level];
+		const float run = piece.from.x - piece.flyFrom.x;
+		const float fall = piece.from.y - piece.flyFrom.y;
+		const float way = run >= 0 ? 1.0f : -1.0f;
+		const float arch = 4 * piece.gone * t * (1 - t);
+		const float x = piece.flyFrom.x + run * t, y = piece.flyFrom.y + fall * t - arch;
+		// (nose up as it rises, down as it falls)
+		const float climb = 4 * piece.gone * (1 - 2 * t) - fall;
+		piece.tilt = -way * max_c(-1.1f, min_c(1.1f, atan2f(climb, max_c(1.0f, fabsf(run)))));
+		piece.right = run >= 0;
+		piece.pose = (int)(piece.walkTime * 14) % 8;
+		piece.sink = 0;
+		piece.fade = 1;
+		// (turned about its middle, not its foot)
+		const float c = cosf(piece.tilt), n = sinf(piece.tilt);
+		Tilt(piece, kind, BPoint(x - n * height / 2, y + c * height / 2));
+		piece.size = 0.0005f;
+		(void)width;
+		if (piece.walkTime >= piece.walkStay) {
+			AddSplash(piece.from.x, piece.from.y, kind.width[piece.level] * (0.5f + 0.4f * Dice()), piece.fromLevel);
+			WaterDisturbed(piece.from.x, piece.from.y, kind.width[piece.level]);
+			piece.walk = kHidden;
+			piece.walkTime = 0;
+			piece.walkStay = 1 + (100 - mine[kSleeps]) * 0.12f * (0.4f + 0.6f * Dice());
+			piece.shown = BRect();
+		}
+	}
+
+	// the walker's picture as it is now, turned by its slope about the middle of its foot, which is put at `feet`;
+	// piece.shown is where the turned picture goes
+	void Tilt(Piece& piece, const Kind& kind, BPoint feet)
+	{
+		Kind& pictures = fKinds[piece.kind];
+		const int index = piece.level * kind.frameCount + piece.pose;
+		if (pictures.pictures[index] == NULL) {
+			pictures.pictures[index] = Scaled(pictures.originals[piece.pose], (int)kind.width[piece.level],
+				(int)kind.height[piece.level], 1.0f);
+		}
+		if (pictures.pictures[index] == NULL) {
+			piece.shown = BRect();
+			return;
+		}
+		const BBitmap* source = kind.turns && piece.right
+			? Mirrored(pictures.pictures[index], pictures.mirrors[index]) : pictures.pictures[index];
+		const int width = source->Bounds().IntegerWidth() + 1, height = source->Bounds().IntegerHeight() + 1;
+		const float c = cosf(piece.tilt), n = sinf(piece.tilt);
+		// the corners' places, from the feet
+		float left = 0, right = 0, top = 0, foot = 0;
+		for (int i = 0; i < 4; i++) {
+			const float x = (i & 1) != 0 ? width / 2.0f : -width / 2.0f;
+			const float y = (i & 2) != 0 ? 0.0f : -(float)height;
+			const float tx = x * c - y * n, ty = x * n + y * c;
+			if (i == 0) {
+				left = right = tx;
+				top = foot = ty;
+			}
+			left = min_c(left, tx);
+			right = max_c(right, tx);
+			top = min_c(top, ty);
+			foot = max_c(foot, ty);
+		}
+		const float x0 = floorf(feet.x + left), y0 = floorf(feet.y + top);
+		const int w = (int)ceilf(feet.x + right) - (int)x0, h = (int)ceilf(feet.y + foot) - (int)y0;
+		if (piece.tilted == NULL || piece.tilted->Bounds().IntegerWidth() + 1 < w
+			|| piece.tilted->Bounds().IntegerHeight() + 1 < h) {
+			// (room for any slope at the largest size)
+			const int side = (int)ceilf(hypotf(kind.width[kind.levels - 1], kind.height[kind.levels - 1])) + 4;
+			delete piece.tilted;
+			piece.tilted = new BBitmap(BRect(0, 0, max_c(side, w) - 1, max_c(side, h) - 1), B_RGBA32);
+			if (piece.tilted->InitCheck() != B_OK) {
+				delete piece.tilted;
+				piece.tilted = NULL;
+				piece.shown = BRect();
+				return;
+			}
+		}
+		for (int y = 0; y < h; y++) {
+			uint8* out = (uint8*)piece.tilted->Bits() + y * piece.tilted->BytesPerRow();
+			const float dy = y0 + y + 0.5f - feet.y;
+			for (int x = 0; x < w; x++, out += 4) {
+				// where in the picture this comes from
+				const float dx = x0 + x + 0.5f - feet.x;
+				const float u = dx * c + dy * n + width / 2.0f - 0.5f;
+				const float v = -dx * n + dy * c + height - 0.5f;
+				const int u0 = (int)floorf(u), v0 = (int)floorf(v);
+				const float fu = u - u0, fv = v - v0;
+				float color[3] = { 0, 0, 0 }, alpha = 0;
+				for (int i = 0; i < 4; i++) {		// (colors weighted by their opacity)
+					const int px = u0 + (i & 1), py = v0 + (i >> 1);
+					if (px < 0 || py < 0 || px >= width || py >= height)
+						continue;
+					const uint8* at = (const uint8*)source->Bits() + py * source->BytesPerRow() + px * 4;
+					const float a = ((i & 1) != 0 ? fu : 1 - fu) * ((i >> 1) != 0 ? fv : 1 - fv) * at[3];
+					alpha += a;
+					for (int k = 0; k < 3; k++)
+						color[k] += a * at[k];
+				}
+				for (int k = 0; k < 3; k++)
+					out[k] = alpha > 0 ? (uint8)(color[k] / alpha + 0.5f) : 0;
+				out[3] = (uint8)min_c(255.0f, alpha * piece.fade + 0.5f);
+			}
+		}
+		piece.shown.Set(x0, y0, x0 + w - 1, y0 + h - 1);
+	}
+
+	// a walker, but only what of it is above the line it is on: the rest is behind that
+	void DrawWalker(BView* view, const Piece& piece)
+	{
+		const Kind& kind = fKinds[piece.kind];
+		int ways = 0;
+		const Track* tracks = Ways(kind, ways);
+		if (piece.track < 0 || piece.track >= ways || piece.tilted == NULL)
+			return;
+		const Track& track = tracks[piece.track];
+		const bool swims = kind.gait == kGaitSwim;
+		const BRect bounds = view->Bounds();
+		BRegion above;
+		for (float x = piece.shown.left; x <= piece.shown.right; x += 2) {
+			const float along = (x + 1 - bounds.left) / kCell - 0.5f - track.first;
+			const float line = TrackHeight(track, along, bounds);
+			// (out in the open, a little below the line shows too, so that uneven ground does not cut its paws off)
+			const float lowest = line + (swims ? 0 : max_c(0.0f, 1 - piece.sink * 4) * piece.shown.Height() * 0.05f);
+			if (lowest > piece.shown.top)
+				above.Include(BRect(x, piece.shown.top, x + 1, min_c(lowest, piece.shown.bottom)));
+		}
+		view->PushState();
+		if (piece.walk != kFlyingOff && !piece.held && piece.walk != kFalling)
+			view->ConstrainClippingRegion(&above);
+		view->DrawBitmap(piece.tilted, piece.shown.OffsetToCopy(B_ORIGIN), piece.shown);
+		view->PopState();
+		if (swims && piece.sink < 0.6f && piece.walk != kFlyingOff && !piece.held && piece.walk != kFalling) {
+			// rings on the water round it, spreading
+			const BPoint middle((piece.shown.left + piece.shown.right) / 2,
+				TrackHeight(track, piece.along, bounds) + 1);
+			const float across = piece.shown.Width() * 0.45f;
+			view->PushState();
+			for (int ring = 0; ring < 2; ring++) {
+				const float part = fmodf(piece.walkTime * 0.5f + ring * 0.5f + piece.number * 0.3f, 1.0f);
+				view->SetHighColor(235, 248, 255, (uint8)(150 * (1 - part) * (1 - piece.sink)));
+				view->StrokeEllipse(middle, across * (0.9f + 0.7f * part), across * (0.09f + 0.08f * part));
+			}
+			view->PopState();
+		}
+	}
+
 	// the order they are drawn in: those that keep their size first, then the far ones, the nearest last
 	void Order()
 	{
 		for (int i = 0; i < fPieceCount; i++) {
-			const float size = fPieces[i].size;
+			const float size = OrderKey(fPieces[i]);
 			int at = i;
-			while (at > 0 && fPieces[fOrder[at - 1]].size > size) {
+			while (at > 0 && OrderKey(fPieces[fOrder[at - 1]]) > size) {
 				fOrder[at] = fOrder[at - 1];
 				at--;
 			}
@@ -1620,14 +3872,20 @@ private:
 
 	void ClearPieces()
 	{
-		for (int i = 0; i < fPieceCount; i++)
+		for (int i = 0; i < fPieceCount; i++) {
 			delete fPieces[i].shadow;
+			delete fPieces[i].tilted;
+		}
 		fPieceCount = 0;
+		fSplashCount = 0;
+		fGrabbed = -1;
+		fBeamRect = BRect();
 	}
 
 	void Clear()
 	{
 		ClearPieces();
+		fWalkers = false;
 		for (int i = 0; i < fKindCount; i++) {
 			for (int j = 0; j < fKinds[i].levels * fKinds[i].frameCount; j++) {
 				delete fKinds[i].pictures[j];
@@ -1637,14 +3895,28 @@ private:
 			delete[] fKinds[i].pictures;
 			delete[] fKinds[i].shades;
 			delete[] fKinds[i].mirrors;
+			for (int j = 0; j < fKinds[i].frameCount && fKinds[i].originals != NULL; j++)
+				delete fKinds[i].originals[j];
+			delete[] fKinds[i].originals;
 			for (int j = 0; j < kPoses; j++) {
 				delete fKinds[i].source[j];
 				delete fKinds[i].fine[j];
-				delete fKinds[i].rest[j];
-				delete fKinds[i].turned[j];
+				for (int size = 0; size < kRestSizes; size++) {
+					delete fKinds[i].rest[size][j];
+					delete fKinds[i].turned[size][j];
+				}
 			}
 		}
 		fKindCount = 0;
+	}
+
+	bool WalkersDiffer(const Options& options, int field) const
+	{
+		for (int i = 0; i < kWalkers; i++) {
+			if (options.walker[i][field] != fOptions.walker[i][field])
+				return true;
+		}
+		return false;
 	}
 
 	// whether another scene is chosen than the one shown, or none, or other choices are made for it
@@ -1653,14 +3925,22 @@ private:
 		Options options;
 		const BString folder = Current(&options);
 		const bool other = folder != fFolder;
-		const bool counts = options.birdCount != fOptions.birdCount || options.cloudCount != fOptions.cloudCount;
+		const bool counts = options.birdCount != fOptions.birdCount || options.cloudCount != fOptions.cloudCount
+			|| WalkersDiffer(options, kCount);
 		const bool seen = options.showBirds != fOptions.showBirds || options.showClouds != fOptions.showClouds
-			|| options.shadows != fOptions.shadows || options.shadowStrength != fOptions.shadowStrength;
-		if (options.shadowStrength != fOptions.shadowStrength || options.shadows != fOptions.shadows)
+			|| options.shadowBirds != fOptions.shadowBirds || options.shadowClouds != fOptions.shadowClouds
+			|| options.shadowDog != fOptions.shadowDog || options.shadowStrength != fOptions.shadowStrength
+			|| options.understand != fOptions.understand || options.perchScene != fOptions.perchScene;
+		if (options.shadowStrength != fOptions.shadowStrength || options.shadowBirds != fOptions.shadowBirds
+			|| options.shadowClouds != fOptions.shadowClouds || options.shadowDog != fOptions.shadowDog
+			|| options.understand != fOptions.understand || options.perchScene != fOptions.perchScene)
 			fSampled = 0;		// (the wallpaper is looked over anew)
 		// (the pictures are made at their sizes; clouds that come nearer need them at many)
 		const bool sizes = (options.cloudZ != 0) != (fOptions.cloudZ != 0) || options.birdSize != fOptions.birdSize
-			|| options.cloudSize != fOptions.cloudSize || options.birdCreature != fOptions.birdCreature;
+			|| options.cloudSize != fOptions.cloudSize || options.showBirds != fOptions.showBirds
+			|| options.showDove != fOptions.showDove || options.showCardinal != fOptions.showCardinal
+			|| options.showButterfly != fOptions.showButterfly || options.showUfo != fOptions.showUfo
+			|| options.showPlane != fOptions.showPlane || options.showPaperPlane != fOptions.showPaperPlane || WalkersDiffer(options, kShow) || WalkersDiffer(options, kSize);
 		const bool birdWay = options.birdX != fOptions.birdX || options.birdY != fOptions.birdY
 			|| options.birdZ != fOptions.birdZ;
 		const bool shown = fPieceCount > 0;
@@ -1684,6 +3964,8 @@ private:
 		if (other || counts || sizes) {
 			ClearPieces();
 			MakePieces(view->Bounds());
+			fSampled = 0;		// (walkers need the wallpaper's lines anew)
+			fWallpaperHash = 0;
 		}
 		fLast = system_time();
 		if (shown || fPieceCount > 0)
@@ -1696,23 +3978,26 @@ private:
 		int take[kMaxKinds];
 		for (int i = 0; i < fKindCount; i++)
 			take[i] = fKinds[i].count;
-		for (int group = kBirds; group <= kClouds; group++) {
+		// (birds and doves each get the number asked; a creature's lines share it as the scene shares its own)
+		static const int shares[8] = { 0, 1, kCardinal, kButterfly, kUfo, kPlane, kPaperPlane, -1 };		// (the last: the clouds)
+		for (int turn = 0; turn < 8; turn++) {
+			const int share = shares[turn];
+			const int group = share >= 0 ? kBirds : kClouds;
 			const int wanted = group == kBirds ? fOptions.birdCount : fOptions.cloudCount;
 			if (wanted < 0)
 				continue;
 			int own = 0;
 			for (int i = 0; i < fKindCount; i++) {
-				if (fKinds[i].group == group) {
+				if (fKinds[i].group == group && !fKinds[i].walks && (group != kBirds || fKinds[i].creature == share)) {
 					own += fKinds[i].count;
 					take[i] = 0;
 				}
 			}
-			// (shared among the lines as the scene shares them)
 			for (int k = 0; k < wanted && own > 0; k++) {
 				int best = -1;
 				float most = 0;
 				for (int i = 0; i < fKindCount; i++) {
-					if (fKinds[i].group != group)
+					if (fKinds[i].group != group || fKinds[i].walks || (group == kBirds && fKinds[i].creature != share))
 						continue;
 					const float due = (float)fKinds[i].count * (k + 1) / own - take[i];
 					if (best < 0 || due > most) {
@@ -1732,7 +4017,7 @@ private:
 		for (int line = 0; line < fKindCount; line++) {
 			const Kind& kind = fKinds[line];
 			const bool deep = kind.deep;
-			const int count = take[line];
+			const int count = kind.walks ? Mine(kind)[kCount] : take[line];
 			for (int i = 0; i < count && fPieceCount < kMaxPieces; i++) {
 				Piece& piece = fPieces[fPieceCount];
 				fOrder[fPieceCount] = fPieceCount;
@@ -1743,6 +4028,8 @@ private:
 				piece.shown = BRect();
 				piece.shade = BRect();
 				piece.shadow = NULL;
+				piece.tilted = NULL;
+				piece.tilt = 0;
 				piece.level = 0;
 				piece.size = 0;
 				piece.number = in;
@@ -1750,6 +4037,31 @@ private:
 				piece.phase = kFlying;
 				piece.window = -1;
 				piece.right = false;
+				piece.walk = kHidden;
+				piece.held = false;
+				piece.cooldown = 0;
+				piece.hurry = 0;
+				piece.chasing = -1;
+				piece.fleeing = -1;
+				piece.fleeTime = 0;
+				piece.nudge = piece.nudgeV = piece.velocity = BPoint(0, 0);
+				piece.thrown = false;
+				piece.spin = 0;
+				piece.ufo = false;
+				piece.carrying = false;
+				piece.carrier = -1;
+				piece.hoverTarget = -1;
+				piece.beam = 0;
+				piece.fallSpeed = 0;
+				piece.bounces = 0;
+				piece.walkTime = 0;
+				piece.walkStay = 1 + 3 * i;
+				piece.gone = 0;
+				piece.track = -1;
+				piece.pose = 0;
+				piece.fade = 1;
+				piece.restSize = 0;
+				piece.lines = 0;
 				// (spread evenly, the same every time; counted through all the lines, so that lines of one piece do not
 				// all start at the same place)
 				const int among = deep ? in : fPieceCount - 1;
@@ -1785,13 +4097,6 @@ private:
 		fFps = 12;
 		size_t bytes = 0;
 		char line[512];
-		// (a scene without the creature chosen shows its first)
-		int creature = 0;
-		while (fgets(line, sizeof(line), info) != NULL) {
-			if (strstr(line, " group=bird") != NULL && CreatureOf(line) == fOptions.birdCreature)
-				creature = fOptions.birdCreature;
-		}
-		rewind(info);
 		while (fgets(line, sizeof(line), info) != NULL) {
 			char* next = NULL;
 			const char* key = strtok_r(line, " \t\r\n", &next);
@@ -1809,7 +4114,8 @@ private:
 			if (name == NULL || strchr(name, '/') != NULL || fKindCount >= kMaxKinds)
 				continue;
 			int count = 1, group = kOther, which = 0;
-			bool turns = false;
+			bool turns = false, walks = false;
+			int gait = kGaitWalk;
 			float y = 100, spread = 0, speed = 60, scale = 1, from = 0, to = 0, time = 14, rise = 0, fade = 1;
 			const char* option;
 			while ((option = strtok_r(NULL, " \t\r\n", &next)) != NULL) {
@@ -1833,6 +4139,17 @@ private:
 					rise = atof(option + 5);
 				else if (strncmp(option, "creature=", 9) == 0)
 					which = atoi(option + 9);
+				else if (strcmp(option, "walks=ground") == 0 || strcmp(option, "walks=water") == 0)
+					walks = true;
+				else if (strncmp(option, "gait=", 5) == 0)
+				{
+					static const char* const gaits[9] = { "walk", "hop", "leap", "waddle", "play", "sit", "swim",
+						"flutter", "jump" };
+					for (int i = 0; i < 9; i++) {
+						if (strcmp(option + 5, gaits[i]) == 0)
+							gait = i;
+					}
+				}
 				else if (strcmp(option, "faces=left") == 0)
 					turns = true;
 				else if (strncmp(option, "group=", 6) == 0)
@@ -1840,7 +4157,7 @@ private:
 				else if (strncmp(option, "fade=", 5) == 0)
 					fade = max_c(0.05, min_c(1.0, atof(option + 5)));
 			}
-			if (group == kBirds && which != creature)
+			if (group == kBirds && !WantsCreature(which))
 				continue;
 			BBitmap* source[kMaxFrames];
 			BBitmap* detail[kMaxFrames];
@@ -1860,19 +4177,25 @@ private:
 			}
 			if (frames == 0)
 				continue;
-			const bool deep = from > 0 && to > from * 1.05f;
+			const bool deep = !walks && from > 0 && to > from * 1.05f;
 			Kind& kind = fKinds[fKindCount];
 			kind.frameCount = frames;
 			// (a cloud that comes nearer or goes away: from half its size to one and a half times it)
 			const bool volume = !deep && group == kClouds && fOptions.cloudZ != 0;
 			kind.deep = deep;
 			// (fewer steps for large clouds, which take much memory)
-			const float chosen = (group == kBirds ? fOptions.birdSize : group == kClouds ? fOptions.cloudSize : 100)
-				/ 100.0f;
+			const float chosen = (walks ? fOptions.walker[max_c(0, min_c(which - 2, kWalkers - 1))][kSize]
+				: group == kBirds ? fOptions.birdSize
+				: group == kClouds ? fOptions.cloudSize : 100) / 100.0f;
 			scale *= chosen;
 			from *= chosen;
 			to *= chosen;
-			kind.levels = deep ? kLevels : volume ? (chosen > 1.3f ? kFlatLevels / 2 : kFlatLevels) : 1;
+			kind.walks = walks;
+			kind.creature = which;
+			kind.gait = gait;
+			if (walks)
+				fWalkers = true;
+			kind.levels = deep || walks ? kLevels : volume ? (chosen > 1.3f ? kFlatLevels / 2 : kFlatLevels) : 1;
 			kind.scale = scale;
 			kind.from = from;
 			kind.to = to;
@@ -1889,23 +4212,27 @@ private:
 			kind.speed = speed;
 			kind.time = time;
 			kind.rise = rise;
-			kind.restHeight = 0;
+			memset(kind.restHeight, 0, sizeof(kind.restHeight));
 			for (int i = 0; i < kPoses; i++) {
-				static const char* const names[kPoses] = { "/perch.png", "/perch2.png", "/perch3.png", "/perch4.png" };
+				static const char* const names[kPoses] = { "/perch.png", "/perch2.png", "/perch3.png", "/perch4.png",
+					"/perch5.png", "/perch6.png", "/perch7.png", "/perch8.png" };
 				BString file(fFolder);
 				file << "/" << name << names[i];
 				kind.source[i] = deep ? BTranslationUtils::GetBitmapFile(file.String()) : NULL;
 				BString fine(fFolder);
 				fine << "/" << name << "/feather" << names[i];
 				kind.fine[i] = deep ? BTranslationUtils::GetBitmapFile(fine.String()) : NULL;
-				kind.rest[i] = NULL;
-				kind.turned[i] = NULL;
+				for (int size = 0; size < kRestSizes; size++) {
+					kind.rest[size][i] = NULL;
+					kind.turned[size][i] = NULL;
+				}
 			}
 			bool whole = true;
 			for (int level = 0; level < kind.levels; level++) {
 				// (the sizes in equal steps of proportion; the far ones faint, as through haze)
 				const float part = kind.levels > 1 ? (float)level / (kind.levels - 1) : 1.0f;
-				const float size = deep ? from * powf(to / from, part) : volume ? scale * 0.5f * powf(3.0f, part) : scale;
+				const float size = deep || walks ? from * powf(to / from, part)
+					: volume ? scale * 0.5f * powf(3.0f, part) : scale;
 				// (it fades in from far off, and out as it passes)
 				const float seen = volume ? min_c(1.0f, min_c(level + 1, kind.levels - level) * 5.0f / kind.levels)
 					: deep ? 0.4f + 0.6f * part : 1.0f;
@@ -1913,7 +4240,16 @@ private:
 					const int width = max_c(1, min_c(4096, (int)((source[i]->Bounds().Width() + 1) * size)));
 					const int height = max_c(1, min_c(4096, (int)((source[i]->Bounds().Height() + 1) * size)));
 					BBitmap* picture = NULL;
-					if (bytes < 128 * 1024 * 1024)
+					if (walks) {
+						// (made by WalkerPicture(); here only its size is noted)
+						if (i == 0) {
+							kind.width[level] = width;
+							kind.height[level] = height;
+						}
+						kind.pictures[level * frames + i] = NULL;
+						continue;
+					}
+					if (bytes < 192 * 1024 * 1024)
 						picture = Scaled(source[i], width, height, fade * seen);
 					if (picture != NULL)
 						Detail(picture, detail[i], width, height, fade * seen, deep ? size / to : 1.0f);
@@ -1929,8 +4265,14 @@ private:
 					}
 				}
 			}
+			kind.originals = NULL;
+			if (walks) {
+				kind.originals = new BBitmap*[frames];
+				memcpy(kind.originals, source, frames * sizeof(BBitmap*));
+			}
 			for (int i = 0; i < frames; i++) {
-				delete source[i];
+				if (!walks)
+					delete source[i];
 				delete detail[i];
 			}
 			// (counted before it is looked over, so that Clear() frees what there is)
@@ -2071,6 +4413,32 @@ private:
 	float fSunX;
 	bigtime_t fSampled;
 	uint32 fWallpaperHash;
+	Track fTracks[kMostTracks];
+	int fTrackCount;
+	Splash fSplashes[kMostSplashes];
+	int fSplashCount;
+	int fGrabbed;				// the piece carried by the pointer, or -1
+	enum { kTrail = 8 };
+	BPoint fTrailPoint[kTrail];
+	bigtime_t fTrailTime[kTrail];
+	int fTrailCount;
+	BRect fBeamRect;			// where the UFOs' beams are, to be drawn again
+	BRect fBeamChanged;
+	BPoint fCursor;
+	BPoint fCursorBefore;
+	BPoint fGrabStart;
+	bool fCoverClouds;			// the map is known: clouds go behind whatever is not sky
+	bool fWalkers;				// the scene shown has pieces on foot
+	Track fWaters[kMostTracks];	// lines across the wallpaper's water
+	int fWaterCount;
+	uint32 fLines;				// counts the finding of the lines anew
+	uint32 fMapKey;				// tells the picture shown now, for its map
+	uint32 fMapWanted;			// a picture whose map is to be made, or 0
+	bigtime_t fMapWantedSince;
+	uint32 fMapRunning;			// the one being made
+	uint32 fMapFailed;
+	thread_id fHelper;
+	bigtime_t fHelperLooked;
 	BRect fIcons[kMostIcons];	// the Desktop's icons' pictures, as last told
 	int fIconCount;
 	bigtime_t fIconsSeen;
