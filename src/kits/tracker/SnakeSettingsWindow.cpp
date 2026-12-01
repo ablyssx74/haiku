@@ -3,6 +3,7 @@
  */
 
 
+#include "SnakeDoodlesView.h"
 #include "SnakeSettingsWindow.h"
 
 #include <Alert.h>
@@ -109,6 +110,9 @@ SnakeSettingsWindow::SnakeSettingsWindow()
 	fTabs->TabAt(2)->SetLabel(B_TRANSLATE("Workspaces"));
 	fTabs->AddTab(MakeScrollable(fPages[3]), new BTab());
 	fTabs->TabAt(3)->SetLabel(B_TRANSLATE("Deskbar Tweaks"));
+	fPages[4] = new SnakeDoodlesView();
+	fTabs->AddTab(MakeScrollable(fPages[4]), new BTab());
+	fTabs->TabAt(4)->SetLabel(B_TRANSLATE("Animated Doodles"));
 
 	// (below the tabs: a backup holds what all of them set, and the chosen icons)
 	BButton* backUp = new BButton("backup", B_TRANSLATE("Back up settings" B_UTF8_ELLIPSIS), new BMessage(kMsgBackUp));
@@ -132,7 +136,7 @@ SnakeSettingsWindow::SnakeSettingsWindow()
 	ResizeToPreferred();
 	// large enough for the widest tab and the tallest: a scrolling page does not say how large it likes to be
 	float widest = 0, tallest = 0;
-	for (int32 i = 0; i < 4; i++) {
+	for (int32 i = 0; i < 5; i++) {
 		const BSize min = fPages[i]->MinSize(), preferred = fPages[i]->PreferredSize();
 		widest = std::max(widest, std::max(min.width, preferred.width));
 		tallest = std::max(tallest, std::max(min.height, preferred.height));
@@ -314,7 +318,7 @@ SnakeSettingsWindow::MessageReceived(BMessage* message)
 			const uint32 family = message->what >> 24;
 			const bool tabs = family == 'w' || family == 'h' || message->what == B_REFS_RECEIVED
 				|| message->what == B_SIMPLE_DATA;
-			BView* tab = fTabs != NULL && fTabs->Selection() >= 0 && fTabs->Selection() < 4
+			BView* tab = fTabs != NULL && fTabs->Selection() >= 0 && fTabs->Selection() < 5
 				? fPages[fTabs->Selection()] : NULL;
 			if (tab != NULL && tabs && !passing) {
 				passing = true;

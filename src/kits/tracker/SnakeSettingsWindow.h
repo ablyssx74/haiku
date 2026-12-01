@@ -38,7 +38,7 @@ private:
 			SnakeWallpaperView* fWallpaper;
 			BFilePanel*		fSavePanel;
 			BFilePanel*		fOpenPanel;
-			BView*				fPages[4];	// the page of each tab (what its scroll view holds)
+			BView*				fPages[5];	// the page of each tab (what its scroll view holds)
 };
 
 }	// namespace BPrivate

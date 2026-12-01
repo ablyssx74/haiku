@@ -40,6 +40,7 @@ All rights reserved.
 
 #include "EntryIterator.h"
 #include "PoseView.h"
+#include "SnakeAnimation.h"
 
 
 namespace BPrivate {
@@ -51,6 +52,7 @@ public:
 
 	virtual void AttachedToWindow();
 	virtual void MessageReceived(BMessage* message);
+	virtual void Draw(BRect updateRect);
 
 	virtual void AdoptSystemColors();
 	virtual bool HasSystemColors() const;
@@ -83,6 +85,8 @@ private:
 	void ApplyHideIcons();
 			void				ApplyHideTrashIcon();
 
+
+	SnakeAnimation fAnimation;		// the animated wallpaper, behind the icons
 
 	typedef BPoseView _inherited;
 };

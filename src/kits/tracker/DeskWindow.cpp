@@ -656,6 +656,15 @@ BDeskWindow::WallpaperLightUnder(BRect area, bool* _light)
 }
 
 
+BBitmap*
+BDeskWindow::WallpaperPixels(BRect area)
+{
+	if (fBackgroundImage == NULL || PoseView() == NULL)
+		return NULL;
+	return fBackgroundImage->Pixels(PoseView(), current_workspace(), area);
+}
+
+
 void
 BDeskWindow::SnakeCornerPixels(const BMessage* request, BMessage* reply)
 {

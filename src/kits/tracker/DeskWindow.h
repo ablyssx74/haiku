@@ -75,6 +75,8 @@ public:
 	// whether the wallpaper is light under a part of the Desktop; false when
 	// there is none
 	bool WallpaperLightUnder(BRect area, bool* _light);
+	// a part of the Desktop's picture on this workspace, the caller's to delete; NULL when there is none
+	BBitmap* WallpaperPixels(BRect area);
 	void SnakeUpdateWallpaperColor();
 
 	virtual bool ShouldHaveDraggableFolderIcon() { return false; };

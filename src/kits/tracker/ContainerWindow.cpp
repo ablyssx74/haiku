@@ -2623,9 +2623,12 @@ BContainerWindow::ShowContextMenu(BPoint where, const entry_ref* ref)
 		UpdateMenu(fContextMenu, kWindowPopUpContext);
 	}
 
-	// synchronous Go()
+	// (Not opened "to stay open": BPopUpMenu tracks a second time when the first tracking ends within the click speed of its
+	// opening. A menu opened to stay open ended it only with the click elsewhere, so a quick such click left the menu
+	// there for another one. Opened this way the release of the opening click ends the first tracking, and the second one
+	// keeps the menu open until the click that closes it. A button held longer works as in any menu.)
 	SnakeSelector::CaptureMenuBackdrop(fContextMenu, global);
-	fContextMenu->Go(global, true, true, true);
+	fContextMenu->Go(global, true, false, true);
 	fContextMenu = NULL;
 }
 

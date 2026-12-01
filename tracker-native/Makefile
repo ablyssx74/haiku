@@ -18,7 +18,7 @@ CXXLIBS  := $(if $(GCC2),,-lsupc++ -lstdc++)   # gcc 2 links its own libstdc++ (
 
 TRACKER_SRCS := $(filter-out $(KIT)/FilePanel.cpp,$(wildcard $(KIT)/*.cpp))
 # libtracker.so's own list (see src/kits/tracker/Jamfile) -- the wildcard above is trimmed to it below.
-LISTED := SidePanel SnakeCustomIcons SnakeDeskFont SnakeSelector SnakeMenuItem SnakeWallpaperView SnakeWorkspacesView SnakeHeaderIconView SnakeSettingsWindow SnakeFade AttributeStream AutoMounterSettings BackgroundImage Bitmaps ContainerWindow CountView DeskWindow \
+LISTED := SidePanel SnakeCustomIcons SnakeDeskFont SnakeSelector SnakeMenuItem SnakeWallpaperView SnakeWorkspacesView SnakeHeaderIconView SnakeSettingsWindow SnakeDoodlesView SnakeFade AttributeStream AutoMounterSettings BackgroundImage Bitmaps ContainerWindow CountView DeskWindow \
   DesktopPoseView DraggableContainerIcon DialogPane DirMenu EntryIterator FBCPadding FSClipboard FSUndoRedo \
   FSUtils FavoritesMenu FilePanel FilePanelPriv FindPanel GroupedMenu IconCache IconMenuItem LiveMenu \
   MimeTypeList MiniMenuField Model MountMenu Navigator NavMenu NodePreloader NodeWalker OpenWithWindow \
@@ -210,6 +210,8 @@ package: all app look server
 	cp $(OUT)/SnakeControlLook $(PKG)/add-ons/control_look/
 	cp package/x-snake-tracker $(PKG)/data/user_launch/
 	cp package/README.md $(PKG)/documentation/packages/snaketracker/
+	mkdir -p $(PKG)/data/AnimatedWallpapers
+	cp -r animated/* $(PKG)/data/AnimatedWallpapers/
 	sed 's/@VERSION@/$(PKG_VERSION)/; s/@ARCH@/$(ARCH)/; s/@CURL@/$(CURL_PKG)/' package/PackageInfo.in > $(PKG)/.PackageInfo
 	rm -f $(OUT)/snaketracker-$(PKG_VERSION)-1-$(ARCH).hpkg
 	package create -C $(PKG) $(OUT)/snaketracker-$(PKG_VERSION)-1-$(ARCH).hpkg

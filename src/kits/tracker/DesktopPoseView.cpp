@@ -78,6 +78,20 @@ DesktopPoseView::AttachedToWindow()
 	_inherited::AttachedToWindow();
 
 	ApplyHideIcons();
+
+	if (!IsFilePanel())
+		fAnimation.Start(this);
+}
+
+
+void
+DesktopPoseView::Draw(BRect updateRect)
+{
+	// (what is behind has been cleared to the wallpaper: the moving pieces go on it, and the icons on them)
+	fAnimation.Draw(this, updateRect);
+	_inherited::Draw(updateRect);
+	// (a bird on an icon is over it)
+	fAnimation.DrawOver(this, updateRect);
 }
 
 
@@ -96,6 +110,41 @@ void
 DesktopPoseView::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
+		case kSnakeAnimationTick:
+		{
+			if (fAnimation.WantsIcons()) {
+				// where the pictures of the icons are, for the birds that rest on them
+				BRect icons[64];
+				int count = 0;
+				if (!HidePoses() && ViewMode() != kListMode) {
+					const PoseList* poses = CurrentPoseList();
+					const float size = IconSizeInt();
+					for (int32 i = 0; i < poses->CountItems() && count < 64; i++) {
+						const BRect pose = poses->ItemAt(i)->CalcRect(this);
+						const float left = (int)((pose.left + pose.right - size) / 2);
+						icons[count++].Set(left, pose.top, left + size - 1, pose.top + size - 1);
+					}
+				}
+				fAnimation.SetIcons(icons, count);
+			}
+			fAnimation.Tick(this);
+			BDeskWindow* desk = dynamic_cast<BDeskWindow*>(Window());
+			if (desk != NULL && fAnimation.WantsWallpaper()) {
+				// (thin strips tell whether the picture changed; only then is the whole of it looked over)
+				BBitmap* strips[3];
+				for (int i = 0; i < 3; i++)
+					strips[i] = desk->WallpaperPixels(SnakeAnimation::SampleRect(Bounds(), i));
+				if (fAnimation.Sampled(strips, 3)) {
+					BBitmap* picture = desk->WallpaperPixels(Bounds());
+					fAnimation.SetWallpaper(picture);
+					delete picture;
+				}
+				for (int i = 0; i < 3; i++)
+					delete strips[i];
+			}
+			break;
+		}
+
 		case 'SnDf':
 			// the font of the names changed: measured and drawn anew
 			if (!IsFilePanel()) {
