@@ -165,43 +165,43 @@ SnakeDoodlesView::SnakeDoodlesView()
 	fShadowStrength = Slider("shadow strength", 0, 100, kSlid);
 	fShadowStrength->SetToolTip(B_TRANSLATE("Higher: more of the wallpaper takes shadows, and they are darker."));
 
-	BGroupView* birds = new BGroupView("birds", B_VERTICAL, B_USE_SMALL_SPACING);
-	BLayoutBuilder::Group<>(birds, B_VERTICAL, B_USE_SMALL_SPACING)
-		.Add(fBirdCount)
-		.Add(fBirdSize)
-		.Add(fBirdSpeed)
-		.Add(fWays[0])
-		.Add(fWays[1])
-		.Add(fWays[2])
-		.AddGlue();
-	BGroupView* walker = new BGroupView("walker options", B_VERTICAL, B_USE_SMALL_SPACING);
-	BLayoutBuilder::Group<>(walker, B_VERTICAL, B_USE_SMALL_SPACING)
-		.Add(fWalkCount)
-		.Add(fWalkSize)
-		.Add(fWalkSpeed)
-		.Add(fWalkLooks)
-		.Add(fWalkPeeks)
-		.Add(fWalkHides)
-		.Add(fWalkSleeps)
-		.AddGroup(B_HORIZONTAL)
+	// (the choices in two columns, so that the window stays low)
+	BView* birds = new BView("birds", 0);
+	BLayoutBuilder::Grid<>(birds, B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING)
+		.Add(fBirdCount, 0, 0)
+		.Add(fBirdSize, 1, 0)
+		.Add(fBirdSpeed, 0, 1)
+		.Add(fWays[0], 1, 1)
+		.Add(fWays[1], 0, 2)
+		.Add(fWays[2], 1, 2)
+		.SetRowWeight(3, 1);
+	BView* walker = new BView("walker options", 0);
+	BLayoutBuilder::Grid<>(walker, B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING)
+		.Add(fWalkCount, 0, 0)
+		.Add(fWalkSize, 1, 0)
+		.Add(fWalkSpeed, 0, 1)
+		.Add(fWalkLooks, 1, 1)
+		.Add(fWalkPeeks, 0, 2)
+		.Add(fWalkHides, 1, 2)
+		.Add(fWalkSleeps, 0, 3)
+		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING, 1, 3)
 			.Add(fWalkWhereField)
 			.AddGlue()
 			.End()
-		.AddGlue();
+		.SetRowWeight(4, 1);
 	fCreatureCards = new BCardView("creature");
 	fCreatureCards->AddChild(birds);
 	fCreatureCards->AddChild(walker);
 	fCreatureCards->CardLayout()->SetVisibleItem((int32)0);
-	BGroupView* clouds = new BGroupView("clouds", B_VERTICAL, B_USE_SMALL_SPACING);
-	BLayoutBuilder::Group<>(clouds, B_VERTICAL, B_USE_SMALL_SPACING)
-		.Add(new BStringView("", B_TRANSLATE("Clouds:")))
-		.Add(fCloudCount)
-		.Add(fCloudSize)
-		.Add(fCloudSpeed)
-		.Add(fWays[3])
-		.Add(fWays[4])
-		.Add(fWays[5])
-		.AddGlue();
+	BView* clouds = new BView("clouds", 0);
+	BLayoutBuilder::Grid<>(clouds, B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING)
+		.Add(new BStringView("", B_TRANSLATE("Clouds:")), 0, 0, 2)
+		.Add(fCloudCount, 0, 1)
+		.Add(fCloudSize, 1, 1)
+		.Add(fCloudSpeed, 0, 2)
+		.Add(fWays[3], 1, 2)
+		.Add(fWays[4], 0, 3)
+		.Add(fWays[5], 1, 3);
 
 	fOptions = new BGroupView("options", B_VERTICAL);
 	BLayoutBuilder::Group<>(fOptions, B_VERTICAL, B_USE_SMALL_SPACING)
@@ -210,16 +210,13 @@ SnakeDoodlesView::SnakeDoodlesView()
 			.AddGlue()
 			.End()
 		.AddStrut(B_USE_SMALL_SPACING)
-		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING)
-			.AddGroup(B_VERTICAL, B_USE_SMALL_SPACING)
-				.AddGroup(B_HORIZONTAL)
-					.Add(fSettingsField)
-					.AddGlue()
-					.End()
-				.Add(fCreatureCards)
-				.End()
-			.Add(clouds)
+		.AddGroup(B_HORIZONTAL)
+			.Add(fSettingsField)
+			.AddGlue()
 			.End()
+		.Add(fCreatureCards)
+		.AddStrut(B_USE_SMALL_SPACING)
+		.Add(clouds)
 		.AddStrut(B_USE_SMALL_SPACING)
 		.AddGroup(B_HORIZONTAL)
 			.Add(fLandField)
@@ -271,6 +268,7 @@ SnakeDoodlesView::AttachedToWindow()
 		fBirdSpeed, fCloudCount, fCloudSpeed, fShadowStrength, fWays[0], fWays[1], fWays[2], fWays[3], fWays[4], fWays[5] };
 	for (int i = 0; i < 15; i++)
 		controls[i]->SetTarget(this);
+	fGetMapButton->SetTarget(this);
 	BControl* const walkers[7] = { fWalkCount, fWalkSize, fWalkSpeed, fWalkLooks, fWalkPeeks, fWalkSleeps, fWalkHides };
 	for (int i = 0; i < 7; i++)
 		walkers[i]->SetTarget(this);

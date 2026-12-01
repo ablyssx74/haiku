@@ -620,10 +620,10 @@ public:
 		fLast = now;
 		const BRect bounds = view->Bounds();
 		Interact(bounds, passed);
-		if (Flyers()) {
+		if (Flyers() || fWalkers)
 			AskDock(view, now);
+		if (Flyers())
 			WatchWindows(view, now);
-		}
 		// a bird on a window that is being moved follows it more often than the wings beat
 		Wait(now - fWindowMoved < 500000 || fGrabbed >= 0 ? 33000 : 1000000 / fFps);
 		fFrameClock += passed * fFps;
@@ -2205,12 +2205,15 @@ private:
 	// asks hDesktop where its dock's icons are
 	void AskDock(BView* view, bigtime_t now)
 	{
-		if (now - fDockHeard > 2000000)
+		if (now - fDockHeard > 2000000) {
 			fDockCount = 0;		// (no answer: hDesktop has quit, or knows nothing of this)
+			fDockWindow = BRect();
+		}
 		bool there = false;
 		for (int i = 0; i < fPieceCount; i++)
 			there |= fPieces[i].phase != kFlying && fPieces[i].spot == kOnDock;
-		if (fOptions.perchDock == 0 || now - fDockAsked < (there ? 250000 : 1000000))
+		// (the walkers want to know where the dock window is, if the birds do not)
+		if ((fOptions.perchDock == 0 && !fWalkers) || now - fDockAsked < (there ? 250000 : 1000000))
 			return;
 		fDockAsked = now;
 		if (!fDockApp.IsValid())
@@ -2500,6 +2503,14 @@ private:
 		delete[] runs;
 	}
 
+	// whether a place is under hDesktop's dock window, which without a compositor covers what is behind it: a walker's feet
+	// there would be out of sight
+	bool Covered(float x, float y) const
+	{
+		return fDockWindow.IsValid() && x >= fDockWindow.left && x <= fDockWindow.right && y >= fDockWindow.top - 2
+			&& y <= fDockWindow.bottom + 2;
+	}
+
 	// the height of a track's line at a place along it, in the view's places (beyond its ends: as at the ends)
 	float TrackHeight(const Track& track, float along, BRect bounds) const
 	{
@@ -2585,6 +2596,13 @@ private:
 				pick -= tracks[i].count;
 			}
 			piece.along = tracks[piece.track].count * (0.1f + 0.8f * Dice());
+			if (Covered(bounds.left + (tracks[piece.track].first + piece.along + 0.5f) * kCell,
+					TrackHeight(tracks[piece.track], piece.along, bounds))) {
+				// (not there: behind the dock; another place soon)
+				piece.walkTime = 0;
+				piece.walkStay = 0.4f;
+				return;
+			}
 			piece.right = Dice() < 0.5f;
 			piece.peeking = !swims && Dice() * 100 < mine[kPeeks];
 			piece.sink = 1;
@@ -2640,6 +2658,11 @@ private:
 			if (piece.along < 1 || piece.along > track.count - 2) {
 				piece.right = piece.along < 1;
 				piece.along = max_c(1.0f, min_c(track.count - 2.0f, piece.along));
+			}
+			if (Covered(bounds.left + (track.first + piece.along + 0.5f) * kCell, TrackHeight(track, piece.along, bounds))) {
+				// (it would go behind the dock: it turns back)
+				piece.along -= (piece.right ? pace : -pace) / kCell;
+				piece.right = !piece.right;
 			}
 			if (kind.gait == kGaitHop || kind.gait == kGaitLeap) {
 				const float at = piece.gone - floorf(piece.gone);
@@ -2948,9 +2971,14 @@ private:
 			if (column >= track.first && column <= track.first + track.count - 1) {
 				const float y = TrackHeight(track, column - track.first, bounds) + 1;
 				value = y >= feet.y - 4 ? y - feet.y : (feet.y - y) * 4 + 1000;
+				// (not behind the dock)
+				if (Covered(feet.x, y))
+					value += 3000;
 			} else {
 				const float edge = column < track.first ? track.first : track.first + track.count - 1.0f;
 				value = 5000 + fabsf(column - edge) * kCell + fabsf(TrackHeight(track, edge - track.first, bounds) - feet.y);
+				if (Covered(bounds.left + (edge + 0.5f) * kCell, TrackHeight(track, edge - track.first, bounds)))
+					value += 3000;
 			}
 			if (value < bestCost) {
 				bestCost = value;
@@ -3681,6 +3709,11 @@ private:
 			const Track& track = tracks[piece.track];
 			float along = track.count * (0.1f + 0.8f * Dice());
 			const float startY = TrackHeight(track, along, bounds);
+			if (Covered(bounds.left + (track.first + along + 0.5f) * kCell, startY)) {
+				piece.walkTime = 0;
+				piece.walkStay = 0.5f;
+				return;
+			}
 			const float height = WalkerHeight(startY, bounds, mine[kSize]);
 			int level = 0;
 			for (int i = 1; i < kind.levels; i++) {
