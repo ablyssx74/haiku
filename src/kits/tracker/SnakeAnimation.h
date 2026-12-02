@@ -631,10 +631,6 @@ public:
 		fFrameClock -= beats;
 		BRegion changed;
 		AgeSplashes(passed, changed);
-		if (fBeamChanged.IsValid()) {
-			changed.Include(fBeamChanged);
-			fBeamChanged = BRect();
-		}
 		for (int i = 0; i < fPieceCount; i++) {
 			Piece& piece = fPieces[i];
 			const Kind& kind = fKinds[piece.kind];
@@ -708,6 +704,13 @@ public:
 		ChoosePercher(view, bounds, now);
 		Order();
 		SendDockBirds(view);
+		// the UFOs' beams where they are drawn now, and where they were
+		const BRect beamNow = BeamBounds();
+		if (fBeamRect.IsValid())
+			changed.Include(fBeamRect);
+		if (beamNow.IsValid())
+			changed.Include(beamNow);
+		fBeamRect = beamNow;
 		view->Invalidate(&changed);
 	}
 
@@ -3435,10 +3438,29 @@ private:
 		}
 	}
 
+	// everything the beams cover, as they are drawn (see DrawBeams): the sheet of light, and the glow where it meets the ground
+	BRect BeamBounds() const
+	{
+		BRect all;
+		for (int i = 0; i < fPieceCount; i++) {
+			const Piece& ufo = fPieces[i];
+			if (!ufo.ufo || ufo.hoverTarget < 0 || ufo.hoverTarget >= fPieceCount || !ufo.shown.IsValid())
+				continue;
+			const Piece& walker = fPieces[ufo.hoverTarget];
+			if (!walker.shown.IsValid())
+				continue;
+			const float wide = walker.shown.Width() * 0.65f;
+			const float centre = (walker.shown.left + walker.shown.right) / 2, foot = walker.shown.bottom + 3;
+			const BRect box(min_c(ufo.shown.left, centre - wide) - 6, ufo.shown.top,
+				max_c(ufo.shown.right, centre + wide) + 6, foot + wide * 0.18f + 6);
+			all = all.IsValid() ? (all | box) : box;
+		}
+		return all;
+	}
+
 	// the pass that has the doodles notice one another
 	void Interact(BRect bounds, float passed)
 	{
-		BRect beam;
 		for (int i = 0; i < fPieceCount; i++) {
 			Piece& piece = fPieces[i];
 			if (piece.cooldown > 0)
@@ -3561,22 +3583,6 @@ private:
 					}
 				}
 			}
-		}
-		// where the beams are, for the next drawing
-		for (int i = 0; i < fPieceCount; i++) {
-			const Piece& ufo = fPieces[i];
-			if (!ufo.ufo || ufo.hoverTarget < 0 || ufo.hoverTarget >= fPieceCount || !ufo.shown.IsValid())
-				continue;
-			const Piece& walker = fPieces[ufo.hoverTarget];
-			if (!walker.shown.IsValid())
-				continue;
-			BRect box(min_c(ufo.shown.left, walker.shown.left) - 12, ufo.shown.top,
-				max_c(ufo.shown.right, walker.shown.right) + 12, walker.shown.bottom + 8);
-			beam = beam.IsValid() ? (beam | box) : box;
-		}
-		if (fBeamRect.IsValid() || beam.IsValid()) {
-			fBeamChanged = fBeamRect.IsValid() ? (beam.IsValid() ? (fBeamRect | beam) : fBeamRect) : beam;
-			fBeamRect = beam;
 		}
 	}
 
@@ -4470,7 +4476,6 @@ private:
 	bigtime_t fTrailTime[kTrail];
 	int fTrailCount;
 	BRect fBeamRect;			// where the UFOs' beams are, to be drawn again
-	BRect fBeamChanged;
 	BPoint fCursor;
 	BPoint fCursorBefore;
 	BPoint fGrabStart;

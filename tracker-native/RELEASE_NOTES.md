@@ -6,6 +6,7 @@ Tracker, Deskbar and menus with the hDesktop "snake trail" look.
 - **"Get the recognition package" works.** The button in the Animated Doodles settings did nothing in 1.0.85: it was not connected to anything. It now asks about the download, shows the checksums and installs the package when you press Install.
 - **A lower settings window.** The choices for the flying things, the walkers and the clouds are in two columns, and the clouds' choices are below those of the animals, so that the Animated Doodles tab is no longer so tall.
 - **Walkers keep out from behind hDesktop's dock.** Where there is no compositor (old Haiku) the dock's window hides what is behind it, and an animal put down there, or walking there, was out of sight. A walker now turns back at the dock, a dropped one lands on a line that is not under it, and a fish does not jump from behind it.
+- **UFO beams leave no streaks.** On old Haiku a beam over an animal left thin horizontal streaks of its glow on the screen, because the part of the screen redrawn around it was worked out a frame late and was a little too small. It is now worked out where the beam is drawn, and covers its glow.
 
 Since 1.0.85 (if you skipped it):
 - **Shortcut keys in Tracker's menus are small buttons.** Each key of a shortcut (CTRL, ALT, SHIFT, the letter) is drawn with a semi-rounded outline and a cap on each side, as the buttons of SnakeControlLook are, in colours taken from the menu itself, so that they follow the wallpaper's accent as the menu does. The names are those Haiku gives the keys for the keymap in use.
