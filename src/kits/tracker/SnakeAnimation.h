@@ -147,6 +147,7 @@ public:
 			distortStrength(60),
 			distortOn(0),
 			distortQuality(0),
+			distortStart(0),
 			contrails(1)
 		{
 			// (the choices that suit most: the dog, hare, frog, turtle, panda, swan, duck, fish and snowman are there, small as
@@ -214,6 +215,7 @@ public:
 		int32 distortStrength;
 		int32 distortOn;		// Wallpaper Distort is switched on (its kinds are chosen apart)
 		int32 distortQuality;	// 0: as the work allows, 1 high, 2 medium, 3 low
+		int32 distortStart;		// 0: patches begin by themselves, 1, 2 or 3: at a press of the left, the right or either button on the Desktop
 		int32 contrails;		// planes leave contrails
 		// how many of each flying kind (as kBirds' order: birds, doves, cardinals, butterflies, UFO, plane, paper plane); below 0:
 		// as birdCount says
@@ -349,6 +351,7 @@ public:
 		if (!sawOn)
 			options.distortOn = options.distortKinds != 0;
 		options.distortQuality = max_c((int32)0, min_c(options.distortQuality, (int32)3));
+		options.distortStart = max_c((int32)0, min_c(options.distortStart, (int32)3));
 		for (int i = 0; i < 7; i++)
 			options.flyCount[i] = max_c((int32)-1, min_c(options.flyCount[i], (int32)kMostOfAGroup));
 		options.distortCount = max_c(1, min_c(options.distortCount, (int32)SnakeDistort::kMostCount));
@@ -658,7 +661,7 @@ public:
 		}
 		// Wallpaper Distort: its patches go on with or without a scene
 		fDistort.Configure(fOptions.distortOn != 0 ? fOptions.distortKinds : 0, fOptions.distortCount, fOptions.distortSize,
-			fOptions.distortSpeed, fOptions.distortStrength, fOptions.distortQuality);
+			fOptions.distortSpeed, fOptions.distortStrength, fOptions.distortQuality, fOptions.distortStart);
 		const bool distorting = fDistort.Active();
 		if (distorting) {
 			BRegion distorted;
@@ -792,6 +795,21 @@ public:
 	void DistortGive(BBitmap* pixels)
 	{
 		fDistort.Give(pixels);
+	}
+
+	// A button was pressed on the Desktop where no icon is: with Wallpaper Distort set to begin at a press of that button, a
+	// patch begins at the pointer. (Wakes the next frame, which is otherwise a while off while nothing moves.)
+	void DistortPress(BPoint where, int32 buttons)
+	{
+		if (fOptions.distortOn == 0 || fOptions.distortKinds == 0 || fOptions.distortStart == 0)
+			return;
+		const bool left = buttons == B_PRIMARY_MOUSE_BUTTON, right = buttons == B_SECONDARY_MOUSE_BUTTON;
+		if (!(fOptions.distortStart == 1 ? left : fOptions.distortStart == 2 ? right : (left || right)))
+			return;
+		fDistort.Configure(fOptions.distortKinds, fOptions.distortCount, fOptions.distortSize, fOptions.distortSpeed,
+			fOptions.distortStrength, fOptions.distortQuality, fOptions.distortStart);
+		fDistort.Press(where);
+		fTarget.SendMessage(kSnakeAnimationTick);
 	}
 
 	// over the wallpaper, before the icons are drawn
@@ -931,7 +949,7 @@ private:
 	// how fast the pointer must be going, in places a second, when something is let go for it to be flung
 	enum { kFlingSpeed = 300 };
 	enum { kMaxKinds = 32, kMaxFrames = 120, kMaxPieces = 200, kLevels = 20, kMostOfAGroup = 40, kCell = 6,
-		kBaseOptions = 47, kOptionCount = kBaseOptions + kWalkers * kWalkerFields, kMostIcons = 64, kMostWindows = 96, kFlatLevels = 24, kPoses = 8, kMostPerched = 4 };
+		kBaseOptions = 48, kOptionCount = kBaseOptions + kWalkers * kWalkerFields, kMostIcons = 64, kMostWindows = 96, kFlatLevels = 24, kPoses = 8, kMostPerched = 4 };
 	enum { kOther, kBirds, kClouds };
 	enum { kFlying, kLanding, kResting, kLeaving, kAway };
 	// the manners of flying off
@@ -1120,7 +1138,7 @@ private:
 			"show_cardinal", "show_butterfly", "show_ufo", "show_plane", "show_paper_plane", "interact",
 			"distort_kinds", "distort_count", "distort_size", "distort_speed", "distort_strength",
 			"count_birds", "count_doves", "count_cardinals", "count_butterflies", "count_ufo", "count_plane", "count_paper_plane",
-			"distort_on", "distort_quality", "contrails",
+			"distort_on", "distort_quality", "contrails", "distort_start",
 			// the walkers', in the order of kShow...
 			"show_dog", "dog_count", "dog_size", "dog_speed", "dog_looks", "dog_peeks", "dog_where", "dog_sleeps", "dog_hides",
 			"show_hare", "hare_count", "hare_size", "hare_speed", "hare_looks", "hare_peeks", "hare_where", "hare_sleeps", "hare_hides",
@@ -1155,7 +1173,7 @@ private:
 			&options.showPaperPlane, &options.interact, &options.distortKinds, &options.distortCount,
 			&options.distortSize, &options.distortSpeed, &options.distortStrength, &options.flyCount[0], &options.flyCount[1],
 			&options.flyCount[2], &options.flyCount[3], &options.flyCount[4], &options.flyCount[5], &options.flyCount[6],
-			&options.distortOn, &options.distortQuality, &options.contrails };
+			&options.distortOn, &options.distortQuality, &options.contrails, &options.distortStart };
 		return values[i];
 	}
 

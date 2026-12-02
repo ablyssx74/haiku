@@ -36,6 +36,9 @@ public:
 		fNextStart(0),
 		fSlow(0),
 		fQuality(0),
+		fStart(0),
+		fPressWanted(false),
+		fPressAt(0, 0),
 		fWarpAverage(0),
 		fWarpChanged(0),
 		fPending(-1),
@@ -54,8 +57,13 @@ public:
 
 	// the choices: the kinds there may be (the bits above, 0: none), how many at once, how large (percent of the Desktop's
 	// width), how fast (percent) and how strong (percent)
-	void Configure(int32 kinds, int32 count, int32 size, int32 speed, int32 strength, int32 quality)
+	// start: 0, the patches begin by themselves now and then; 1, 2 or 3, one begins only when the left, the right or either
+	// button is pressed (Press()), at the pointer
+	void Configure(int32 kinds, int32 count, int32 size, int32 speed, int32 strength, int32 quality, int32 start = 0)
 	{
+		fStart = Clamp(start, 0, 3);
+		if (fStart == 0)
+			fPressWanted = false;
 		fQuality = Clamp(quality, 0, 3);
 		fKinds = kinds & kAllKinds;
 		fCount = Clamp(count, 1, kMostCount);
@@ -67,7 +75,8 @@ public:
 	// whether there is anything to do or to draw
 	bool Active() const
 	{
-		if (fKinds != 0)
+		// (started by a press: the frames come only while a patch is going, or one is wanted)
+		if (fKinds != 0 && (fStart == 0 || fPressWanted))
 			return true;
 		for (int i = 0; i < kMostEffects; i++) {
 			if (fEffects[i].used)
@@ -143,6 +152,22 @@ public:
 		}
 		// (the next patch begins while the others are still going, so that it is one motion: as one fades out, another is
 		// already coming in)
+		if (fKinds != 0 && fStart != 0) {
+			// (a press: a patch begins where the pointer is, at once, as many as are pressed for)
+			if (!fPressWanted || fPending >= 0 || used >= kMostEffects)
+				return;
+			fPressWanted = false;
+			for (int i = 0; i < kMostEffects; i++) {
+				if (fEffects[i].used)
+					continue;
+				if (Begin(fEffects[i], bounds, workspace, &fPressAt)) {
+					fPending = i;
+					fAsked = now;
+				}
+				break;
+			}
+			return;
+		}
 		if (fKinds == 0 || fPending >= 0 || used >= kMostEffects || now < fNextStart)
 			return;
 		for (int i = 0; i < kMostEffects; i++) {
@@ -155,6 +180,15 @@ public:
 			break;
 		}
 		fNextStart = now + (bigtime_t)(9000000.0f / fCount * (0.85f + 0.3f * Random()) * 100.0f / fSpeed);
+	}
+
+	// the button was pressed at `where` (the Desktop's coordinates): with the patches set to begin at a press, one begins there
+	void Press(BPoint where)
+	{
+		if (fKinds == 0 || fStart == 0)
+			return;
+		fPressAt = where;
+		fPressWanted = true;
 	}
 
 	// the patch that waits for its pixels, if there is one
@@ -232,6 +266,7 @@ private:
 		float drips[5][3];	// where (0 to 1), how wide (in pixels) and how long (0 to 1) each drips
 		float center[2];	// of a ripple (0 to 1)
 		int divisor;		// the size its picture is made at: 1 of every this many pixels
+		uint8* mask;		// how opaque each pixel of the picture is: the patch is a soft oval, not a rectangle
 	};
 
 	static int32 Clamp(int32 value, int32 least, int32 most)
@@ -253,8 +288,10 @@ private:
 	{
 		delete effect.source;
 		delete effect.shown;
+		free(effect.mask);
 		effect.source = NULL;
 		effect.shown = NULL;
+		effect.mask = NULL;
 	}
 
 	static void Drop(Effect& effect, BRegion& changed)
@@ -268,7 +305,7 @@ private:
 	}
 
 	// a new patch somewhere on the Desktop, of a kind chosen among those allowed
-	bool Begin(Effect& effect, BRect bounds, int32 workspace)
+	bool Begin(Effect& effect, BRect bounds, int32 workspace, const BPoint* at = NULL)
 	{
 		int32 choices[kKinds];
 		int count = 0;
@@ -296,8 +333,13 @@ private:
 			Reset(effect);
 			return false;
 		}
-		const float left = floorf(bounds.left + (bounds.Width() + 1 - width) * Random());
-		const float top = floorf(bounds.top + (bounds.Height() + 1 - height) * Random());
+		float left = floorf(bounds.left + (bounds.Width() + 1 - width) * Random());
+		float top = floorf(bounds.top + (bounds.Height() + 1 - height) * Random());
+		if (at != NULL) {
+			// (at a press: the patch is centred on the pointer, as far as the Desktop allows)
+			left = floorf(max_c(bounds.left, min_c(at->x - width / 2, bounds.right + 1 - width)));
+			top = floorf(max_c(bounds.top, min_c(at->y - height / 2, bounds.bottom + 1 - height)));
+		}
 		effect.area.Set(left, top, left + width - 1, top + height - 1);
 		effect.workspace = workspace;
 		effect.life = 8.0f + 2.0f * Random();
@@ -305,6 +347,11 @@ private:
 			effect.phase[i] = Random() * 6.2832f;
 		effect.center[0] = 0.3f + 0.4f * Random();
 		effect.center[1] = 0.3f + 0.4f * Random();
+		if (at != NULL) {
+			// (a ripple spreads from the point that was pressed)
+			effect.center[0] = max_c(0.1f, min_c((at->x - left) / width, 0.9f));
+			effect.center[1] = max_c(0.1f, min_c((at->y - top) / height, 0.9f));
+		}
 		for (int i = 0; i < 5; i++) {
 			effect.drips[i][0] = 0.08f + 0.84f * ((i + Random() * 0.8f) / 5.0f);
 			effect.drips[i][1] = width * (0.02f + 0.05f * Random());
@@ -326,6 +373,8 @@ private:
 		const int width = source->Bounds().IntegerWidth() + 1, height = source->Bounds().IntegerHeight() + 1;
 		if (effect.shown == NULL || effect.divisor != divisor) {
 			delete effect.shown;
+			free(effect.mask);
+			effect.mask = NULL;
 			effect.shown = new BBitmap(BRect(0, 0, (width + divisor - 1) / divisor - 1, (height + divisor - 1) / divisor - 1),
 				B_RGBA32);
 			effect.divisor = divisor;
@@ -333,6 +382,21 @@ private:
 				delete effect.shown;
 				effect.shown = NULL;
 				return;
+			}
+			// The edge is a soft oval (a little squarer than an ellipse), so that the patch looks round and melts into the
+			// wallpaper all the way round: opaque inside, and fading towards the oval's rim.
+			const int maskWidth = effect.shown->Bounds().IntegerWidth() + 1, maskHeight = effect.shown->Bounds().IntegerHeight() + 1;
+			effect.mask = (uint8*)malloc((size_t)maskWidth * maskHeight);
+			if (effect.mask != NULL) {
+				for (int my = 0; my < maskHeight; my++) {
+					const float ny = fabsf(2.0f * (my * divisor + 0.5f) / height - 1.0f);
+					const float py = powf(ny, 2.3f);
+					for (int mx = 0; mx < maskWidth; mx++) {
+						const float nx = fabsf(2.0f * (mx * divisor + 0.5f) / width - 1.0f);
+						const float rim = powf(powf(nx, 2.3f) + py, 1.0f / 2.3f);
+						effect.mask[my * maskWidth + mx] = (uint8)(255 * Smooth((1.0f - rim) / 0.34f));
+					}
+				}
 			}
 		}
 		BBitmap* out = effect.shown;
@@ -436,7 +500,8 @@ private:
 					const int bottom = q[c] * (256 - fx) + q[c + 4] * fx;
 					pixel[c] = (uint8)((top * (256 - fy) + bottom * fy) >> 16);
 				}
-				pixel[3] = (uint8)((edgeX[ox] * (int)(edgeY * 255)) / 255);
+				pixel[3] = effect.mask != NULL ? effect.mask[oy * outWidth + ox]
+					: (uint8)((edgeX[ox] * (int)(edgeY * 255)) / 255);
 			}
 		}
 		free(shift);
@@ -450,6 +515,9 @@ private:
 	int32 fStrength;
 	bigtime_t fNextStart;
 	int32 fQuality;
+	int32 fStart;			// 0: by themselves, 1, 2 or 3: at a press of the left, the right or either button
+	bool fPressWanted;		// a press that has not begun its patch yet
+	BPoint fPressAt;
 	int fSlow;				// how many steps lower the resolution is for frames taking long
 	float fWarpAverage;		// microseconds the frames take
 	bigtime_t fWarpChanged;

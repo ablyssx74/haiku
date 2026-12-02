@@ -330,10 +330,14 @@ SnakeThemesView::_FillMediaMenu()
 	BMenu* menu = fMediaField->Menu();
 	while (menu->CountItems() > 0)
 		delete menu->RemoveItem((int32)0);
-	std::vector<std::string> signatures = { kSuperMusicSignature, kMediaPlayerSignature };
-	for (const char* type : { "audio/mpeg", "audio/x-wav", "audio/x-flac", "audio/ogg", "audio/x-vorbis" }) {
+	// (no C++11 here: the 32-bit build is made with gcc 2)
+	static const char* const kAudioTypes[] = { "audio/mpeg", "audio/x-wav", "audio/x-flac", "audio/ogg", "audio/x-vorbis" };
+	std::vector<std::string> signatures;
+	signatures.push_back(kSuperMusicSignature);
+	signatures.push_back(kMediaPlayerSignature);
+	for (int32 type = 0; type < 5; type++) {
 		BMessage apps;
-		if (BMimeType(type).GetSupportingApps(&apps) != B_OK)
+		if (BMimeType(kAudioTypes[type]).GetSupportingApps(&apps) != B_OK)
 			continue;
 		const char* signature = NULL;
 		for (int32 i = 0; apps.FindString("applications", i, &signature) == B_OK; i++)
@@ -346,18 +350,19 @@ SnakeThemesView::_FillMediaMenu()
 		current = be_roster->FindApp(kSuperMusicSignature, &ref) == B_OK ? kSuperMusicSignature : kMediaPlayerSignature;
 	signatures.push_back(current);
 	std::map<std::string, std::string> byName;	// (a program listed twice, or installed twice, shows once)
-	for (const std::string& signature : signatures) {
+	for (size_t i = 0; i < signatures.size(); i++) {
+		const std::string& signature = signatures[i];
 		if (be_roster->FindApp(signature.c_str(), &ref) != B_OK)
 			continue;
 		if (byName.count(ref.name) == 0 || strcasecmp(signature.c_str(), current.c_str()) == 0)
 			byName[ref.name] = signature;
 	}
-	for (const auto& app : byName) {
+	for (std::map<std::string, std::string>::const_iterator app = byName.begin(); app != byName.end(); ++app) {
 		BMessage* message = new BMessage(kPickMedia);
-		message->AddString("signature", app.second.c_str());
-		BMenuItem* item = new BMenuItem(app.first.c_str(), message);
+		message->AddString("signature", app->second.c_str());
+		BMenuItem* item = new BMenuItem(app->first.c_str(), message);
 		menu->AddItem(item);
-		if (strcasecmp(app.second.c_str(), current.c_str()) == 0)
+		if (strcasecmp(app->second.c_str(), current.c_str()) == 0)
 			item->SetMarked(true);
 	}
 	menu->AddSeparatorItem();

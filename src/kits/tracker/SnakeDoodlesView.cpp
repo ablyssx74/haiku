@@ -249,6 +249,16 @@ SnakeDoodlesView::SnakeDoodlesView()
 	fDistortQualityField = new BMenuField("distort quality", B_TRANSLATE("Quality:"), qualities);
 	fDistortQualityField->SetToolTip(B_TRANSLATE("Automatic: as fine as the computer allows, coarser for large patches or when the\n"
 		"frames take long. High: always whole, which can slow the Desktop. Medium and Low: fixed, and light."));
+	BPopUpMenu* starts = new BPopUpMenu("distort start");
+	const char* const startNames[4] = { B_TRANSLATE("By itself"), B_TRANSLATE("Left mouse button"),
+		B_TRANSLATE("Right mouse button"), B_TRANSLATE("Left or right mouse button") };
+	for (int i = 0; i < 4; i++)
+		starts->AddItem(new BMenuItem(startNames[i], new BMessage(kSlid)));
+	starts->ItemAt(0)->SetMarked(true);
+	fDistortStartField = new BMenuField("distort start", B_TRANSLATE("Starts:"), starts);
+	fDistortStartField->SetToolTip(B_TRANSLATE("By itself: patches begin now and then. Mouse button: a patch begins\n"
+		"only when that button (or either) is pressed on the Desktop where no icon is, at the pointer, and the\n"
+		"ripple spreads from there."));
 	BView* distort = new BView("distort options", 0);
 	BLayoutBuilder::Grid<>(distort, B_USE_SMALL_SPACING, 0)
 		.Add(fDistortCount, 0, 0)
@@ -263,6 +273,7 @@ SnakeDoodlesView::SnakeDoodlesView()
 		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING)
 			.Add(fDistortField)
 			.Add(fDistortQualityField)
+			.Add(fDistortStartField)
 			.AddGlue()
 			.End()
 		.Add(distort)
@@ -340,6 +351,7 @@ SnakeDoodlesView::AttachedToWindow()
 	fDistortStrength->SetTarget(this);
 	fDistortField->Menu()->SetTargetForItems(this);
 	fDistortQualityField->Menu()->SetTargetForItems(this);
+	fDistortStartField->Menu()->SetTargetForItems(this);
 	BControl* const walkers[7] = { fWalkCount, fWalkSize, fWalkSpeed, fWalkLooks, fWalkPeeks, fWalkSleeps, fWalkHides };
 	for (int i = 0; i < 7; i++)
 		walkers[i]->SetTarget(this);
@@ -648,6 +660,7 @@ SnakeDoodlesView::_Show()
 	for (int i = 0; i < 4; i++)
 		fDistortField->Menu()->ItemAt(i)->SetMarked((options.distortKinds & (1 << i)) != 0);
 	fDistortQualityField->Menu()->ItemAt(options.distortQuality)->SetMarked(true);
+	fDistortStartField->Menu()->ItemAt(options.distortStart)->SetMarked(true);
 	fDistortCount->SetValue(options.distortCount);
 	fDistortSize->SetValue(options.distortSize);
 	fDistortSpeed->SetValue(options.distortSpeed);
@@ -926,6 +939,10 @@ SnakeDoodlesView::_Save()
 	{
 		BMenuItem* quality = fDistortQualityField->Menu()->FindMarked();
 		options.distortQuality = quality != NULL ? fDistortQualityField->Menu()->IndexOf(quality) : 0;
+	}
+	{
+		BMenuItem* start = fDistortStartField->Menu()->FindMarked();
+		options.distortStart = start != NULL ? fDistortStartField->Menu()->IndexOf(start) : 0;
 	}
 	options.distortCount = fDistortCount->Value();
 	options.distortSize = fDistortSize->Value();

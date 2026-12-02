@@ -91,6 +91,9 @@ void
 DesktopPoseView::MouseDown(BPoint where)
 {
 	BMessage* message = Window() != NULL ? Window()->CurrentMessage() : NULL;
+	// (Wallpaper Distort, when it is set to begin at a press: where no icon is, the press is also what starts a patch)
+	if (!IsFilePanel() && message != NULL && FindPose(where) == NULL)
+		fAnimation.DistortPress(where, message->GetInt32("buttons", 0));
 	if (!IsFilePanel() && message != NULL && message->GetInt32("buttons", 0) == B_PRIMARY_MOUSE_BUTTON
 		&& (modifiers() & (B_SHIFT_KEY | B_COMMAND_KEY | B_CONTROL_KEY | B_OPTION_KEY)) == 0
 		&& fAnimation.Grab(this, where, FindPose(where) != NULL)) {

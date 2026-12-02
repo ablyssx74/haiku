@@ -87,6 +87,7 @@ private:
 	BTab* fDoodlesTab;			// kept for when the tabs come up again
 	BTab* fDistortTab;
 	BMenuField* fDistortQualityField;
+	BMenuField* fDistortStartField;	// by itself, or at a press of the left or the right button
 	BSlider* fDistortCount;
 	BSlider* fDistortSize;
 	BSlider* fDistortSpeed;
