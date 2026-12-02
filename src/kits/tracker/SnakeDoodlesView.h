@@ -66,6 +66,7 @@ private:
 	BMenuField* fLandField;		// where flying things can land: any of the three
 	BCheckBox* fSceneBox;
 	BCheckBox* fInteractBox;
+	BCheckBox* fContrailBox;
 	BButton* fGetMapButton;		// fetches the recognition package, when it is not there
 	bool fCouldUnderstand;
 	BSlider* fWays[6];		// birds' and clouds' left or right, down or up, away or nearer

@@ -113,19 +113,19 @@ public:
 			shadows(1),
 			birdCount(1),
 			cloudCount(-1),
-			birdSpeed(68),
+			birdSpeed(208),
 			cloudSpeed(94),
 			shadowStrength(17),
 			perching(1),
 			perchWindows(1),
 			perchDock(0),
-			birdX(2),
-			birdY(-1),
-			birdZ(100),
+			birdX(-7),
+			birdY(10),
+			birdZ(93),
 			cloudX(100),
 			cloudY(0),
 			cloudZ(0),
-			birdSize(133),
+			birdSize(138),
 			cloudSize(101),
 			birdCreature(0),
 			understand(1),
@@ -146,7 +146,8 @@ public:
 			distortSpeed(100),
 			distortStrength(60),
 			distortOn(0),
-			distortQuality(0)
+			distortQuality(0),
+			contrails(1)
 		{
 			// (the choices that suit most: the dog, hare, frog, turtle, panda, swan, duck, fish and snowman are there, small as
 			// they would be far off; Fetch and the elephant are not until asked for)
@@ -213,6 +214,7 @@ public:
 		int32 distortStrength;
 		int32 distortOn;		// Wallpaper Distort is switched on (its kinds are chosen apart)
 		int32 distortQuality;	// 0: as the work allows, 1 high, 2 medium, 3 low
+		int32 contrails;		// planes leave contrails
 		// how many of each flying kind (as kBirds' order: birds, doves, cardinals, butterflies, UFO, plane, paper plane); below 0:
 		// as birdCount says
 		int32 flyCount[7];
@@ -735,8 +737,10 @@ public:
 				Drift(piece, kind, bounds, passed, step);
 			if (!kind.walks && !piece.held && piece.phase == kFlying && piece.shown.IsValid())
 				ApplyNudge(piece, passed, bounds);
+			if ((kind.creature == kPlane || kind.creature == kPaperPlane) && !kind.walks)
+				AimFlyer(piece, kind, passed);
 			changed.Include(piece.shown);
-			if (kind.creature == kPlane && !kind.walks)
+			if (kind.creature == kPlane && !kind.walks && fOptions.contrails != 0)
 				AddContrail(piece, passed, changed);
 			if (kind.gait == kGaitSwim && piece.shown.IsValid()) {
 				const float more = WaterMargin(kind, piece.shown.Width());
@@ -816,7 +820,7 @@ public:
 			else if (fCoverClouds && fKinds[piece.kind].group == kClouds && fSolid != NULL)
 				DrawBehind(view, piece);
 			else
-				view->DrawBitmap(Flying(piece), piece.shown.LeftTop());
+				view->DrawBitmap(FlyingPicture(piece), piece.shown.LeftTop());
 		}
 		for (int i = 0; i < fSplashCount; i++) {
 			if (update.Intersects(SplashRect(fSplashes[i])))
@@ -876,7 +880,7 @@ public:
 				continue;
 			if (kind.group == kClouds && overIcon)
 				continue;
-			const BBitmap* picture = kind.walks ? piece.tilted : piece.phase == kFlying ? Flying(piece)
+			const BBitmap* picture = kind.walks ? piece.tilted : piece.phase == kFlying ? FlyingPicture(piece)
 				: PerchPicture(piece);
 			if (picture == NULL || Opaque(picture, (int)(where.x - piece.shown.left), (int)(where.y - piece.shown.top)) < 40)
 				continue;
@@ -927,7 +931,7 @@ private:
 	// how fast the pointer must be going, in places a second, when something is let go for it to be flung
 	enum { kFlingSpeed = 300 };
 	enum { kMaxKinds = 32, kMaxFrames = 120, kMaxPieces = 200, kLevels = 20, kMostOfAGroup = 40, kCell = 6,
-		kBaseOptions = 46, kOptionCount = kBaseOptions + kWalkers * kWalkerFields, kMostIcons = 64, kMostWindows = 96, kFlatLevels = 24, kPoses = 8, kMostPerched = 4 };
+		kBaseOptions = 47, kOptionCount = kBaseOptions + kWalkers * kWalkerFields, kMostIcons = 64, kMostWindows = 96, kFlatLevels = 24, kPoses = 8, kMostPerched = 4 };
 	enum { kOther, kBirds, kClouds };
 	enum { kFlying, kLanding, kResting, kLeaving, kAway };
 	// the manners of flying off
@@ -1038,6 +1042,11 @@ private:
 		float tilt;			// the slope it stands at, in radians (down to the right: above 0)
 		BBitmap* tilted;	// its picture turned to that slope
 		BPoint flyFrom;		// a swimmer flying away: where it took off; one dropped: where its feet are
+		float heading;		// a plane: the angle it points at, from level, clockwise (smoothed)
+		BPoint prevMiddle;	// ... where its middle was a moment ago, to tell its way
+		bool aimed;
+		BBitmap* turned;	// ... its picture turned to its way, when it is
+		bool turnedOn;
 		float jump;			// a surfer in the air: how far through its jump, 0 to 1 (0: on the water)
 		int jumpKind;		// ... 0: over a wave it met, 1: a flip off the water's end, to turn back
 		float nextTrick;	// ... seconds to its next jump on the way
@@ -1111,7 +1120,7 @@ private:
 			"show_cardinal", "show_butterfly", "show_ufo", "show_plane", "show_paper_plane", "interact",
 			"distort_kinds", "distort_count", "distort_size", "distort_speed", "distort_strength",
 			"count_birds", "count_doves", "count_cardinals", "count_butterflies", "count_ufo", "count_plane", "count_paper_plane",
-			"distort_on", "distort_quality",
+			"distort_on", "distort_quality", "contrails",
 			// the walkers', in the order of kShow...
 			"show_dog", "dog_count", "dog_size", "dog_speed", "dog_looks", "dog_peeks", "dog_where", "dog_sleeps", "dog_hides",
 			"show_hare", "hare_count", "hare_size", "hare_speed", "hare_looks", "hare_peeks", "hare_where", "hare_sleeps", "hare_hides",
@@ -1146,7 +1155,7 @@ private:
 			&options.showPaperPlane, &options.interact, &options.distortKinds, &options.distortCount,
 			&options.distortSize, &options.distortSpeed, &options.distortStrength, &options.flyCount[0], &options.flyCount[1],
 			&options.flyCount[2], &options.flyCount[3], &options.flyCount[4], &options.flyCount[5], &options.flyCount[6],
-			&options.distortOn, &options.distortQuality };
+			&options.distortOn, &options.distortQuality, &options.contrails };
 		return values[i];
 	}
 
@@ -1363,6 +1372,91 @@ private:
 	BBitmap* Flying(Piece& piece)
 	{
 		return Faded(piece, Wings(piece));
+	}
+
+	// the picture to draw: turned to the way a plane flies, when it is
+	BBitmap* FlyingPicture(Piece& piece)
+	{
+		return piece.turnedOn && piece.turned != NULL ? piece.turned : Flying(piece);
+	}
+
+	// A plane points the way it flies: the angle of its way is taken from where its middle was a moment ago (an angle a plane
+	// can fly at: never more than 55 degrees up or down), eased towards, and its picture turned to it, about its middle.
+	void AimFlyer(Piece& piece, const Kind& kind, float passed)
+	{
+		piece.turnedOn = false;
+		if (piece.phase != kFlying || piece.held || !piece.shown.IsValid()) {
+			piece.aimed = false;
+			return;
+		}
+		const BPoint middle = Middle(piece.shown);
+		const float dx = middle.x - piece.prevMiddle.x, dy = middle.y - piece.prevMiddle.y;
+		const bool known = piece.aimed && hypotf(dx, dy) < 200;
+		piece.prevMiddle = middle;
+		piece.aimed = true;
+		if (known && hypotf(dx, dy) > 0.3f) {
+			// (the nose is on the side it heads to, mirrored or not: the angle is of the way, from level)
+			const float nose = kind.turns ? (piece.right ? 1.0f : -1.0f) : 1.0f;
+			const float way = max_c(-0.96f, min_c(0.96f, atan2f(dy, fabsf(dx))));
+			piece.heading += (nose * way - piece.heading) * min_c(1.0f, passed * 4.0f);
+		} else if (!known)
+			piece.heading = 0;
+		if (fabsf(piece.heading) < 0.03f)
+			return;
+		BBitmap* source = Flying(piece);
+		if (source == NULL)
+			return;
+		const int w = source->Bounds().IntegerWidth() + 1, h = source->Bounds().IntegerHeight() + 1;
+		const float c = cosf(piece.heading), n = sinf(piece.heading);
+		const int outW = (int)ceilf(fabsf(w * c) + fabsf(h * n)) + 2, outH = (int)ceilf(fabsf(w * n) + fabsf(h * c)) + 2;
+		if (piece.turned == NULL || piece.turned->Bounds().IntegerWidth() + 1 != outW
+			|| piece.turned->Bounds().IntegerHeight() + 1 != outH) {
+			delete piece.turned;
+			piece.turned = new BBitmap(BRect(0, 0, outW - 1, outH - 1), B_RGBA32);
+			if (piece.turned->InitCheck() != B_OK) {
+				delete piece.turned;
+				piece.turned = NULL;
+				return;
+			}
+		}
+		const uint8* in = (const uint8*)source->Bits();
+		const int inRow = source->BytesPerRow();
+		for (int y = 0; y < outH; y++) {
+			uint8* out = (uint8*)piece.turned->Bits() + y * piece.turned->BytesPerRow();
+			const float oy = y + 0.5f - outH / 2.0f;
+			for (int x = 0; x < outW; x++, out += 4) {
+				const float ox = x + 0.5f - outW / 2.0f;
+				const float u = ox * c + oy * n + w / 2.0f - 0.5f, v = -ox * n + oy * c + h / 2.0f - 0.5f;
+				out[0] = out[1] = out[2] = out[3] = 0;
+				if (u < -0.5f || v < -0.5f || u > w - 0.5f || v > h - 0.5f)
+					continue;
+				const int u0 = (int)floorf(u), v0 = (int)floorf(v);
+				const float fu = u - u0, fv = v - v0;
+				float sum[4] = { 0, 0, 0, 0 };
+				for (int j = 0; j < 2; j++) {
+					for (int i = 0; i < 2; i++) {
+						const int px = u0 + i, py = v0 + j;
+						if (px < 0 || py < 0 || px >= w || py >= h)
+							continue;
+						const uint8* p = in + py * inRow + px * 4;
+						const float weight = (i != 0 ? fu : 1 - fu) * (j != 0 ? fv : 1 - fv), alpha = p[3] / 255.0f;
+						sum[0] += p[0] * alpha * weight;
+						sum[1] += p[1] * alpha * weight;
+						sum[2] += p[2] * alpha * weight;
+						sum[3] += alpha * weight;
+					}
+				}
+				if (sum[3] > 0.003f) {
+					out[0] = (uint8)min_c(255.0f, sum[0] / sum[3] + 0.5f);
+					out[1] = (uint8)min_c(255.0f, sum[1] / sum[3] + 0.5f);
+					out[2] = (uint8)min_c(255.0f, sum[2] / sum[3] + 0.5f);
+					out[3] = (uint8)min_c(255.0f, sum[3] * 255.0f + 0.5f);
+				}
+			}
+		}
+		const float left = floorf(middle.x - outW / 2.0f), top = floorf(middle.y - outH / 2.0f);
+		piece.shown.Set(left, top, left + outW - 1, top + outH - 1);
+		piece.turnedOn = true;
 	}
 
 	BBitmap* Wings(const Piece& piece)
@@ -3433,14 +3527,15 @@ private:
 			piece.trailLast = middle;
 			return;
 		}
-		const float scale = max_c(0.6f, min_c(2.0f, piece.shown.Width() / 90.0f));
+		const float planeWidth = fKinds[piece.kind].width[piece.level];
+		const float scale = max_c(0.6f, min_c(2.0f, planeWidth / 90.0f));
 		const float spacing = 7 * scale;
 		const float dx = middle.x - piece.trailLast.x, dy = middle.y - piece.trailLast.y;
 		const float moved = hypotf(dx, dy);
 		if (moved < spacing)
 			return;
 		// (from its tail: behind the middle, along its way; a puff each spacing of the way)
-		const float back = piece.shown.Width() * 0.4f / moved;
+		const float back = planeWidth * 0.4f / moved;
 		const int puffs = (int)(moved / spacing);
 		for (int k = 1; k <= puffs; k++) {
 			const float along = (float)k / puffs;
@@ -3467,7 +3562,7 @@ private:
 		if (piece.trailCount < 1 || !piece.trailRect.IsValid() || !update.Intersects(piece.trailRect))
 			return;
 		MakePuffs();
-		const float scale = max_c(0.6f, min_c(2.0f, piece.shown.IsValid() ? piece.shown.Width() / 90.0f : 1.0f));
+		const float scale = max_c(0.6f, min_c(2.0f, fKinds[piece.kind].width[piece.level] / 90.0f));
 		for (int i = 0; i < piece.trailCount; i++) {
 			const float age = piece.trailAge[i] / kContrailLife;
 			const float seed = piece.trailSeed[i];
@@ -4469,6 +4564,7 @@ private:
 		for (int i = 0; i < fPieceCount; i++) {
 			delete fPieces[i].shadow;
 			delete fPieces[i].tilted;
+			delete fPieces[i].turned;
 		}
 		fPieceCount = 0;
 		fSplashCount = 0;
@@ -4630,6 +4726,10 @@ private:
 				piece.shade = BRect();
 				piece.shadow = NULL;
 				piece.tilted = NULL;
+				piece.turned = NULL;
+				piece.turnedOn = false;
+				piece.aimed = false;
+				piece.heading = 0;
 				piece.tilt = 0;
 				piece.level = 0;
 				piece.size = 0;

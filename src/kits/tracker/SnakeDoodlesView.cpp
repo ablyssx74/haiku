@@ -162,6 +162,8 @@ SnakeDoodlesView::SnakeDoodlesView()
 	fCloudSpeed = Slider("cloud speed", 10, 300, kSlid);
 	fSceneBox = new BCheckBox("scene map", B_TRANSLATE("Doodles interact with the wallpaper"),
 		new BMessage(kSwitched));
+	fContrailBox = new BCheckBox("contrails", B_TRANSLATE("Airplanes leave contrails"), new BMessage(kSwitched));
+	fContrailBox->SetToolTip(B_TRANSLATE("The plane draws a trail of cotton puffs behind it, which swell and thin out."));
 	fInteractBox = new BCheckBox("interact", B_TRANSLATE("Doodles react to each other"), new BMessage(kSwitched));
 	fInteractBox->SetToolTip(B_TRANSLATE("The dog joins Fetch, the hare and the frog run from the dog, everything runs from the\n"
 		"snowman, birds startle animals and are pushed aside by aircraft, a UFO beams up a walker now and\n"
@@ -289,7 +291,8 @@ SnakeDoodlesView::SnakeDoodlesView()
 			.Add(fGetMapButton)
 			.AddGlue()
 			.End()
-		.Add(fInteractBox);
+		.Add(fInteractBox)
+		.Add(fContrailBox);
 	BLayoutBuilder::Group<>(fDoodlesPane, B_VERTICAL, 0)
 		.Add(fOptions);
 	BLayoutBuilder::Group<>(fHost, B_VERTICAL, 0)
@@ -325,9 +328,9 @@ void
 SnakeDoodlesView::AttachedToWindow()
 {
 	BGroupView::AttachedToWindow();
-	BControl* const controls[15] = { fInteractBox, fSceneBox, fBirdSize, fCloudSize, fBirdCount,
+	BControl* const controls[16] = { fContrailBox, fInteractBox, fSceneBox, fBirdSize, fCloudSize, fBirdCount,
 		fBirdSpeed, fCloudCount, fCloudSpeed, fShadowStrength, fWays[0], fWays[1], fWays[2], fWays[3], fWays[4], fWays[5] };
-	for (int i = 0; i < 15; i++)
+	for (int i = 0; i < 16; i++)
 		controls[i]->SetTarget(this);
 	fGetMapButton->SetTarget(this);
 	fCreditsButton->SetTarget(this);
@@ -617,6 +620,7 @@ SnakeDoodlesView::_Show()
 		fLandField->Menu()->ItemAt(i)->SetMarked(landing[i] != 0);
 	fSceneBox->SetValue(options.understand != 0 && SnakeAnimation::CanUnderstand());
 	fInteractBox->SetValue(options.interact != 0);
+	fContrailBox->SetValue(options.contrails != 0);
 	const int32 ways[6] = { options.birdX, options.birdY, options.birdZ, options.cloudX, options.cloudY, options.cloudZ };
 	for (int i = 0; i < 6; i++)
 		fWays[i]->SetValue(ways[i]);
@@ -896,6 +900,7 @@ SnakeDoodlesView::_Save()
 	SnakeAnimation::Options before;
 	SnakeAnimation::Current(&before);
 	options.interact = fInteractBox->Value() != 0;
+	options.contrails = fContrailBox->Value() != 0;
 	options.understand = fSceneBox->IsEnabled() ? fSceneBox->Value() != 0 : before.understand;
 	options.birdX = fWays[0]->Value();
 	options.birdY = fWays[1]->Value();
