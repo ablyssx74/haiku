@@ -1,8 +1,12 @@
-# snaketracker 1.0.88
+# snaketracker 1.0.89
 
 Tracker, Deskbar and menus with the hDesktop "snake trail" look.
 
 ## What's new
+**The rest**
+- **The update window shows what changed.** When a newer version is out, the window that offers it now has a box with the release's notes (the newest section of what is on its GitHub page), the size of the download and a **Show on GitHub** button, before it asks whether to download; the checksum check and the install are as before. It works for updates **from** this version on: 1.0.88 still shows the plain question.
+
+Since 1.0.88 (if you skipped it):
 **Themes in the Deskbar** (64-bit)
 - **Windows maximize to the theme's bars.** A maximized window now stops at the theme's taskbar (and at the QNX shelf on the right) instead of running under them, filling the room they leave with the window frame's borders and no gap, as it does with hDesktop's themes; zoomed again, it goes back to the size it had. It is left alone while a mouse button is held, so dragging and resizing are not interfered with. (Windows programs that run under Wine ask hDesktop how much room there is and are not covered yet.)
 - **A CD Player app menu** in the Themes tab for the QNX themes: the programs that open music (SuperMusicThingy and MediaPlayer among them), and **Select…** for any other program with a signature. The QNX shelf's CD Player controls the one chosen.
@@ -402,9 +406,9 @@ Since 1.0.17 (if you skipped it):
 - **Flat selector.** The selector is a single flat colour inside the outline. The light top edge and dark bottom edge are still available: turn off **Tracker preferences > Windows > Flat menu selector** to bring them back. The setting applies to Tracker and Deskbar menus, to every program's menus when SnakeControlLook is the control look, to menu bar titles and to the seam between submenu windows. hDesktop can override it with its `nav_snake_flat` setting while it runs.
 
 ## Tested
-On old Haiku (hrev60531), with a test build of the same source: Wallpaper Distort started by the left, the right or either mouse button and its round patches, windows maximized in the QNX theme and the XP and 11 style themes stop at the bars, and the CD Player menu in the Themes tab chooses the program. The update window opened when run for a newer version (the server's own check was pointed at a version file on another machine; with a version number over 99 it asked for a release that does not exist, which is the fix above). The packages were checked, not run on RenkuOS or on 32-bit Haiku (the themes are 64-bit only).
+On old Haiku (hrev60531), with a test build of the same source: the update window with the box of notes, run for 1.0.88 on its real GitHub release (the notes, the size, the buttons). The packages were checked, not run on RenkuOS or on 32-bit Haiku.
 
 ## Install
-Two SnakeTracker packages are attached: `snaketracker-1.0.88-1-x86_64.hpkg` for 64-bit Haiku and RenkuOS and `snaketracker-1.0.88-1-x86_gcc2.hpkg` for 32-bit Haiku (gcc 2 / hybrid). Download the one for your system and install it **for the whole system**, not for "home". A home install is silently ignored, because the file that tells Haiku to start the new Tracker and Deskbar is only read from the system location.
+Two SnakeTracker packages are attached: `snaketracker-1.0.89-1-x86_64.hpkg` for 64-bit Haiku and RenkuOS and `snaketracker-1.0.89-1-x86_gcc2.hpkg` for 32-bit Haiku (gcc 2 / hybrid). Download the one for your system and install it **for the whole system**, not for "home". A home install is silently ignored, because the file that tells Haiku to start the new Tracker and Deskbar is only read from the system location.
 
 The optional package `snaketracker_scenemap-1.0.86-1-x86_64.hpkg` (64-bit only, 22 MB, unchanged, with the 1.0.86 release; the settings' "Get the recognition package" button fetches it) is what recognizes what is in the wallpaper: install it too, for the whole system, if you want the doodles to walk on the ground, float on water and go behind people and buildings. It needs the `opencv` package and runs for about a second each time the wallpaper changes, then ends. The network inside it is PP-MobileSeg from PaddleSeg (Apache License 2.0), trained on the ADE20K scene collection; see that collection's terms of use for yours.
