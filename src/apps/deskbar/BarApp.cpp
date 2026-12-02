@@ -61,6 +61,7 @@ All rights reserved.
 #include <DeskbarPrivate.h>
 #include <RosterPrivate.h>
 #include "SnakeSelector.h"
+#include "SnakeShell.h"
 #include "tracker_private.h"
 
 #include "BarMenuBar.h"
@@ -101,6 +102,25 @@ main()
 }
 
 
+// The Deskbar's tray, for the shell themes: they draw its items' pictures in their own taskbar (SnakeShell.cpp)
+BView*
+SnakeShellTrayView()
+{
+	TBarApp* app = dynamic_cast<TBarApp*>(be_app);
+	if (app == NULL || app->BarView() == NULL)
+		return NULL;
+	return app->BarView()->ReplicantTray();
+}
+
+
+BWindow*
+SnakeShellBarWindow()
+{
+	TBarApp* app = dynamic_cast<TBarApp*>(be_app);
+	return app != NULL ? app->BarView()->Window() : NULL;
+}
+
+
 TBarApp::TBarApp()
 	:
 	BServer(kDeskbarSignature, true, NULL),
@@ -116,6 +136,9 @@ TBarApp::TBarApp()
 	fBarView = fBarWindow->BarView();
 
 	be_roster->StartWatching(this);
+
+	// the shell themes (QNX, XP style, 11 style), when one is chosen and hDesktop is not running
+	SnakeShellStart();
 
 	gLocalizedNamePreferred
 		= BLocaleRoster::Default()->IsFilesystemTranslationPreferred();
@@ -195,6 +218,7 @@ TBarApp::QuitRequested()
 	}
 
 	// system quitting, call inherited to notify all loopers
+	SnakeShellStop();
 	fBarWindow->SaveSettings();
 	BApplication::QuitRequested();
 	return true;

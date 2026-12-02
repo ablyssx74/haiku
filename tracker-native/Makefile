@@ -91,7 +91,7 @@ DESK := $(TOP)/src/apps/deskbar
 DESK_SRCS := BarApp BarMenuBar BarMenuTitle BarView BarWindow DeskbarMenu DeskbarUtils ExpandoMenuBar \
   InlineScrollView PreferencesWindow ScreenCornerSelector HeaderIcon ShowHideMenuItem StatusView StatusViewShelf \
   TeamMenu TeamMenuItem TimeView TruncatableMenuItem WindowMenu WindowMenuItem ResourceSet Switcher \
-  CalendarMenuWindow SnakeCorners SnakeWallpaperPanel
+  CalendarMenuWindow SnakeCorners SnakeWallpaperPanel $(if $(GCC2),,SnakeShell)
 DESK_OBJS := $(addprefix $(OUT)/deskbar/,$(addsuffix .o,$(DESK_SRCS)))
 DESK_FLAGS := -DDB_ADDONS -D_INCLUDES_CLASS_DEVICE_MAP=1 -D_SUPPORTS_RESOURCES=1 \
   -D_SUPPORTS_FEATURE_SCRIPTING=1 -D_SHOW_CALENDAR_MENU_WINDOW=1 -DMOUNT_MENU_IN_DESKBAR=1 \
@@ -101,6 +101,11 @@ $(OUT)/deskbar/%.o: $(DESK)/%.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(DESK_FLAGS) -c $< -o $@
 
+# the shell themes (hDesktop's code, in shell/) need C++17, and the pictures they load the translators
+$(OUT)/deskbar/SnakeShell.o: $(DESK)/SnakeShell.cpp $(wildcard $(DESK)/shell/*.h) $(DESK)/SnakeShellHost.h
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(DESK_FLAGS) -std=gnu++17 -I$(DEV)/headers/private/interface -I$(DEV)/headers/private/shared -c $< -o $@
+
 $(OUT)/Deskbar.rsrc: $(DESK)/Deskbar.rdef $(DESK)/icons.rdef
 	@mkdir -p $(OUT)
 	cpp -P $(DESK)/Deskbar.rdef > $(OUT)/Deskbar.pp.rdef
@@ -108,7 +113,7 @@ $(OUT)/Deskbar.rsrc: $(DESK)/Deskbar.rdef $(DESK)/icons.rdef
 	rc -o $@ $(OUT)/Deskbar.pp.rdef $(OUT)/icons.pp.rdef
 
 $(OUT)/Deskbar: $(DESK_OBJS) $(OUT)/Deskbar.rsrc $(OUT)/libtracker.so
-	$(CXX) -o $@ $(DESK_OBJS) -L$(OUT) -ltracker -lbe -llocalestub -lshared $(CXXLIBS) -L$(DEV)/lib
+	$(CXX) -o $@ $(DESK_OBJS) -L$(OUT) -ltracker -lbe -llocalestub -lshared $(if $(GCC2),,-ltranslation) $(CXXLIBS) -L$(DEV)/lib
 	xres -o $@ $(OUT)/Deskbar.rsrc
 	mimeset -f $@ >/dev/null 2>&1 || true
 
