@@ -674,13 +674,15 @@ public:
 			else
 				Drift(piece, kind, bounds, passed, step);
 			if (!kind.walks && !piece.held && piece.phase == kFlying && piece.shown.IsValid())
-				ApplyNudge(piece, passed);
+				ApplyNudge(piece, passed, bounds);
 			changed.Include(piece.shown);
 			if (kind.gait == kGaitSwim && piece.shown.IsValid()) {
 				const float more = piece.shown.Width() * 0.35f;
 				changed.Include(piece.shown.InsetByCopy(-more, -more * 0.4f));
 			}
-			if (!piece.shown.IsValid() || !Shadows() || !CastsShadow(kind) || fSolid == NULL)
+			// (no shadow while it is held or flung about: it is not where the shadow would say, and it looks best without)
+			if (!piece.shown.IsValid() || !Shadows() || !CastsShadow(kind) || fSolid == NULL || piece.held || piece.thrown
+				|| piece.flung)
 				continue;
 			if (kind.walks) {
 				// (under its feet, and gone as it goes behind what it walks on; none on water)
@@ -807,16 +809,21 @@ public:
 		return false;
 	}
 
-	void Carry(BPoint where)
+	// (`when`: the time the pointer moved, from the message: the view may be busy, and see several moves at once)
+	void Carry(BPoint where, bigtime_t when = 0)
 	{
 		fCursor = where;
+		if (when <= 0 || when > system_time())
+			when = system_time();
+		if (fTrailCount > 0 && when <= fTrailTime[fTrailCount - 1])
+			when = fTrailTime[fTrailCount - 1] + 1;
 		if (fTrailCount == kTrail) {
 			memmove(fTrailPoint, fTrailPoint + 1, sizeof(BPoint) * (kTrail - 1));
 			memmove(fTrailTime, fTrailTime + 1, sizeof(bigtime_t) * (kTrail - 1));
 			fTrailCount--;
 		}
 		fTrailPoint[fTrailCount] = where;
-		fTrailTime[fTrailCount++] = system_time();
+		fTrailTime[fTrailCount++] = when;
 	}
 
 	// puts down what is carried
@@ -840,6 +847,8 @@ public:
 	}
 
 private:
+	// how fast the pointer must be going, in places a second, when something is let go for it to be flung
+	enum { kFlingSpeed = 300 };
 	enum { kMaxKinds = 32, kMaxFrames = 120, kMaxPieces = 200, kLevels = 20, kMostOfAGroup = 40, kCell = 6,
 		kBaseOptions = 32, kOptionCount = kBaseOptions + kWalkers * kWalkerFields, kMostIcons = 64, kMostWindows = 96, kFlatLevels = 24, kPoses = 8, kMostPerched = 4 };
 	enum { kOther, kBirds, kClouds };
@@ -958,6 +967,7 @@ private:
 		BPoint nudge;		// a flyer pushed aside, and how fast it still is
 		BPoint nudgeV;
 		bool thrown;		// let go with a throw: flying through the air
+		bool flung;			// a flyer let go with a fling: it keeps going, slowing, and comes back to its flight
 		BPoint velocity;
 		float spin;
 		bool ufo;			// a UFO hovering over a walker
@@ -1350,6 +1360,9 @@ private:
 
 	bool CastsShadow(const Kind& kind) const
 	{
+		// (an aircraft flies high: a soft dark patch of its own on the wallpaper looks like a cloud, most of all at the top)
+		if (AirCraft(kind))
+			return false;
 		return (kind.walks ? fOptions.shadowDog : kind.group == kClouds ? fOptions.shadowClouds
 			: fOptions.shadowBirds) > 0;
 	}
@@ -1414,6 +1427,10 @@ private:
 	// the shadow of a piece as it is now, where there is something below and beside it to take it
 	void CastShadow(Piece& piece, const Kind& kind, BRect bounds)
 	{
+		// (a piece that fades in or out, as the clouds do at the ends of their flight, casts as faint a shadow: else the shadow alone is
+		// seen, a dark patch with nothing over it)
+		if (piece.fade < 0.05f)
+			return;
 		const float width = piece.shown.Width() + 1, height = piece.shown.Height() + 1;
 		const float middle = (piece.shown.left + piece.shown.right) / 2 - bounds.left;
 		const float aside = (middle < fSunX ? -1 : 1) * (width * 0.15f + 8);
@@ -1439,7 +1456,7 @@ private:
 			kind.shades[index] = Blurred(kind.pictures[index]);
 		if (!RoomForShadow(piece, kind, (int)width, (int)height))
 			return;
-		const float darkness = Darkness();
+		const float darkness = Darkness() * min_c(1.0f, piece.fade);
 		const uint8* shade = kind.shades[index];
 		for (int y = 0; y < (int)height; y++) {
 			uint8* out = (uint8*)piece.shadow->Bits() + y * piece.shadow->BytesPerRow();
@@ -2840,6 +2857,7 @@ private:
 		piece.ufo = false;
 		piece.carrier = -1;
 		piece.thrown = false;
+		piece.flung = false;
 		piece.chasing = piece.fleeing = -1;
 		piece.nudge = piece.nudgeV = BPoint(0, 0);
 		if (kind.walks) {
@@ -2900,9 +2918,10 @@ private:
 		}
 		// (thrown: it is flung on, and slows)
 		const BPoint v = allowThrow ? ThrowVelocity() : BPoint(0, 0);
-		if (fabsf(v.x) + fabsf(v.y) > 650) {
-			piece.nudgeV = BPoint(v.x * 0.7f, v.y * 0.7f);
+		if (fabsf(v.x) + fabsf(v.y) > kFlingSpeed) {
+			piece.nudgeV = BPoint(v.x * 0.9f, v.y * 0.9f);
 			piece.nudge = BPoint(0, 0);
+			piece.flung = true;
 		}
 	}
 
@@ -2943,13 +2962,13 @@ private:
 	// how fast the pointer was going as it was let go, in places a second (0 if it had stopped)
 	BPoint ThrowVelocity() const
 	{
-		if (fTrailCount < 2 || system_time() - fTrailTime[fTrailCount - 1] > 90000)
+		if (fTrailCount < 2 || system_time() - fTrailTime[fTrailCount - 1] > 150000)
 			return BPoint(0, 0);
 		int first = fTrailCount - 1;
-		while (first > 0 && fTrailTime[fTrailCount - 1] - fTrailTime[first - 1] < 130000)
+		while (first > 0 && fTrailTime[fTrailCount - 1] - fTrailTime[first - 1] < 160000)
 			first--;
 		const float seconds = (fTrailTime[fTrailCount - 1] - fTrailTime[first]) / 1000000.0f;
-		if (seconds < 0.02f)
+		if (seconds < 0.008f)
 			return BPoint(0, 0);
 		float x = (fTrailPoint[fTrailCount - 1].x - fTrailPoint[first].x) / seconds;
 		float y = (fTrailPoint[fTrailCount - 1].y - fTrailPoint[first].y) / seconds;
@@ -3017,15 +3036,16 @@ private:
 		piece.fallSpeed = 0;
 		piece.bounces = 0;
 		piece.thrown = false;
+		piece.velocity = BPoint(0, 0);
 		const BPoint v = allowThrow ? ThrowVelocity() : BPoint(0, 0);
-		if (kind.gait == kGaitSwim && cost >= 5000 && fabsf(v.x) + fabsf(v.y) < 650) {
+		if (kind.gait == kGaitSwim && cost >= 5000 && fabsf(v.x) + fabsf(v.y) < kFlingSpeed) {
 			// not over water: it takes off
 			piece.walk = kFlyingOff;
 			return;
 		}
 		const float target = TrackHeight(tracks[piece.track], piece.along, bounds) + 1;
 		piece.life = max_c(0.0f, target - feet.y);
-		if (fabsf(v.x) + fabsf(v.y) >= 650) {
+		if (fabsf(v.x) + fabsf(v.y) >= kFlingSpeed) {
 			piece.thrown = true;
 			piece.velocity = v;
 			piece.spin = max_c(-9.0f, min_c(9.0f, v.x * 0.006f));
@@ -3106,8 +3126,10 @@ private:
 					if (water)
 						AddSplash(feet.x, ty, width * 0.8f, piece.thrown ? 4 : 1 + (int)(Dice() * 4) % 4);
 				} else {
-					if (water)
+					if (water) {
 						AddSplash(feet.x, ty, width * 0.6f, 0);
+						piece.velocity.x = 0;
+					}
 					piece.thrown = false;
 					piece.walk = kDazed;
 					piece.walkTime = 0;
@@ -3118,9 +3140,25 @@ private:
 			}
 			piece.flyFrom = feet;
 		} else {
-			feet = BPoint(tx, ty);
+			// (flung, it skids on along its line, slowing, and turns the way it goes)
+			float lean = 0;
+			if (fabsf(piece.velocity.x) > 25 && !water) {
+				piece.along += piece.velocity.x * passed / kCell;
+				if (piece.along < 1 || piece.along > track.count - 2) {
+					piece.along = max_c(1.0f, min_c(track.count - 2.0f, piece.along));
+					piece.velocity.x = -piece.velocity.x * 0.5f;
+				}
+				if (Covered(bounds.left + (track.first + piece.along + 0.5f) * kCell,
+						TrackHeight(track, piece.along, bounds)))
+					piece.velocity.x = -piece.velocity.x * 0.5f;
+				piece.velocity.x *= expf(-3.2f * passed);
+				lean = max_c(-0.5f, min_c(0.5f, piece.velocity.x * 0.0007f));
+			} else
+				piece.velocity.x = 0;
+			feet = BPoint(bounds.left + (track.first + piece.along + 0.5f) * kCell,
+				TrackHeight(track, piece.along, bounds) + 1 + (kind.gait == kGaitSwim ? height * 0.07f : 0));
 			const float left = max_c(0.0f, 1 - piece.walkTime / piece.walkStay);
-			piece.tilt = 0.16f * sinf(piece.walkTime * 16) * left;
+			piece.tilt = 0.16f * sinf(piece.walkTime * 16) * left + lean;
 			piece.pose = min_c(fmodf(piece.walkTime, 0.9f) > 0.45f ? 9 : 8, kind.frameCount - 1);
 			if (piece.walkTime > piece.walkStay) {
 				piece.tilt = 0;
@@ -3257,23 +3295,52 @@ private:
 	}
 
 	// a flyer pushed aside moves on a little, and settles back
-	void ApplyNudge(Piece& piece, float passed)
+	void ApplyNudge(Piece& piece, float passed, BRect bounds)
 	{
 		if (piece.nudge.x == 0 && piece.nudge.y == 0 && piece.nudgeV.x == 0 && piece.nudgeV.y == 0)
 			return;
 		piece.nudge.x += piece.nudgeV.x * passed;
 		piece.nudge.y += piece.nudgeV.y * passed;
-		const float slow = powf(0.12f, passed);
+		// (a fling keeps its speed longer, like something in the air, and its piece takes longer to come back)
+		const float slow = powf(piece.flung ? 0.45f : 0.12f, passed);
 		piece.nudgeV.x *= slow;
 		piece.nudgeV.y *= slow;
-		const float back = 1 - min_c(1.0f, passed * 0.6f);
+		const float back = 1 - min_c(1.0f, passed * (piece.flung ? 0.22f : 0.6f));
 		piece.nudge.x *= back;
 		piece.nudge.y *= back;
 		if (fabsf(piece.nudge.x) + fabsf(piece.nudge.y) + fabsf(piece.nudgeV.x) + fabsf(piece.nudgeV.y) < 1) {
 			piece.nudge = piece.nudgeV = BPoint(0, 0);
+			piece.flung = false;
 			return;
 		}
 		piece.shown.OffsetBy(floorf(piece.nudge.x), floorf(piece.nudge.y));
+		if (!piece.flung)
+			return;
+		// flung: it flaps harder, and bounces off the edges of the screen
+		if (fabsf(piece.nudgeV.x) + fabsf(piece.nudgeV.y) > 250)
+			piece.frame++;
+		if (piece.shown.left < bounds.left) {
+			const float over = bounds.left - piece.shown.left;
+			piece.shown.OffsetBy(over, 0);
+			piece.nudge.x += over;
+			piece.nudgeV.x = fabsf(piece.nudgeV.x) * 0.6f;
+		} else if (piece.shown.right > bounds.right) {
+			const float over = piece.shown.right - bounds.right;
+			piece.shown.OffsetBy(-over, 0);
+			piece.nudge.x -= over;
+			piece.nudgeV.x = -fabsf(piece.nudgeV.x) * 0.6f;
+		}
+		if (piece.shown.top < bounds.top) {
+			const float over = bounds.top - piece.shown.top;
+			piece.shown.OffsetBy(0, over);
+			piece.nudge.y += over;
+			piece.nudgeV.y = fabsf(piece.nudgeV.y) * 0.6f;
+		} else if (piece.shown.bottom > bounds.bottom) {
+			const float over = piece.shown.bottom - bounds.bottom;
+			piece.shown.OffsetBy(0, -over);
+			piece.nudge.y -= over;
+			piece.nudgeV.y = -fabsf(piece.nudgeV.y) * 0.6f;
+		}
 	}
 
 	// something splashed on the water: swimmers near look; those very near are startled and swim off
@@ -4099,6 +4166,7 @@ private:
 				piece.fleeTime = 0;
 				piece.nudge = piece.nudgeV = piece.velocity = BPoint(0, 0);
 				piece.thrown = false;
+				piece.flung = false;
 				piece.spin = 0;
 				piece.ufo = false;
 				piece.carrying = false;
@@ -4471,7 +4539,7 @@ private:
 	Splash fSplashes[kMostSplashes];
 	int fSplashCount;
 	int fGrabbed;				// the piece carried by the pointer, or -1
-	enum { kTrail = 8 };
+	enum { kTrail = 16 };
 	BPoint fTrailPoint[kTrail];
 	bigtime_t fTrailTime[kTrail];
 	int fTrailCount;

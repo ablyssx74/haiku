@@ -60,7 +60,10 @@ Slider(const char* name, int32 least, int32 most, uint32 what)
 {
 	BSlider* slider = new BSlider(name, "", new BMessage(what), least, most, B_HORIZONTAL);
 	slider->SetModificationMessage(new BMessage(what));
-	slider->SetExplicitMinSize(BSize(180, B_SIZE_UNSET));
+	// (slim: no hash marks and a thin bar, so that the settings take little room)
+	slider->SetHashMarks(B_HASH_MARKS_NONE);
+	slider->SetBarThickness(4);
+	slider->SetExplicitMinSize(BSize(150, B_SIZE_UNSET));
 	return slider;
 }
 
@@ -167,7 +170,7 @@ SnakeDoodlesView::SnakeDoodlesView()
 
 	// (the choices in two columns, so that the window stays low)
 	BView* birds = new BView("birds", 0);
-	BLayoutBuilder::Grid<>(birds, B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING)
+	BLayoutBuilder::Grid<>(birds, B_USE_SMALL_SPACING, 0)
 		.Add(fBirdCount, 0, 0)
 		.Add(fBirdSize, 1, 0)
 		.Add(fBirdSpeed, 0, 1)
@@ -176,7 +179,7 @@ SnakeDoodlesView::SnakeDoodlesView()
 		.Add(fWays[2], 1, 2)
 		.SetRowWeight(3, 1);
 	BView* walker = new BView("walker options", 0);
-	BLayoutBuilder::Grid<>(walker, B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING)
+	BLayoutBuilder::Grid<>(walker, B_USE_SMALL_SPACING, 0)
 		.Add(fWalkCount, 0, 0)
 		.Add(fWalkSize, 1, 0)
 		.Add(fWalkSpeed, 0, 1)
@@ -184,7 +187,7 @@ SnakeDoodlesView::SnakeDoodlesView()
 		.Add(fWalkPeeks, 0, 2)
 		.Add(fWalkHides, 1, 2)
 		.Add(fWalkSleeps, 0, 3)
-		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING, 1, 3)
+		.AddGroup(B_HORIZONTAL, B_USE_SMALL_SPACING, 1, 3)
 			.Add(fWalkWhereField)
 			.AddGlue()
 			.End()
@@ -194,7 +197,7 @@ SnakeDoodlesView::SnakeDoodlesView()
 	fCreatureCards->AddChild(walker);
 	fCreatureCards->CardLayout()->SetVisibleItem((int32)0);
 	BView* clouds = new BView("clouds", 0);
-	BLayoutBuilder::Grid<>(clouds, B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING)
+	BLayoutBuilder::Grid<>(clouds, B_USE_SMALL_SPACING, 0)
 		.Add(new BStringView("", B_TRANSLATE("Clouds:")), 0, 0, 2)
 		.Add(fCloudCount, 0, 1)
 		.Add(fCloudSize, 1, 1)
@@ -204,39 +207,29 @@ SnakeDoodlesView::SnakeDoodlesView()
 		.Add(fWays[5], 1, 3);
 
 	fOptions = new BGroupView("options", B_VERTICAL);
-	BLayoutBuilder::Group<>(fOptions, B_VERTICAL, B_USE_SMALL_SPACING)
-		.AddGroup(B_HORIZONTAL)
+	BLayoutBuilder::Group<>(fOptions, B_VERTICAL, 2)
+		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING)
 			.Add(fObjectsField)
-			.AddGlue()
-			.End()
-		.AddStrut(B_USE_SMALL_SPACING)
-		.AddGroup(B_HORIZONTAL)
 			.Add(fSettingsField)
 			.AddGlue()
 			.End()
 		.Add(fCreatureCards)
-		.AddStrut(B_USE_SMALL_SPACING)
 		.Add(clouds)
-		.AddStrut(B_USE_SMALL_SPACING)
-		.AddGroup(B_HORIZONTAL)
+		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING)
 			.Add(fLandField)
-			.AddGlue()
-			.End()
-		.AddStrut(B_USE_SMALL_SPACING)
-		.AddGroup(B_HORIZONTAL)
 			.Add(fShadowField)
 			.AddGlue()
 			.End()
 		.Add(fShadowStrength)
-		.Add(fSceneBox)
-		.AddGroup(B_HORIZONTAL)
+		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING)
+			.Add(fSceneBox)
 			.Add(fGetMapButton)
 			.AddGlue()
 			.End()
 		.Add(fInteractBox);
 
-	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_DEFAULT_SPACING)
-		.SetInsets(B_USE_WINDOW_INSETS)
+	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_SMALL_SPACING)
+		.SetInsets(B_USE_SMALL_INSETS)
 		.AddGroup(B_HORIZONTAL)
 			.Add(fEffectField)
 			.Add(help)

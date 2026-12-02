@@ -6,6 +6,7 @@
  *   "align" int32   where the icon sits across the header: 0 left, 1 center, 2 right
  *   "valign" int32  where it sits up and down in it: 0 top, 1 center, 2 bottom
  *   "size" int32    how much of the header the icon fills, in percent (kHeaderLeastSize to 100; 100 fills it)
+ *   "system" bool   the Deskbar shows the logo the system itself has there (see SystemLogoPath), not the snake or a chosen icon
  * The same tab can also give Tracker an icon of its own (an HVIF file kept as snaketracker_tracker_icon.hvif in the settings
  * folder): the Deskbar shows it for Tracker's tab, and hDesktop (if it runs) for Tracker's icon in the dock.
  */
@@ -13,12 +14,17 @@
 #define SNAKE_HEADER_H
 
 
+#include <Bitmap.h>
 #include <Directory.h>
 #include <File.h>
 #include <FindDirectory.h>
 #include <Message.h>
 #include <Path.h>
+#include <Resources.h>
 
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <sys/stat.h>
 
 
@@ -27,6 +33,8 @@ static const char* const kHeaderIconFile = "header_icon.hvif";
 static const char* const kHeaderSourceAttribute = "deskbar:source";
 static const int32 kHeaderMostExtra = 64;
 static const int32 kHeaderLeastSize = 30;
+// (the system's logo may be made larger than its normal size, to look as it does in the stock Deskbar)
+static const int32 kHeaderMostSystemSize = 300;
 enum { kHeaderAlignLeft = 0, kHeaderAlignCenter = 1, kHeaderAlignRight = 2 };
 enum { kHeaderAlignTop = 0, kHeaderAlignMiddle = 1, kHeaderAlignBottom = 2 };
 static const char* const kTrackerIconFile = "snaketracker_tracker_icon.hvif";
@@ -65,8 +73,10 @@ TrackerIconPath(BPath* path)
 
 
 inline void
-ReadHeaderSettings(int32* extra, int32* align, int32* valign = NULL, int32* size = NULL)
+ReadHeaderSettings(int32* extra, int32* align, int32* valign = NULL, int32* size = NULL, bool* system = NULL)
 {
+	if (system != NULL)
+		*system = false;
 	*extra = 0;
 	*align = kHeaderAlignCenter;
 	if (valign != NULL)
@@ -87,13 +97,16 @@ ReadHeaderSettings(int32* extra, int32* align, int32* valign = NULL, int32* size
 		*align = number;
 	if (valign != NULL && saved.FindInt32("valign", &number) == B_OK && number >= 0 && number <= 2)
 		*valign = number;
-	if (size != NULL && saved.FindInt32("size", &number) == B_OK && number >= kHeaderLeastSize && number <= 100)
+	if (size != NULL && saved.FindInt32("size", &number) == B_OK && number >= kHeaderLeastSize && number <= kHeaderMostSystemSize)
 		*size = number;
+	bool flag;
+	if (system != NULL && saved.FindBool("system", &flag) == B_OK)
+		*system = flag;
 }
 
 
 inline void
-WriteHeaderSettings(int32 extra, int32 align, int32 valign = kHeaderAlignMiddle, int32 size = 100)
+WriteHeaderSettings(int32 extra, int32 align, int32 valign = kHeaderAlignMiddle, int32 size = 100, bool system = false)
 {
 	BPath path;
 	if (!HeaderSettingsPath(&path))
@@ -106,7 +119,104 @@ WriteHeaderSettings(int32 extra, int32 align, int32 valign = kHeaderAlignMiddle,
 	settings.AddInt32("align", align);
 	settings.AddInt32("valign", valign);
 	settings.AddInt32("size", size);
+	settings.AddBool("system", system);
 	settings.Flatten(&file);
+}
+
+
+// The logo the system itself has in the Deskbar's header, kept as a file of its own in the Deskbar's settings folder: taken from
+// the Deskbar of the system's package (whatever that system puts there), as the one of this Deskbar has been replaced. It is
+// made when \a make is set and the file is not there or the package is newer. false: there is none.
+inline bool
+SystemLogoPath(BPath* logo, bool make)
+{
+	BPath folder;
+	if (!HeaderIconPath(&folder, make) || folder.GetParent(&folder) != B_OK || logo->SetTo(folder.Path(), "system_logo.hvif") != B_OK)
+		return false;
+	struct stat have;
+	const bool there = stat(logo->Path(), &have) == 0 && have.st_size > 0;
+	if (!make)
+		return there;
+
+	BPath packages;
+	if (find_directory(B_SYSTEM_PACKAGES_DIRECTORY, &packages) != B_OK)
+		return there;
+	BDirectory directory(packages.Path());
+	BEntry entry;
+	BPath package;
+	time_t newest = 0;
+	while (directory.GetNextEntry(&entry) == B_OK) {
+		char name[B_FILE_NAME_LENGTH];
+		entry.GetName(name);
+		const size_t length = strlen(name);
+		if (length < 6 || strcmp(name + length - 5, ".hpkg") != 0 || strchr(name, '\'') != NULL
+			|| (strncmp(name, "haiku-", 6) != 0 && strncmp(name, "renku-", 6) != 0))
+			continue;
+		struct stat st;
+		if (entry.GetStat(&st) == B_OK && st.st_mtime >= newest) {
+			newest = st.st_mtime;
+			entry.GetPath(&package);
+		}
+	}
+	if (package.Path() == NULL || (there && have.st_mtime >= newest))
+		return there;
+
+	BPath temporary;
+	if (folder.Path() == NULL || temporary.SetTo(folder.Path(), "system_logo_tmp") != B_OK || strchr(folder.Path(), '\'') != NULL)
+		return there;
+	char command[B_PATH_NAME_LENGTH * 3];
+	snprintf(command, sizeof(command), "rm -rf '%s'; mkdir -p '%s' && package extract -C '%s' '%s' Deskbar >/dev/null 2>&1",
+		temporary.Path(), temporary.Path(), temporary.Path(), package.Path());
+	bool made = false;
+	if (system(command) == 0) {
+		BPath deskbar(temporary.Path(), "Deskbar");
+		BFile file(deskbar.Path(), B_READ_ONLY);
+		BResources resources;
+		size_t length = 0;
+		if (file.InitCheck() == B_OK && resources.SetTo(&file) == B_OK) {
+			const void* data = resources.LoadResource(B_VECTOR_ICON_TYPE, "R_LeafLogoBitmap", &length);
+			BFile target(logo->Path(), B_CREATE_FILE | B_ERASE_FILE | B_WRITE_ONLY);
+			made = data != NULL && length > 0 && target.InitCheck() == B_OK && target.Write(data, length) == (ssize_t)length;
+		}
+	}
+	snprintf(command, sizeof(command), "rm -rf '%s'", temporary.Path());
+	system(command);
+	return made || there;
+}
+
+
+// A picture without the empty margin round what is drawn in it (the system's logo has a lot at the bottom, and a square that is
+// all of the header leaves nothing to move it by). The picture given is deleted; the caller owns what comes back.
+inline BBitmap*
+TrimmedToArt(BBitmap* bitmap)
+{
+	const int32 width = bitmap->Bounds().IntegerWidth() + 1, height = bitmap->Bounds().IntegerHeight() + 1;
+	const uint8* bits = (const uint8*)bitmap->Bits();
+	const int32 rowBytes = bitmap->BytesPerRow();
+	int32 left = width, right = -1, top = height, bottom = -1;
+	for (int32 y = 0; y < height; y++) {
+		for (int32 x = 0; x < width; x++) {
+			if (bits[y * rowBytes + x * 4 + 3] < 12)
+				continue;
+			if (x < left) left = x;
+			if (x > right) right = x;
+			if (y < top) top = y;
+			if (y > bottom) bottom = y;
+		}
+	}
+	if (right < left || bottom < top || (left == 0 && top == 0 && right == width - 1 && bottom == height - 1))
+		return bitmap;
+	BBitmap* trimmed = new BBitmap(BRect(0, 0, right - left, bottom - top), B_RGBA32);
+	if (trimmed->InitCheck() != B_OK) {
+		delete trimmed;
+		return bitmap;
+	}
+	uint8* out = (uint8*)trimmed->Bits();
+	for (int32 y = top; y <= bottom; y++) {
+		memcpy(out + (y - top) * trimmed->BytesPerRow(), bits + y * rowBytes + left * 4, (right - left + 1) * 4);
+	}
+	delete bitmap;
+	return trimmed;
 }
 
 

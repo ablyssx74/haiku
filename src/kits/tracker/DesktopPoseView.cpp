@@ -127,7 +127,11 @@ void
 DesktopPoseView::MouseMoved(BPoint where, uint32 transit, const BMessage* dragMessage)
 {
 	if (fAnimation.Carrying()) {
-		fAnimation.Carry(where);
+		int64 when = 0;
+		const BMessage* current = Looper() != NULL ? Looper()->CurrentMessage() : NULL;
+		if (current == NULL || current->FindInt64("when", &when) != B_OK)
+			when = 0;
+		fAnimation.Carry(where, when);
 		return;
 	}
 	_inherited::MouseMoved(where, transit, dragMessage);

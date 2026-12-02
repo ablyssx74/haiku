@@ -147,11 +147,15 @@ TBarMenuTitle::DrawContent()
 		int32 size = std::max((int32)fIcon->Bounds().IntegerWidth() + 1,
 			static_cast<TBarApp*>(be_app)->TeamIconSize() + 8) + HeaderExtraHeight();
 		const int32 room = (int32)std::min(frame.Width(), frame.Height()) - 2;
-		if (size > room && room > 0)
+		const bool system = UsesSystemLogo();
+		if (size > room && room > 0 && !system)
 			size = room;
 		// (less of the header, when it was set so: the rest is room to put the icon at the top or the bottom)
-		if (HeaderIconPercent() < 100 && size > 8)
+		if (HeaderIconPercent() != 100 && size > 8 && (HeaderIconPercent() < 100 || system))
 			size = std::max((int32)8, (size * HeaderIconPercent()) / 100);
+		// (the system's logo, made larger, still goes no wider than the header)
+		if (system && size > frame.Width() - 2 && frame.Width() > 10)
+			size = (int32)frame.Width() - 2;
 		const int64 stamp = HeaderIconStamp();
 		if (fLeafIcon == NULL || fLeafIcon->Bounds().IntegerWidth() + 1 != size || fLeafStamp != stamp) {
 			// (the built-in snake, or the vector icon the user chose)

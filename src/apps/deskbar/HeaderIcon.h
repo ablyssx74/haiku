@@ -17,6 +17,8 @@ class BBitmap;
 BBitmap*	HeaderIconBitmap(int32 size);
 // changes whenever the icon does (0 for the built-in one)
 int64		HeaderIconStamp();
+// whether the system's own logo is shown in the header
+bool		UsesSystemLogo();
 // how many pixels taller than usual the header is, and where the icon sits (0 left, 1 center, 2 right)
 int32		HeaderExtraHeight();
 int32		HeaderAlignment();			// across the header

@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -15,6 +16,7 @@
 #include <AppFileInfo.h>
 #include <Bitmap.h>
 #include <Button.h>
+#include <CheckBox.h>
 #include <Catalog.h>
 #include <Entry.h>
 #include <File.h>
@@ -49,6 +51,7 @@ namespace BPrivate {
 
 static const uint32 kMsgChoose = 'hiCs';
 static const uint32 kMsgDefault = 'hiDf';
+static const uint32 kMsgSystemLogo = 'hiSy';
 static const uint32 kMsgHeight = 'hiHt';
 static const uint32 kMsgAlign = 'hiAl';
 static const uint32 kMsgSize = 'hiSz';
@@ -76,6 +79,11 @@ CurrentIcon(int32 size)
 		return NULL;
 	}
 	BPath path;
+	int32 extra, align;
+	bool system = false;
+	ReadHeaderSettings(&extra, &align, NULL, NULL, &system);
+	if (system && SystemLogoPath(&path, false) && SnakeIcons::DrawPictureFile(path.Path(), bitmap))
+		return TrimmedToArt(bitmap);
 	if (HeaderIconPath(&path)) {
 		if (SnakeIcons::DrawPictureFile(path.Path(), bitmap))
 			return bitmap;
@@ -201,7 +209,7 @@ public:
 		StrokeRoundRect(block, 8, 8);
 		if (fBitmap == NULL)
 			return;
-		const float width = fBitmap->Bounds().Width() + 1;
+		const float width = fBitmap->Bounds().Width() + 1, picture = fBitmap->Bounds().Height() + 1;
 		float x;
 		if (fAlign == kHeaderAlignLeft)
 			x = block.left + 6;
@@ -211,11 +219,11 @@ public:
 			x = block.left + floorf((kPreviewWidth - width) / 2);
 		float y;
 		if (fVAlign == kHeaderAlignTop)
-			y = block.top + std::min(floorf((height - width) / 2), 2.0f);
+			y = block.top + std::min(floorf((height - picture) / 2), 2.0f);
 		else if (fVAlign == kHeaderAlignBottom)
-			y = block.bottom - width + 1 - std::min(floorf((height - width) / 2), 2.0f);
+			y = block.bottom - picture + 1 - std::min(floorf((height - picture) / 2), 2.0f);
 		else
-			y = block.top + floorf((height - width) / 2);
+			y = block.top + floorf((height - picture) / 2);
 		SetDrawingMode(B_OP_ALPHA);
 		SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
 		DrawBitmap(fBitmap, BPoint(x, y));
@@ -281,6 +289,7 @@ SnakeHeaderIconView::SnakeHeaderIconView()
 
 	BButton* choose = new BButton("choose", B_TRANSLATE("Choose file" B_UTF8_ELLIPSIS), new BMessage(kMsgChoose));
 	BButton* reset = new BButton("default", B_TRANSLATE("Use default"), new BMessage(kMsgDefault));
+	fSystemLogo = new BCheckBox("system logo", B_TRANSLATE("Use System Logo"), new BMessage(kMsgSystemLogo));
 
 	fHeightLabel = new BStringView("height label", "");
 	fHeight = new BSlider("height", "", new BMessage(kMsgHeight), 0, kHeaderMostExtra, B_HORIZONTAL);
@@ -310,14 +319,18 @@ SnakeHeaderIconView::SnakeHeaderIconView()
 	BMenuField* valign = new BMenuField(B_TRANSLATE("Icon vertical position:"), fVAlignMenu);
 
 	fSizeLabel = new BStringView("size label", "");
-	fSize = new BSlider("size", "", new BMessage(kMsgSize), kHeaderLeastSize, 100, B_HORIZONTAL);
+	fSize = new BSlider("size", "", new BMessage(kMsgSize), kHeaderLeastSize, kHeaderMostSystemSize, B_HORIZONTAL);
 	fSize->SetModificationMessage(new BMessage(kMsgSize));
 	fSize->SetLimitLabels("30%", "100%");
+	fSize->SetHashMarks(B_HASH_MARKS_NONE);
 
 	int32 extra, alignment, vertical, percent;
-	ReadHeaderSettings(&extra, &alignment, &vertical, &percent);
+	bool system;
+	ReadHeaderSettings(&extra, &alignment, &vertical, &percent, &system);
+	fSystemLogo->SetValue(system ? B_CONTROL_ON : B_CONTROL_OFF);
 	fHeight->SetValue(extra);
 	fSize->SetValue(percent);
+	_FitSizeRange();
 	fAlignMenu->ItemAt(alignment)->SetMarked(true);
 	fVAlignMenu->ItemAt(vertical)->SetMarked(true);
 
@@ -354,6 +367,7 @@ SnakeHeaderIconView::SnakeHeaderIconView()
 					.Add(reset)
 					.AddGlue()
 					.End()
+				.Add(fSystemLogo)
 				.AddGlue()
 				.End()
 			.AddGlue()
@@ -465,7 +479,8 @@ SnakeHeaderIconView::_SaveSettings()
 	BMenuItem* marked = fAlignMenu->FindMarked();
 	BMenuItem* verticalMarked = fVAlignMenu->FindMarked();
 	WriteHeaderSettings(fHeight->Value(), marked != NULL ? fAlignMenu->IndexOf(marked) : kHeaderAlignCenter,
-		verticalMarked != NULL ? fVAlignMenu->IndexOf(verticalMarked) : kHeaderAlignMiddle, fSize->Value());
+		verticalMarked != NULL ? fVAlignMenu->IndexOf(verticalMarked) : kHeaderAlignMiddle, fSize->Value(),
+		fSystemLogo->Value() == B_CONTROL_ON);
 	_TellDeskbar();
 }
 
@@ -476,8 +491,11 @@ SnakeHeaderIconView::_Choose(const entry_ref& ref)
 	BPath target;
 	if (!HeaderIconPath(&target, true) || !CopyIcon(ref, target))
 		return;
+	// (a file of the user's is wanted now, not the system's logo)
+	fSystemLogo->SetValue(B_CONTROL_OFF);
+	_FitSizeRange();
+	_SaveSettings();
 	_Update();
-	_TellDeskbar();
 }
 
 
@@ -505,14 +523,49 @@ SnakeHeaderIconView::_UseDefaultTracker()
 }
 
 
+// the checkbox: the logo the system has, or what was there before (the snake or the chosen icon)
+// the icon's size goes up to 100% of the header, and, with the system's logo, much beyond it (to fine tune its look)
+void
+SnakeHeaderIconView::_FitSizeRange()
+{
+	const bool system = fSystemLogo->Value() == B_CONTROL_ON;
+	const int32 most = system ? kHeaderMostSystemSize : 100;
+	char label[16];
+	snprintf(label, sizeof(label), "%d%%", (int)most);
+	fSize->SetLimitLabels("30%", label);
+	fSize->SetLimits(kHeaderLeastSize, most);
+	if (fSize->Value() > most)
+		fSize->SetValue(most);
+}
+
+
+void
+SnakeHeaderIconView::_UseSystemLogo()
+{
+	if (fSystemLogo->Value() == B_CONTROL_ON) {
+		BPath logo;
+		if (!SystemLogoPath(&logo, true)) {
+			fSystemLogo->SetValue(B_CONTROL_OFF);
+			(new BAlert(B_TRANSLATE("System logo"), B_TRANSLATE("The system's logo could not be found."),
+				B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT))->Go(NULL);
+		}
+	}
+	_FitSizeRange();
+	_SaveSettings();
+	_Update();
+}
+
+
 void
 SnakeHeaderIconView::_UseDefault()
 {
 	BPath path;
 	if (HeaderIconPath(&path))
 		BEntry(path.Path()).Remove();
+	fSystemLogo->SetValue(B_CONTROL_OFF);
+	_FitSizeRange();
+	_SaveSettings();
 	_Update();
-	_TellDeskbar();
 }
 
 
@@ -539,6 +592,10 @@ SnakeHeaderIconView::MessageReceived(BMessage* message)
 
 		case kMsgDefault:
 			_UseDefault();
+			break;
+
+		case kMsgSystemLogo:
+			_UseSystemLogo();
 			break;
 
 		case kMsgTrackerChoose:

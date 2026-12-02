@@ -43,14 +43,21 @@ IconPath(BPath* path, bool create = false)
 }
 
 
+bool UsesSystemLogo();
+
+
 int64
 HeaderIconStamp()
 {
 	BPath path;
 	struct stat st;
-	if (IconPath(&path) != B_OK || stat(path.Path(), &st) != 0)
-		return 0;
-	return (int64)st.st_mtime * 1000003 + (int64)st.st_size + 1;
+	int64 stamp = 0;
+	if (IconPath(&path) == B_OK && stat(path.Path(), &st) == 0)
+		stamp = (int64)st.st_mtime * 1000003 + (int64)st.st_size + 1;
+	// (the system's logo, when it is chosen: another picture, as the settings change)
+	if (HeaderSettingsStamp() != 0 && UsesSystemLogo())
+		stamp = stamp * 31 + HeaderSettingsStamp() + 7;
+	return stamp;
 }
 
 
@@ -63,6 +70,9 @@ HeaderIconBitmap(int32 size)
 		return NULL;
 	}
 	BPath path;
+	if (HeaderSettingsStamp() != 0 && UsesSystemLogo() && SystemLogoPath(&path, true)
+		&& BPrivate::SnakeIcons::DrawPictureFile(path.Path(), bitmap))
+		return TrimmedToArt(bitmap);
 	if (IconPath(&path) == B_OK && BPrivate::SnakeIcons::DrawPictureFile(path.Path(), bitmap))
 		return bitmap;
 	size_t dataSize;
@@ -76,14 +86,15 @@ HeaderIconBitmap(int32 size)
 
 // What the settings file says, looked at again when it has changed.
 static void
-ReadSettings(int32* extra, int32* align, int32* valign = NULL, int32* size = NULL)
+ReadSettings(int32* extra, int32* align, int32* valign = NULL, int32* size = NULL, bool* system = NULL)
 {
 	static int64 stamp = -1;
+	static bool cachedSystem = false;
 	static int32 cachedExtra = 0, cachedAlign = kHeaderAlignCenter, cachedVAlign = kHeaderAlignMiddle, cachedSize = 100;
 	const int64 now = HeaderSettingsStamp();
 	if (now != stamp) {
 		stamp = now;
-		ReadHeaderSettings(&cachedExtra, &cachedAlign, &cachedVAlign, &cachedSize);
+		ReadHeaderSettings(&cachedExtra, &cachedAlign, &cachedVAlign, &cachedSize, &cachedSystem);
 	}
 	*extra = cachedExtra;
 	*align = cachedAlign;
@@ -91,6 +102,18 @@ ReadSettings(int32* extra, int32* align, int32* valign = NULL, int32* size = NUL
 		*valign = cachedVAlign;
 	if (size != NULL)
 		*size = cachedSize;
+	if (system != NULL)
+		*system = cachedSystem;
+}
+
+
+bool
+UsesSystemLogo()
+{
+	bool system;
+	int32 extra, align;
+	ReadSettings(&extra, &align, NULL, NULL, &system);
+	return system;
 }
 
 

@@ -10,6 +10,7 @@
 #include <GroupView.h>
 
 
+class BCheckBox;
 class BFilePanel;
 class BPopUpMenu;
 class BSlider;
@@ -31,6 +32,8 @@ public:
 private:
 			void			_Choose(const entry_ref& ref);
 			void			_UseDefault();
+			void			_UseSystemLogo();
+			void			_FitSizeRange();
 			void			_ChooseTracker(const entry_ref& ref);
 			void			_UseDefaultTracker();
 			void			_Update();
@@ -40,6 +43,7 @@ private:
 
 			HeaderPreview*	fPreview;
 			BStringView*	fSource;
+			BCheckBox*		fSystemLogo;
 			BStringView*	fHeightLabel;
 			BSlider*		fHeight;
 			BStringView*	fSizeLabel;
