@@ -6,8 +6,10 @@
 #define SNAKE_THEMES_VIEW_H
 
 #include <GroupView.h>
+#include <String.h>
 
 class BCheckBox;
+class BFilePanel;
 class BMenuField;
 class BSpaceLayoutItem;
 class BStringView;
@@ -17,6 +19,7 @@ namespace BPrivate {
 class SnakeThemesView : public BGroupView {
 public:
 	SnakeThemesView();
+	virtual ~SnakeThemesView();
 
 	// the icon theme row (Icon theme, Get themes) goes at the top; NULL: none
 	void SetIconThemeRow(BView* row);
@@ -31,6 +34,8 @@ private:
 	void _Load();
 	void _Save();
 	void _Show();
+	void _FillMediaMenu();
+	void _ChooseMediaApp(const char* signature);
 
 	BStringView* fNote;
 	BGroupView* fThemeRow;	// the picture of the icon theme row comes first here, the Theme menu after it
@@ -41,6 +46,9 @@ private:
 	BCheckBox* fFollowSelector;
 	BMenuField* fCpuStyle;
 	BMenuField* fWorkspaceStyle;
+	BMenuField* fMediaField;	// the QNX themes' CD Player: the program it controls
+	BFilePanel* fMediaPanel;
+	BString fMediaApp;		// its signature as chosen (empty: SuperMusicThingy, else MediaPlayer)
 
 	int32 fTheme;
 	bool fHide[kThemes];

@@ -1,7 +1,18 @@
 // The "Themes" tab of the SnakeTracker settings (see SnakeThemesView.h).
 #include "SnakeThemesView.h"
 
+#include <AppFileInfo.h>
+#include <Alert.h>
 #include <Application.h>
+#include <Entry.h>
+#include <FilePanel.h>
+#include <Mime.h>
+#include <MimeType.h>
+#include <strings.h>
+#include <NodeInfo.h>
+#include <map>
+#include <string>
+#include <vector>
 #include <Bitmap.h>
 #include <IconUtils.h>
 #include <Catalog.h>
@@ -32,6 +43,9 @@ namespace BPrivate {
 static const uint32 kPickTheme = 'thPk';
 static const uint32 kChanged = 'thCh';
 static const uint32 kStyle = 'thSt';
+static const uint32 kPickMedia = 'thMa';
+static const uint32 kSelectMedia = 'thMs';
+static const uint32 kMediaChosen = 'thMf';
 
 // the themes, as the Deskbar's SnakeShell and hDesktop number them (shell/shell_types.h), and the keys they are kept under
 static const int32 kThemeCount = 7;
@@ -47,6 +61,9 @@ enum { kWidgetCpuOwn = 32, kWidgetWorkspacesOwn = 64 };
 enum { kThemeBarPlain = 512, kThemeSelectorPlain = 1024 };
 
 static const char* const kSignature = "application/x-vnd.hdesktop";
+// the QNX theme's CD Player programs when none is chosen (shell/shell_media.h)
+static const char* const kSuperMusicSignature = "application/x-vnd.HaikuSuperMusicThingy";
+static const char* const kMediaPlayerSignature = "application/x-vnd.Haiku-MediaPlayer";
 
 
 static bool
@@ -213,6 +230,8 @@ SnakeThemesView::SnakeThemesView()
 	:
 	BGroupView("themes", B_VERTICAL, B_USE_DEFAULT_SPACING),
 	fTheme(0),
+	fMediaField(NULL),
+	fMediaPanel(NULL),
 	fLoading(false)
 {
 	for (int32 i = 0; i < kThemes; i++) {
@@ -262,6 +281,9 @@ SnakeThemesView::SnakeThemesView()
 			fWorkspaceStyle = field;
 	}
 
+	// the QNX themes' CD Player: which program it controls (as FileTypes offers a type's preferred application)
+	fMediaField = new BMenuField("media", B_TRANSLATE("CD Player app:"), new BPopUpMenu("media"));
+
 	// (choices that go together share a row, to save room)
 	fThemeRow = new BGroupView(B_HORIZONTAL, B_USE_DEFAULT_SPACING);
 	BLayoutBuilder::Group<>(fThemeRow, B_HORIZONTAL, B_USE_DEFAULT_SPACING)
@@ -286,8 +308,70 @@ SnakeThemesView::SnakeThemesView()
 			.Add(fWorkspaceStyle)
 			.AddGlue()
 			.End()
+		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING)
+			.Add(fMediaField)
+			.AddGlue()
+			.End()
 		.AddGlue()
 		.SetInsets(B_USE_WINDOW_INSETS);
+}
+
+
+SnakeThemesView::~SnakeThemesView()
+{
+	delete fMediaPanel;
+}
+
+
+// The menu of the programs that say they open music, by name, and "Select…" for any other.
+void
+SnakeThemesView::_FillMediaMenu()
+{
+	BMenu* menu = fMediaField->Menu();
+	while (menu->CountItems() > 0)
+		delete menu->RemoveItem((int32)0);
+	std::vector<std::string> signatures = { kSuperMusicSignature, kMediaPlayerSignature };
+	for (const char* type : { "audio/mpeg", "audio/x-wav", "audio/x-flac", "audio/ogg", "audio/x-vorbis" }) {
+		BMessage apps;
+		if (BMimeType(type).GetSupportingApps(&apps) != B_OK)
+			continue;
+		const char* signature = NULL;
+		for (int32 i = 0; apps.FindString("applications", i, &signature) == B_OK; i++)
+			signatures.push_back(signature);
+	}
+	// what is in use: the chosen program while it is installed, else SuperMusicThingy, else MediaPlayer
+	entry_ref ref;
+	std::string current = fMediaApp.String();
+	if (current.empty() || be_roster->FindApp(current.c_str(), &ref) != B_OK)
+		current = be_roster->FindApp(kSuperMusicSignature, &ref) == B_OK ? kSuperMusicSignature : kMediaPlayerSignature;
+	signatures.push_back(current);
+	std::map<std::string, std::string> byName;	// (a program listed twice, or installed twice, shows once)
+	for (const std::string& signature : signatures) {
+		if (be_roster->FindApp(signature.c_str(), &ref) != B_OK)
+			continue;
+		if (byName.count(ref.name) == 0 || strcasecmp(signature.c_str(), current.c_str()) == 0)
+			byName[ref.name] = signature;
+	}
+	for (const auto& app : byName) {
+		BMessage* message = new BMessage(kPickMedia);
+		message->AddString("signature", app.second.c_str());
+		BMenuItem* item = new BMenuItem(app.first.c_str(), message);
+		menu->AddItem(item);
+		if (strcasecmp(app.second.c_str(), current.c_str()) == 0)
+			item->SetMarked(true);
+	}
+	menu->AddSeparatorItem();
+	menu->AddItem(new BMenuItem(B_TRANSLATE("Select" B_UTF8_ELLIPSIS), new BMessage(kSelectMedia)));
+	menu->SetTargetForItems(this);
+}
+
+
+void
+SnakeThemesView::_ChooseMediaApp(const char* signature)
+{
+	fMediaApp = signature;
+	_Save();
+	_FillMediaMenu();
 }
 
 
@@ -321,6 +405,7 @@ SnakeThemesView::AttachedToWindow()
 	fFollowSelector->SetTarget(this);
 	fCpuStyle->Menu()->SetTargetForItems(this);
 	fWorkspaceStyle->Menu()->SetTargetForItems(this);
+	_FillMediaMenu();
 	_Load();
 	_Show();
 }
@@ -348,6 +433,57 @@ SnakeThemesView::MessageReceived(BMessage* message)
 				_Show();
 				_Save();
 			}
+			break;
+		}
+
+		case kPickMedia:
+		{
+			const char* signature = NULL;
+			if (message->FindString("signature", &signature) == B_OK)
+				_ChooseMediaApp(signature);
+			break;
+		}
+
+		case kSelectMedia:
+		{
+			_FillMediaMenu();	// (the menu keeps showing the one in use)
+			delete fMediaPanel;
+			BMessage chosen(kMediaChosen);
+			BMessenger self(this);
+			fMediaPanel = new BFilePanel(B_OPEN_PANEL, &self, NULL, B_FILE_NODE, false, &chosen);
+			BEntry apps("/boot/system/apps");
+			fMediaPanel->SetPanelDirectory(&apps);
+			if (fMediaPanel->Window()->Lock()) {
+				fMediaPanel->Window()->SetTitle(B_TRANSLATE("Choose the CD Player's program"));
+				fMediaPanel->Window()->Unlock();
+			}
+			fMediaPanel->Show();
+			break;
+		}
+
+		case kMediaChosen:
+		{
+			entry_ref ref;
+			if (message->FindRef("refs", &ref) != B_OK)
+				break;
+			BEntry entry(&ref, true);	// (a link, as in the Deskbar menu, stands for its program)
+			BPath path;
+			char signature[B_MIME_TYPE_LENGTH] = "";
+			BFile file(&entry, B_READ_ONLY);
+			BAppFileInfo info(&file);
+			entry_ref found;
+			if (entry.GetPath(&path) == B_OK && info.InitCheck() == B_OK && info.GetSignature(signature) == B_OK
+				&& be_roster->FindApp(signature, &found) != B_OK) {
+				create_app_meta_mime(path.Path(), false, 1, false);
+			}
+			if (signature[0] == '\0' || be_roster->FindApp(signature, &found) != B_OK) {
+				BAlert* alert = new BAlert("SnakeTracker", B_TRANSLATE("That is not a program the CD Player can use. "
+					"Choose an application that has a signature."), B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL,
+					B_WARNING_ALERT);
+				alert->Go(NULL);
+				break;
+			}
+			_ChooseMediaApp(signature);
 			break;
 		}
 
@@ -411,6 +547,9 @@ SnakeThemesView::_Load()
 			fHide[i] = hide;
 		fWidgets[i] = settings.FindInt32("theme_widgets", i, &value) == B_OK ? value : 0;
 	}
+	BString mediaApp;
+	fMediaApp = settings.FindString("qnx_media_app", &mediaApp) == B_OK ? mediaApp : BString();
+	_FillMediaMenu();
 }
 
 
@@ -430,6 +569,9 @@ SnakeThemesView::_Save()
 	settings.RemoveName("theme_widgets");
 	for (int32 i = 0; i < kThemes; i++)
 		settings.AddInt32("theme_widgets", fWidgets[i]);
+	settings.RemoveName("qnx_media_app");
+	if (fMediaApp.Length() > 0)
+		settings.AddString("qnx_media_app", fMediaApp.String());
 	BPath path;
 	if (!SettingsPath(path, "snaketracker_shell"))
 		return;
@@ -469,6 +611,7 @@ SnakeThemesView::_Show()
 	if (workspaces != NULL)
 		workspaces->SetMarked(true);
 	fWorkspaceStyle->SetEnabled(fTheme > 0);
+	fMediaField->SetEnabled(IsQnx(fTheme));
 	fLoading = false;
 
 	const bool other = be_roster != NULL && be_roster->IsRunning(kSignature);

@@ -102,6 +102,7 @@
 #include "shell/xp_theme.h"
 #include "shell/eleven_theme.h"
 #include "shell/shell_decorator.h"
+#include "SnakeMaximize.h"
 
 #include "SnakeShell.h"
 
@@ -364,6 +365,41 @@ RefreshItems()
 
 static BLocker sShowLock("snake shell");
 
+// The mouse buttons held now (the maximized windows are left alone while one is: the window may be dragged or resized). Asked of
+// the taskbar's own window.
+static uint32
+MouseButtons()
+{
+	BWindow* window = qnx::gTaskbar;
+	if (window == NULL || window->LockWithTimeout(30000) != B_OK)
+		return 0;
+	uint32 buttons = 0;
+	BView* view = window->ChildAt(0);
+	if (view != NULL) {
+		BPoint where;
+		view->GetMouse(&where, &buttons, false);
+	}
+	window->Unlock();
+	return buttons;
+}
+
+
+// Often, so that a maximized window shows at its full height for as short a moment as can be.
+static thread_id sMaximizeThread = -1;
+
+static int32
+MaximizeThread(void*)
+{
+	while (!sQuit) {
+		snooze(30000);
+		if (sShowing && !sQuit)
+			KeepMaximizedWindowsClear(MouseButtons());
+		else
+			ForgetMaximizedWindows();
+	}
+	return 0;
+}
+
 static void
 ShowTheme(bool show)
 {
@@ -435,6 +471,9 @@ SnakeShellStart()
 	sThread = spawn_thread(ShellThread, "snake shell", B_LOW_PRIORITY, NULL);
 	if (sThread >= 0)
 		resume_thread(sThread);
+	sMaximizeThread = spawn_thread(MaximizeThread, "snake maximize", B_LOW_PRIORITY, NULL);
+	if (sMaximizeThread >= 0)
+		resume_thread(sMaximizeThread);
 }
 
 
