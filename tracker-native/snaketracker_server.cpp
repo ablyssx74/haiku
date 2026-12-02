@@ -487,7 +487,7 @@ VersionNumber(const char* text)
 		&& sscanf(text, "%d.%d.%d", &major, &middle, &minor) != 3) {
 		return -1;
 	}
-	return major * 10000 + middle * 100 + minor;
+	return major * 1000000 + middle * 1000 + minor;   // (a number of up to 999 in each place; the versions are 1.0.100 and more)
 }
 
 
@@ -581,10 +581,10 @@ UpdateThread(void*)
 		return 0;
 
 	char newVersion[40], runningVersion[40];
-	snprintf(newVersion, sizeof(newVersion), "%d.%d.%d", (int)(remoteNumber / 10000), (int)(remoteNumber / 100 % 100),
-		(int)(remoteNumber % 100));
-	snprintf(runningVersion, sizeof(runningVersion), "%d.%d.%d", (int)(localNumber / 10000),
-		(int)(localNumber / 100 % 100), (int)(localNumber % 100));
+	snprintf(newVersion, sizeof(newVersion), "%d.%d.%d", (int)(remoteNumber / 1000000), (int)(remoteNumber / 1000 % 1000),
+		(int)(remoteNumber % 1000));
+	snprintf(runningVersion, sizeof(runningVersion), "%d.%d.%d", (int)(localNumber / 1000000),
+		(int)(localNumber / 1000 % 1000), (int)(localNumber % 1000));
 	if (StartUpdateHelper(newVersion, runningVersion))
 		return 0;
 
