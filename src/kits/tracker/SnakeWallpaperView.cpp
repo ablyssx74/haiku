@@ -10,6 +10,7 @@
 #include <GroupView.h>
 #include <ScrollBar.h>
 #include <Button.h>
+#include <algorithm>
 #include <Catalog.h>
 #include <CheckBox.h>
 #include <Directory.h>
@@ -131,13 +132,10 @@ SnakeWallpaperView::SnakeWallpaperView()
 {
 	fEnable = new BCheckBox("enable", B_TRANSLATE("Change the wallpaper automatically"), new BMessage(kMsgChanged));
 
-	fFolders = new BListView("folders");
-	fFolders->SetSelectionMessage(new BMessage(kMsgSelection));
-	BScrollView* scroll = new BScrollView("scroll", fFolders, 0, false, true);
-	// two or three folders show; more are scrolled to (the box does not grow with the window)
-	scroll->SetExplicitMinSize(BSize(300, 46));
-	scroll->SetExplicitPreferredSize(BSize(B_SIZE_UNSET, 66));
-	scroll->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, 66));
+	// the folders in use: a menu of them (a drop-down in place of a box of rows), with the buttons beside it
+	fFolderMenu = new BPopUpMenu("folders");
+	fFolderMenu->SetLabelFromMarked(true);
+	fFolderSelected = -1;
 
 	fAdd = new BButton("add", B_TRANSLATE("Add folder" B_UTF8_ELLIPSIS), new BMessage(kMsgAddFolder));
 	fRemove = new BButton("remove", B_TRANSLATE("Remove"), new BMessage(kMsgRemoveFolder));
@@ -149,8 +147,8 @@ SnakeWallpaperView::SnakeWallpaperView()
 	AddChoice(fOrderMenu, B_TRANSLATE("Random"), 1);
 	AddChoice(fOrderMenu, B_TRANSLATE("One after another"), 0);
 	fWorkspaceMenu = BuildMenu("workspaces");
-	AddChoice(fWorkspaceMenu, B_TRANSLATE("The same on all workspaces"), 0);
-	AddChoice(fWorkspaceMenu, B_TRANSLATE("A different one on each workspace"), 1);
+	AddChoice(fWorkspaceMenu, B_TRANSLATE("Same Wallpaper"), 0);
+	AddChoice(fWorkspaceMenu, B_TRANSLATE("Different Wallpaper"), 1);
 	fModeMenu = BuildMenu("placement");
 	AddChoice(fModeMenu, B_TRANSLATE("As it is now"), -1);
 	AddChoice(fModeMenu, B_TRANSLATE("Scale to fit"), 2);
@@ -216,27 +214,22 @@ SnakeWallpaperView::SnakeWallpaperView()
 	BMenuField* mode = new BMenuField(B_TRANSLATE("Placement:"), fModeMenu);
 	BMenuField* fade = new BMenuField(B_TRANSLATE("Transition:"), fFadeMenu);
 	BMenuField* effect = new BMenuField(B_TRANSLATE("Effect:"), fEffectMenu);
-	BMenuField* svgTemplate = new BMenuField(B_TRANSLATE("Template:"), fSvgMenu);
+	BMenuField* svgTemplate = new BMenuField(B_TRANSLATE("SVG Template:"), fSvgMenu);
 
-	// the folders are in a box of their own, with the buttons at the side to save a row
-	BBox* foldersBox = new BBox("folders box");
-	foldersBox->SetLabel(B_TRANSLATE("Wallpaper folders"));
-	BGroupView* foldersGroup = new BGroupView(B_HORIZONTAL, B_USE_SMALL_SPACING);
-	BLayoutBuilder::Group<>(foldersGroup)
-		.SetInsets(B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING, B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING)
-		.Add(scroll)
-		.AddGroup(B_VERTICAL, B_USE_SMALL_SPACING)
-			.Add(fAdd)
-			.Add(fRemove)
-			.AddGlue()
-			.End();
-	foldersBox->AddChild(foldersGroup);
+	BMenuField* folders = new BMenuField(B_TRANSLATE("Wallpaper folders:"), fFolderMenu);
+	folders->SetExplicitMaxSize(BSize(380, B_SIZE_UNSET));
+	BGroupView* foldersRow = new BGroupView(B_HORIZONTAL, B_USE_SMALL_SPACING);
+	BLayoutBuilder::Group<>(foldersRow)
+		.Add(folders)
+		.Add(fAdd)
+		.Add(fRemove)
+		.AddGlue();
 
 	BGroupView* content = new BGroupView(B_VERTICAL, B_USE_SMALL_SPACING);
 	BLayoutBuilder::Group<>(content)
 		.SetInsets(B_USE_WINDOW_INSETS)
 		.Add(fEnable)
-		.Add(foldersBox)
+		.Add(foldersRow)
 		.Add(new BStringView("online label", B_TRANSLATE("Pictures from the internet (fetched once a day):")))
 		.AddGrid(B_USE_DEFAULT_SPACING, 0)
 			.Add(fOnline[0], 0, 0).Add(fOnline[1], 1, 0)
@@ -250,24 +243,24 @@ SnakeWallpaperView::SnakeWallpaperView()
 		.Add(fKey[2])
 		.Add(fKey[3])
 		.Add(new BStringView("key note", B_TRANSLATE("Flickr, Unsplash, Pexels and Pixabay need a (free) key of your own.")))
+		.Add(fSvg)
 		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING)
-			.Add(fSvg)
-			.AddGlue()
 			.Add(svgTemplate)
+			.AddGlue()
 			.End()
 		.AddGrid(B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING)
 			.Add(interval->CreateLabelLayoutItem(), 0, 0)
 			.Add(interval->CreateMenuBarLayoutItem(), 1, 0)
 			.Add(order->CreateLabelLayoutItem(), 2, 0)
 			.Add(order->CreateMenuBarLayoutItem(), 3, 0)
-			.Add(workspaces->CreateLabelLayoutItem(), 0, 1)
-			.Add(workspaces->CreateMenuBarLayoutItem(), 1, 1)
-			.Add(mode->CreateLabelLayoutItem(), 2, 1)
-			.Add(mode->CreateMenuBarLayoutItem(), 3, 1)
-			.Add(fade->CreateLabelLayoutItem(), 0, 2)
-			.Add(fade->CreateMenuBarLayoutItem(), 1, 2)
-			.Add(effect->CreateLabelLayoutItem(), 2, 2)
-			.Add(effect->CreateMenuBarLayoutItem(), 3, 2)
+			.Add(workspaces->CreateLabelLayoutItem(), 4, 0)
+			.Add(workspaces->CreateMenuBarLayoutItem(), 5, 0)
+			.Add(mode->CreateLabelLayoutItem(), 0, 1)
+			.Add(mode->CreateMenuBarLayoutItem(), 1, 1)
+			.Add(fade->CreateLabelLayoutItem(), 2, 1)
+			.Add(fade->CreateMenuBarLayoutItem(), 3, 1)
+			.Add(effect->CreateLabelLayoutItem(), 4, 1)
+			.Add(effect->CreateMenuBarLayoutItem(), 5, 1)
 			.End()
 		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING)
 			.Add(fNext)
@@ -296,11 +289,13 @@ SnakeWallpaperView::_Load()
 	BMessage settings;
 	ReadWallpaperSettings(&settings);
 	fEnable->SetValue(settings.GetBool("enabled", false) ? B_CONTROL_ON : B_CONTROL_OFF);
-	while (fFolders->CountItems() > 0)
-		delete fFolders->RemoveItem((int32)0);
+	fFolderList.MakeEmpty();
 	const char* folder;
 	for (int32 i = 0; settings.FindString("folder", i, &folder) == B_OK; i++)
-		fFolders->AddItem(new BStringItem(folder));
+		fFolderList.Add(BString(folder));
+	if (fFolderSelected < 0 || fFolderSelected >= fFolderList.CountStrings())
+		fFolderSelected = fFolderList.IsEmpty() ? -1 : 0;
+	_FillFolders();
 	for (int i = 0; i < 9; i++) {
 		bool on = false;
 		const char* source;
@@ -341,8 +336,8 @@ SnakeWallpaperView::_Save(bool changeNow, bool notify)
 {
 	BMessage settings;
 	settings.AddBool("enabled", fEnable->Value() == B_CONTROL_ON);
-	for (int32 i = 0; i < fFolders->CountItems(); i++)
-		settings.AddString("folder", ((BStringItem*)fFolders->ItemAt(i))->Text());
+	for (int32 i = 0; i < fFolderList.CountStrings(); i++)
+		settings.AddString("folder", fFolderList.StringAt(i).String());
 	for (int i = 0; i < 9; i++) {
 		if (fOnline[i]->Value() == B_CONTROL_ON)
 			settings.AddString("online", kOnlineSources[i]);
@@ -381,7 +376,7 @@ SnakeWallpaperView::_Save(bool changeNow, bool notify)
 	}
 	BMessenger server(kSnakeServerSignature);
 	server.SendMessage(kMsgWallpaperReload);
-	if (changeNow && fEnable->Value() == B_CONTROL_ON && (fFolders->CountItems() > 0 || settings.HasString("online")))
+	if (changeNow && fEnable->Value() == B_CONTROL_ON && (!fFolderList.IsEmpty() || settings.HasString("online")))
 		server.SendMessage(kMsgWallpaperNext);
 }
 
@@ -453,11 +448,11 @@ SnakeWallpaperView::_ServerReady()
 void
 SnakeWallpaperView::_UpdateControls()
 {
-	fRemove->SetEnabled(fFolders->CurrentSelection() >= 0);
+	fRemove->SetEnabled(fFolderSelected >= 0 && fFolderSelected < fFolderList.CountStrings());
 	bool online = false;
 	for (int i = 0; i < 9; i++)
 		online = online || fOnline[i]->Value() == B_CONTROL_ON;
-	fNext->SetEnabled(fFolders->CountItems() > 0 || online);
+	fNext->SetEnabled(!fFolderList.IsEmpty() || online);
 	for (int i = 0; i < 4; i++) {
 		// a key field for a source that is on (the four that need a key are the last four)
 		bool wanted = fOnline[5 + i]->Value() == B_CONTROL_ON;
@@ -556,11 +551,34 @@ SnakeWallpaperView::_ShowCurrent()
 void
 SnakeWallpaperView::_AddFolder(const char* path)
 {
-	for (int32 i = 0; i < fFolders->CountItems(); i++) {
-		if (strcmp(((BStringItem*)fFolders->ItemAt(i))->Text(), path) == 0)
-			return;
+	if (fFolderList.HasString(path))
+		return;
+	fFolderList.Add(BString(path));
+	fFolderSelected = fFolderList.CountStrings() - 1;
+	_FillFolders();
+}
+
+
+// The menu of the folders in use: the one marked is the one "Remove" takes away.
+void
+SnakeWallpaperView::_FillFolders()
+{
+	while (fFolderMenu->CountItems() > 0)
+		delete fFolderMenu->RemoveItem((int32)0);
+	for (int32 i = 0; i < fFolderList.CountStrings(); i++) {
+		BMessage* message = new BMessage(kMsgSelection);
+		message->AddInt32("index", i);
+		BMenuItem* item = new BMenuItem(fFolderList.StringAt(i).String(), message);
+		fFolderMenu->AddItem(item);
+		item->SetMarked(i == fFolderSelected);
 	}
-	fFolders->AddItem(new BStringItem(path));
+	if (fFolderList.IsEmpty()) {
+		BMenuItem* none = new BMenuItem(B_TRANSLATE("None: add a folder"), NULL);
+		none->SetEnabled(false);
+		fFolderMenu->AddItem(none);
+		none->SetMarked(true);
+	}
+	fFolderMenu->SetTargetForItems(this);
 }
 
 
@@ -577,8 +595,13 @@ SnakeWallpaperView::MessageReceived(BMessage* message)
 		}
 
 		case kMsgSelection:
+		{
+			int32 index;
+			if (message->FindInt32("index", &index) == B_OK && index >= 0 && index < fFolderList.CountStrings())
+				fFolderSelected = index;
 			_UpdateControls();
 			break;
+		}
 
 		case kMsgPickSvg:
 			if (fSvgPanel == NULL) {
@@ -636,9 +659,11 @@ SnakeWallpaperView::MessageReceived(BMessage* message)
 
 		case kMsgRemoveFolder:
 		{
-			int32 index = fFolders->CurrentSelection();
-			if (index >= 0) {
-				delete fFolders->RemoveItem(index);
+			int32 index = fFolderSelected;
+			if (index >= 0 && index < fFolderList.CountStrings()) {
+				fFolderList.Remove(index);
+				fFolderSelected = fFolderList.IsEmpty() ? -1 : std::min(index, fFolderList.CountStrings() - 1);
+				_FillFolders();
 				_UpdateControls();
 				_Save(false);
 			}

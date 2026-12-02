@@ -22,9 +22,11 @@ piece elephant count=1 speed=1 from=0.12 to=1.0 group=bird creature=8 faces=left
 piece swan count=1 speed=18 from=0.08 to=0.7 group=bird creature=9 faces=left walks=water gait=swim
 piece duck count=1 speed=16 from=0.07 to=0.58 group=bird creature=10 faces=left walks=water gait=swim
 piece fish count=1 speed=1 from=0.1 to=0.6 group=bird creature=11 faces=left walks=water gait=jump
+piece gnome count=1 speed=40 from=0.08 to=0.7 group=bird creature=13 faces=left walks=water gait=swim
+piece netsurf count=1 speed=36 from=0.08 to=0.7 group=bird creature=14 faces=left walks=water gait=swim
 piece yeti count=1 speed=22 from=0.1 to=1.0 group=bird creature=12 faces=left walks=ground
-piece cardinal count=5 y=360 spread=200 speed=65 from=0.08 to=0.72 time=16 rise=200 group=bird creature=13 faces=left
-piece butterfly count=5 y=460 spread=320 speed=34 from=0.07 to=0.4 time=15 rise=60 group=bird creature=14 faces=left gait=flutter
-piece ufo count=1 y=300 spread=300 speed=48 from=0.08 to=0.55 time=18 rise=240 group=bird creature=15 faces=left
-piece plane count=1 y=240 spread=260 speed=85 from=0.06 to=0.45 time=14 rise=140 group=bird creature=16 faces=left
-piece paperplane count=1 y=420 spread=300 speed=42 from=0.07 to=0.5 time=17 rise=200 group=bird creature=17 faces=left
+piece cardinal count=5 y=360 spread=200 speed=65 from=0.08 to=0.72 time=16 rise=200 group=bird creature=15 faces=left
+piece butterfly count=5 y=460 spread=320 speed=34 from=0.07 to=0.4 time=15 rise=60 group=bird creature=16 faces=left gait=flutter
+piece ufo count=1 y=300 spread=300 speed=48 from=0.08 to=0.55 time=18 rise=240 group=bird creature=17 faces=left
+piece plane count=1 y=240 spread=260 speed=85 from=0.06 to=0.45 time=14 rise=140 group=bird creature=18 faces=left
+piece paperplane count=1 y=420 spread=300 speed=42 from=0.07 to=0.5 time=17 rise=200 group=bird creature=19 faces=left

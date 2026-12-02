@@ -9,6 +9,7 @@
 
 #include <GroupView.h>
 #include <String.h>
+#include <StringList.h>
 
 
 class BButton;
@@ -40,13 +41,16 @@ private:
 			void			_Load();
 			void			_Save(bool changeNow, bool notify = true);
 			void			_AddFolder(const char* path);
+			void			_FillFolders();
 			void			_UpdateControls();
 			void			_ShowCurrent();
 			void			_MarkSvg(const char* file);
 			bool			_ServerReady();
 
 			BCheckBox*		fEnable;
-			BListView*		fFolders;
+			BPopUpMenu*		fFolderMenu;
+			BStringList		fFolderList;
+			int32			fFolderSelected;	// the folder marked in the menu (-1: none)
 			BButton*		fAdd;
 			BButton*		fRemove;
 			BPopUpMenu*		fIntervalMenu;

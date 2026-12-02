@@ -67,6 +67,7 @@ All rights reserved.
 #include "BackgroundImage.h"
 #include "Bitmaps.h"
 #include "Commands.h"
+#include "SnakeSettingsWindow.h"
 #include "ContainerWindow.h"
 #include "DeskWindow.h"
 #include "SnakeCustomIcons.h"
@@ -596,6 +597,11 @@ TTracker::MessageReceived(BMessage* message)
 
 		case kShowSettingsWindow:
 			ShowSettingsWindow();
+			break;
+
+		case kSnakeSettings:
+			// (also asked for by the Deskbar's shell themes, for their tab)
+			SnakeSettingsWindow::Open(message->GetInt32("tab", -1));
 			break;
 
 		case kFavoriteCountChangedExternally:

@@ -8,6 +8,8 @@
 #include <Autolock.h>
 #include <Bitmap.h>
 #include <Locker.h>
+#include <Message.h>
+#include <Messenger.h>
 #include <Menu.h>
 #include <MenuItem.h>
 #include <PopUpMenu.h>
@@ -34,11 +36,10 @@ enum { kDockLocationBottom = 0, kDockLocationTop = 1 };
 static int32 gDockLocation = kDockLocationBottom;
 
 #include "shell/shell_tray.h"      // (it needs gDockLocation, above, and gives LiveTrayPicture)
+#include "shell/shell_wallpaper.h"   // the wallpaper behind the bar, and the selector's colour from it (gDockLocation too)
 
 // The program's own things for the themes
 static bool gProcessControllerMissing = false;               // the system's CPU graph could not be loaded
-static rgb_color gWallpaperAccent = { 70, 110, 200, 255 };   // the wallpaper's colour (SnakeTracker knows it)
-static bool gHaveWallpaperAccent = false;
 #ifndef B_TRANSPARENT_WINDOW
 #define B_TRANSPARENT_WINDOW 0x80000000   // RenkuOS only; on Haiku the flag does not exist (and the compositor path never runs)
 #endif
@@ -73,8 +74,12 @@ static void SaveConfiguration() {
     BFile file(path.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
     if (file.InitCheck() == B_OK) settings.Flatten(&file);
 }
-// The settings window of the themes: SnakeTracker's (not yet: opens its Themes tab)
-static void OpenSettingsWindow() {}
+// The settings window of the themes: SnakeTracker's, at its Themes tab (Tracker opens it)
+static void OpenSettingsWindow() {
+    BMessage open('SnWs');       // (kSnakeSettings, Commands.h of Tracker)
+    open.AddInt32("tab", 5);
+    BMessenger("application/x-vnd.Be-TRAK").SendMessage(&open);
+}
 
 // The pop-up menus of the themes are the system's
 typedef BPopUpMenu PillPopupMenu;
@@ -128,16 +133,6 @@ static inline int SDL_PushEvent(SDL_Event* event) {
     return 1;
 }
 
-// The wallpaper behind the bar, for the styles that follow it (not yet: filled from the desktop's wallpaper)
-struct DockBackdrop {
-    std::vector<uint8> pixels, plain;
-    int width = 0, height = 0;
-    rgb_color mean = { 0, 0, 0, 255 };
-};
-static DockBackdrop gDockBackdrop;
-static BLocker gDockBackdropLock("snake backdrop");
-static volatile int32 gDockBackdropSerial = 0;
-
 // The tray: the live pictures of the Deskbar's items (not yet: the Deskbar draws its own tray, and the pictures come from it)
 static BLocker gLiveTrayLock("snake live tray");
 static std::map<std::string, LiveTrayPicture> gLiveTrayPictures;
@@ -146,28 +141,16 @@ static bool TrayItemIsLeftOut(const std::string& name) {
     return strcasestr(name.c_str(), "ProcessController") != nullptr || strcasecmp(name.c_str(), "workspaces") == 0;
 }
 
-// The widgets of the taskbars that are the system's own (not yet)
-struct HaikuGlDesktopEngine;
-struct CpuMenuArgs {
-    HaikuGlDesktopEngine* engine;
-    int32 winX, winY, mouseX, mouseY;
-    float currentDockH;
-};
-class AsyncCpuMenuRunner : public BWindow {
-public:
-    AsyncCpuMenuRunner(CpuMenuArgs* args) : BWindow(BRect(0, 0, 1, 1), "cpu", B_NO_BORDER_WINDOW_LOOK, B_NORMAL_WINDOW_FEEL, 0) { delete args; }
-};
-static float SystemWorkspacesBaseWidth() { return 60.0f; }
-static float ProcessControllerBaseWidth() { return 40.0f; }
-static float FittedProcessControllerWidth(float width, float) { return width; }
-static BView* MakeSystemWorkspacesView(BRect) { return nullptr; }
-static BView* MakeProcessControllerView(BRect) { return nullptr; }
+// The widgets of the taskbars that are the system's own: the programs' own applets, made again from their code
+#include "shell/shell_native.h"
+// the CPU graph's menu (a right click on it): the programs, memory and threads, as hDesktop has it
+static void ShellCpuMenuBegin(BMenu*) {}		// (the Deskbar's menus have the control look's pill look already)
+static void ShellCpuMenuDone(void*) {}
+#include "shell/shell_cpumenu.h"
 class WorkspacePreviewWindow : public BWindow {
 public:
     WorkspacePreviewWindow(BPoint) : BWindow(BRect(0, 0, 1, 1), "preview", B_NO_BORDER_WINDOW_LOOK, B_NORMAL_WINDOW_FEEL, 0) {}
 };
 static WorkspacePreviewWindow* gActiveWorkspacePreview = nullptr;
-static void ReadWorkspaceContents(const BRect&, const BRect& = BRect()) {}
-static void ApplyWorkspacePatches(BView*, const BRect&) {}
 
 #endif

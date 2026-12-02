@@ -101,6 +101,7 @@
 #include "shell/qnx_theme.h"
 #include "shell/xp_theme.h"
 #include "shell/eleven_theme.h"
+#include "shell/shell_decorator.h"
 
 #include "SnakeShell.h"
 
@@ -112,6 +113,9 @@ static bool sShowing = false;       // this Deskbar has a theme's taskbar up
 static int32 sShownTheme = -1;
 static time_t sSettingsChange = 0;
 static int32 sRound = 0;
+static BString sWallpaperSeen;
+static int32 sDecoratorTheme = -1;		// the theme whose window frames were last asked for (-1: none yet)
+static bigtime_t sDecoratorChecked = 0;
 
 static time_t
 SettingsChange()
@@ -246,6 +250,118 @@ CaptureTray()
 
 
 
+// The helper that fetches the window frames (SnakeTrackerDecorHelper) lies beside the Deskbar's own file.
+static bool
+FindDecorHelper(entry_ref& ref)
+{
+	image_info info;
+	int32 cookie = 0;
+	while (get_next_image_info(B_CURRENT_TEAM, &cookie, &info) == B_OK) {
+		if (info.type != B_APP_IMAGE)
+			continue;
+		BPath path(info.name);
+		if (path.GetParent(&path) != B_OK || path.Append(HDESKTOP_DECOR_HELPER_NAME) != B_OK)
+			return false;
+		BEntry entry(path.Path(), true);
+		return entry.Exists() && entry.GetRef(&ref) == B_OK;
+	}
+	return false;
+}
+
+
+static void
+StartDecorHelper(int32 theme)
+{
+	const team_id running = be_roster->TeamFor(HDESKTOP_DECOR_HELPER_SIGNATURE);
+	if (running >= 0) {
+		be_roster->ActivateApp(running);
+		return;
+	}
+	entry_ref ref;
+	const char* arguments[] = { ThemeDecoratorName(theme) };
+	if (!FindDecorHelper(ref) || be_roster->Launch(&ref, 1, arguments) != B_OK) {
+		BAlert* alert = new BAlert("SnakeTracker", "The program that fetches the window frames could not be started. Install "
+			"xfwm_decorators from its releases on GitHub instead.", "OK", NULL, NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
+		alert->Go(NULL);
+	}
+}
+
+
+// "Download it from the releases on GitHub? Its checksum is checked, and it is installed only when you say so."
+static int32
+OfferDecorators(void* data)
+{
+	const int32 theme = (int32)(addr_t)data;
+	if (be_roster->IsRunning(HDESKTOP_DECOR_HELPER_SIGNATURE)) {
+		StartDecorHelper(theme);
+		return 0;
+	}
+	BString text;
+	text.SetToFormat("This theme has window frames to match, in the xfwm_decorators package (%s or newer), which "
+		"is not installed.\n\nDownload it from the releases on GitHub? Its checksum is checked, and it is "
+		"installed only when you say so.", IsQnxTheme(theme) ? "1.0.17" : "1.0.18");
+	BAlert* alert = new BAlert("window frames", text.String(), "Not now", "Download", NULL, B_WIDTH_AS_USUAL,
+		B_INFO_ALERT);
+	alert->SetShortcut(0, B_ESCAPE);
+	if (alert->Go() == 1)
+		StartDecorHelper(theme);
+	return 0;
+}
+
+
+// The window frames that go with the theme: put in use when the theme is changed (the one in use before comes back with the
+// default theme), and light or dark with the theme after that. The first look at the theme only notes it: a start with a theme
+// already chosen finds its frames in use. (hDesktop does the same when it has the themes.)
+static void
+FollowDecorator()
+{
+	if (sDecoratorTheme < 0) {
+		sDecoratorTheme = gTheme;
+		return;
+	}
+	if (sDecoratorTheme != gTheme) {
+		sDecoratorTheme = gTheme;
+		SwitchWindowDecorator(gTheme);
+		SaveConfiguration();		// (the decorator that was in use is kept in the settings)
+		if (IsShellTheme(gTheme) && !ThemeDecoratorsInstalled(gTheme)) {
+			// the window frames that go with the theme are not there: offered, as hDesktop offers them (on a thread of its own:
+			// the answer is waited for)
+			const thread_id offer = spawn_thread(OfferDecorators, "snake decorators", B_NORMAL_PRIORITY,
+				(void*)(addr_t)gTheme);
+			if (offer >= 0)
+				resume_thread(offer);
+		}
+		return;
+	}
+	if (system_time() - sDecoratorChecked > 2000000) {
+		sDecoratorChecked = system_time();
+		MatchWindowDecorator(gTheme);
+	}
+}
+
+
+// The Deskbar's items, kept by the shell thread: the taskbar's own window asks for them as it draws, and a window of the
+// Deskbar's own program that asks the Deskbar waits for it for ever once it is quitting.
+static BLocker sItemsLock("snake items");
+static std::vector<std::pair<int32, std::string> > sItems;
+
+static bool
+CachedItems(std::vector<std::pair<int32, std::string> >& items)
+{
+	BAutolock lock(sItemsLock);
+	items = sItems;
+	return true;
+}
+
+
+static void
+RefreshItems()
+{
+	const std::vector<std::pair<int32, std::string> > items = QueryDeskbarItems();
+	BAutolock lock(sItemsLock);
+	sItems = items;
+}
+
 static BLocker sShowLock("snake shell");
 
 static void
@@ -262,6 +378,7 @@ ShowTheme(bool show)
 		sShownTheme = -1;
 		// (the Deskbar the theme had hidden is shown again)
 		ShellHostHideDeskbar(false);
+		gQnxDeskbarHidden = false;	// (so that the next theme hides it again)
 	}
 }
 
@@ -279,6 +396,8 @@ ShellThread(void*)
 			LoadShellSettings();
 		}
 		const bool other = be_roster->IsRunning(kHDesktopSignature);
+		if (!other)
+			FollowDecorator();
 		const bool wanted = gTheme != kThemeDefault && !other;
 		// (a theme that was changed: the old one comes down first)
 		if (sShowing && (!wanted || sShownTheme != gTheme))
@@ -287,6 +406,14 @@ ShellThread(void*)
 			ShowTheme(true);
 		if (sShowing) {
 			UpdateDeskbarHiding();
+			// the taskbar's ground and the selector's colour follow the wallpaper, when the theme says so
+			const bool selector = TaskbarThemeHas(kThemeSelectorPlain), panel = TaskbarThemeHas(kThemeBarPlain);
+			if (selector || panel)
+				ShellFollowWallpaper(selector, panel, sWallpaperSeen);
+			else
+				sWallpaperSeen = "";
+			if (sRound % 4 == 0)
+				RefreshItems();		// (once a second)
 			if (++sRound % 2 == 0)
 				CaptureTray();	// (twice a second)
 		}
@@ -302,6 +429,7 @@ SnakeShellStart()
 {
 	if (sThread >= 0)
 		return;
+	gDeskbarItemsFromHost = CachedItems;
 	LoadShellSettings();
 	sSettingsChange = SettingsChange();
 	sThread = spawn_thread(ShellThread, "snake shell", B_LOW_PRIORITY, NULL);
@@ -315,11 +443,17 @@ SnakeShellStop()
 {
 	if (sThread < 0)
 		return;
-	// (called from the Deskbar's own thread, which the shell thread's calls to the Deskbar may be waiting for: nothing here
-	// waits for that thread or asks the Deskbar anything; the windows go with the program)
+	// (called from the Deskbar's own thread: nothing here waits for the shell thread or for a window, whose thread may be
+	// waiting for this one; the windows are told to close and do it in their own time, and the program ends)
 	sQuit = true;
 	sThread = -1;
-	ShowTheme(false);
+	sShowing = false;
+	sShownTheme = -1;
+	qnx::gEdgeWindowsMayQuit = true;
+	if (qnx::gShelf != NULL)
+		BMessenger(qnx::gShelf).SendMessage(B_QUIT_REQUESTED);
+	if (qnx::gTaskbar != NULL)
+		BMessenger(qnx::gTaskbar).SendMessage(B_QUIT_REQUESTED);
 	ShellHostHideDeskbar(false);
 }
 

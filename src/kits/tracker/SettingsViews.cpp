@@ -54,6 +54,8 @@ All rights reserved.
 #include <CheckBox.h>
 #include <ColorControl.h>
 #include <ControlLook.h>
+#include <GroupLayout.h>
+#include <SpaceLayoutItem.h>
 #include <LayoutBuilder.h>
 #include <MenuBar.h>
 #include <math.h>
@@ -1023,6 +1025,7 @@ SnakeSettingsView::SnakeSettingsView()
 	fSnakeAccentRow(NULL),
 	fRestartButton(NULL),
 	fIconThemeField(NULL),
+	fIconThemeRow(NULL),
 	fIconThemeHelp(NULL),
 	fApplyingIcons(false),
 	fSnakeLook(kDefaultSnakeLook),
@@ -1120,15 +1123,17 @@ SnakeSettingsView::SnakeSettingsView()
 		.AddGlue();
 	fSnakeAccentRow = accentRow;
 
+	// the icon theme row: in the Themes tab of the settings window, which takes it from here; with no such tab (the 32-bit
+	// build) it stays at the top of this one
+	fIconThemeRow = new BGroupView(B_HORIZONTAL, spacing);
+	BLayoutBuilder::Group<>(fIconThemeRow, B_HORIZONTAL, spacing)
+		.Add(new AppearancePicture())
+		.Add(fIconThemeField)
+		.Add(fIconThemeHelp)
+		.Add(fGetThemesButton)
+		.AddGlue();
+
 	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
-		.AddGroup(B_HORIZONTAL, spacing)
-			.Add(new AppearancePicture())
-			.Add(fIconThemeField)
-			.Add(fIconThemeHelp)
-			.Add(fGetThemesButton)
-			.AddGlue()
-			.End()
-		.AddStrut(spacing)
 		.AddGroup(B_VERTICAL, 0)
 			// (settings that belong together share a row)
 			.AddGrid(spacing, 0)
@@ -1187,6 +1192,23 @@ SnakeSettingsView::SnakeSettingsView()
 			.End()
 		.AddGlue()
 		.SetInsets(spacing);
+
+#if __GNUC__ < 4
+	BGroupLayout* layout = static_cast<BGroupLayout*>(GetLayout());
+	layout->AddView(0, fIconThemeRow);
+	layout->AddItem(BSpaceLayoutItem::CreateVerticalStrut(spacing), 1);
+	fIconThemeRow = NULL;
+#endif
+}
+
+
+// The icon theme row, to put elsewhere: NULL when it is already in this view. (Its menu and button still tell this view.)
+BView*
+SnakeSettingsView::TakeIconThemeRow()
+{
+	BView* row = fIconThemeRow;
+	fIconThemeRow = NULL;
+	return row;
 }
 
 

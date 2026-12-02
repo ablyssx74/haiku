@@ -4,6 +4,7 @@
 
 
 #include "SnakeDoodlesView.h"
+#include "SnakeThemesView.h"
 #include "SnakeSettingsWindow.h"
 
 #include <Alert.h>
@@ -53,12 +54,14 @@ static SnakeSettingsWindow* sWindow = NULL;
 
 
 void
-SnakeSettingsWindow::Open()
+SnakeSettingsWindow::Open(int32 tab)
 {
 	if (sWindow != NULL) {
 		if (sWindow->Lock()) {
 			// (the window follows to the workspace it is asked for on)
 			sWindow->SetWorkspaces(B_CURRENT_WORKSPACE);
+			if (tab >= 0 && tab < kPages)
+				sWindow->fTabs->Select(tab);
 			if (sWindow->IsHidden())
 				sWindow->Show();
 			sWindow->Activate();
@@ -67,6 +70,8 @@ SnakeSettingsWindow::Open()
 		return;
 	}
 	sWindow = new SnakeSettingsWindow();
+	if (tab >= 0 && tab < kPages)
+		sWindow->fTabs->Select(tab);
 	sWindow->Show();
 }
 
@@ -113,6 +118,15 @@ SnakeSettingsWindow::SnakeSettingsWindow()
 	fPages[4] = new SnakeDoodlesView();
 	fTabs->AddTab(MakeScrollable(fPages[4]), new BTab());
 	fTabs->TabAt(4)->SetLabel(B_TRANSLATE("Animated Doodles"));
+#if __GNUC__ >= 4
+	// (the shell themes are in the 64-bit Deskbar only)
+	SnakeThemesView* themes = new SnakeThemesView();
+	// (the icon theme choice is at the top of this tab: it was in the core settings)
+	themes->SetIconThemeRow(fCore->TakeIconThemeRow());
+	fPages[5] = themes;
+	fTabs->AddTab(MakeScrollable(fPages[5]), new BTab());
+	fTabs->TabAt(5)->SetLabel(B_TRANSLATE("Themes"));
+#endif
 
 	// (below the tabs: a backup holds what all of them set, and the chosen icons)
 	BButton* backUp = new BButton("backup", B_TRANSLATE("Back up settings" B_UTF8_ELLIPSIS), new BMessage(kMsgBackUp));
@@ -136,7 +150,7 @@ SnakeSettingsWindow::SnakeSettingsWindow()
 	ResizeToPreferred();
 	// large enough for the widest tab and the tallest: a scrolling page does not say how large it likes to be
 	float widest = 0, tallest = 0;
-	for (int32 i = 0; i < 5; i++) {
+	for (int32 i = 0; i < kPages; i++) {
 		const BSize min = fPages[i]->MinSize(), preferred = fPages[i]->PreferredSize();
 		widest = std::max(widest, std::max(min.width, preferred.width));
 		tallest = std::max(tallest, std::max(min.height, preferred.height));

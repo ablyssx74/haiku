@@ -18,10 +18,16 @@ namespace BPrivate {
 class SnakeSettingsView;
 class SnakeWallpaperView;
 
+#if __GNUC__ >= 4
+static const int32 kPages = 6;
+#else
+static const int32 kPages = 5;
+#endif
+
 class SnakeSettingsWindow : public BWindow {
 public:
-	// opens the window, or brings the open one to the front
-	static void				Open();
+	// opens the window, or brings the open one to the front; tab: the one to show (-1: as it was)
+	static void				Open(int32 tab = -1);
 
 	virtual bool			QuitRequested();
 	virtual void			MessageReceived(BMessage* message);
@@ -38,7 +44,7 @@ private:
 			SnakeWallpaperView* fWallpaper;
 			BFilePanel*		fSavePanel;
 			BFilePanel*		fOpenPanel;
-			BView*				fPages[5];	// the page of each tab (what its scroll view holds)
+			BView*				fPages[kPages];	// the page of each tab (what its scroll view holds)
 };
 
 }	// namespace BPrivate

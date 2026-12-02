@@ -156,6 +156,7 @@ class SnakeSettingsView : public SettingsView {
 public:
 	SnakeSettingsView();
 	void RefreshIconThemes() { _FillIconThemes(); }
+	BView* TakeIconThemeRow();
 
 
 	virtual void MessageReceived(BMessage* message);
@@ -190,6 +191,7 @@ private:
 	BView* fSnakeAccentRow;		// the label and swatch above the color control
 	BButton* fRestartButton;
 	BMenuField* fIconThemeField;
+	BGroupView* fIconThemeRow;
 	BStringView* fIconThemeHelp;
 	BButton* fGetThemesButton;
 	bool fApplyingIcons;

@@ -101,7 +101,7 @@ public:
 	// the walking creatures (the dog, hare, frog, turtle, Fetch, panda, elephant, swan, duck), and the choices for each: there or not, how many (1 to 3), size and speed in percent, how
 	// likely it stops to look about, and only peeks, where it goes (anywhere, far up the screen, low down), how likely it
 	// lies down to sleep (the dog)
-	enum { kWalkers = 11, kWalkerFields = 9 };
+	enum { kWalkers = 13, kWalkerFields = 9 };
 	enum { kShow, kCount, kSize, kSpeed, kLooks, kPeeks, kWhere, kSleeps, kHides };
 
 	// what the settings say about the scene
@@ -162,7 +162,9 @@ public:
 				{ 1, 1,  29, 100, 100, 30, 1,  0, 12 },		// the swan (it does not fly away)
 				{ 1, 1,  29, 100, 100, 30, 1,  0, 12 },		// the rubber duck
 				{ 1, 2,  31, 100,  65, 30, 1, 50, 12 },		// the fish (two of them)
-				{ 1, 1,  68, 100,  65, 14, 0,  0,  0 }		// the snowman
+				{ 1, 1,  68, 100,  65, 14, 0,  0,  0 },		// the snowman
+				{ 1, 1,  70, 295,   0, 81, 0,  0,  0 },		// the surfing gnome (it rides the waves; the board's angle, and its height above the water)
+				{ 1, 1,  90, 244,   0, 100, 0,  0,  0 }		// the surfing monkey (NetSurf)
 			};
 			memcpy(walker, start, sizeof(start));
 			for (int i = 0; i < 7; i++)
@@ -691,7 +693,7 @@ public:
 			const Kind& kind = fKinds[piece.kind];
 			AgeContrail(piece, passed, changed);
 			if (piece.shown.IsValid()) {
-				const float more = fKinds[piece.kind].gait == kGaitSwim ? piece.shown.Width() * 0.35f : 0;
+				const float more = WaterMargin(fKinds[piece.kind], piece.shown.Width());
 				changed.Include(piece.shown.InsetByCopy(-more, -more * 0.4f));
 			}
 			if (piece.shade.IsValid())
@@ -719,9 +721,11 @@ public:
 			}
 			if (piece.phase == kFlying && !kind.walks && piece.fade < 1)
 				piece.fade = min_c(1.0f, piece.fade + passed / 1.2f);
-			if (kind.walks)
+			if (kind.walks) {
 				Walk(piece, kind, bounds, passed, step);
-			else if (piece.held)
+				if (Surfs(kind))
+					Spray(piece, kind, bounds, passed);
+			} else if (piece.held)
 				HoldFlyer(piece, kind, bounds, passed);
 			else if (piece.phase != kFlying)
 				Perch(piece, kind, bounds, passed, step, beats);
@@ -735,7 +739,7 @@ public:
 			if (kind.creature == kPlane && !kind.walks)
 				AddContrail(piece, passed, changed);
 			if (kind.gait == kGaitSwim && piece.shown.IsValid()) {
-				const float more = piece.shown.Width() * 0.35f;
+				const float more = WaterMargin(kind, piece.shown.Width());
 				changed.Include(piece.shown.InsetByCopy(-more, -more * 0.4f));
 			}
 			// (no shadow while it is held or flung about: it is not where the shadow would say, and it looks best without)
@@ -929,7 +933,10 @@ private:
 	// the manners of flying off
 	enum { kRises, kSwoops, kDips, kWeaves, kCircles, kLeaveWays };
 	enum { kHidden, kRising, kWalking, kLooking, kSinking, kSleeping, kFlyingOff, kFalling, kDazed };
+	enum { kMapEdge = 255 };
 	enum { kGaitWalk, kGaitHop, kGaitLeap, kGaitWaddle, kGaitPlay, kGaitSit, kGaitSwim, kGaitFlutter, kGaitJump };
+	// (the walkers are creatures 2 to 2 + kWalkers - 1; the last two, the surfers, ride waves on the wallpaper's water)
+	enum { kGnome = 13, kNetSurf = 14 };
 	enum { kCardinal = 2 + kWalkers, kButterfly, kUfo, kPlane, kPaperPlane };
 	enum { kMostTracks = 48, kMostWalkers = 3 };
 	enum { kOnIcon, kOnDock, kOnTab, kOnBorder, kOnScene };
@@ -1031,6 +1038,9 @@ private:
 		float tilt;			// the slope it stands at, in radians (down to the right: above 0)
 		BBitmap* tilted;	// its picture turned to that slope
 		BPoint flyFrom;		// a swimmer flying away: where it took off; one dropped: where its feet are
+		float jump;			// a surfer in the air: how far through its jump, 0 to 1 (0: on the water)
+		int jumpKind;		// ... 0: over a wave it met, 1: a flip off the water's end, to turn back
+		float nextTrick;	// ... seconds to its next jump on the way
 		bool held;			// carried by the pointer
 		float cooldown;		// before it reacts to another again
 		float hurry;		// how long it is startled and goes fast
@@ -1069,6 +1079,7 @@ private:
 		float width;
 		float age;
 		int kind;
+		int dir;			// a surfer's spray: the way it was going (-1, 1): the drops are thrown behind it; 0: all round
 	};
 	enum { kMostSplashes = 12 };
 
@@ -1078,6 +1089,7 @@ private:
 		int first;
 		int count;
 		float* line;
+		uint8 beyond[2];	// a stretch of water: what the recognition map has past its left and its right end (kMapEdge: the screen's edge)
 	};
 
 	// a window as it was last seen, in the Desktop's places
@@ -1115,7 +1127,9 @@ private:
 			"show_swan", "swan_count", "swan_size", "swan_speed", "swan_looks", "swan_peeks", "swan_where", "swan_sleeps", "swan_hides",
 			"show_duck", "duck_count", "duck_size", "duck_speed", "duck_looks", "duck_peeks", "duck_where", "duck_sleeps", "duck_hides",
 			"show_fish", "fish_count", "fish_size", "fish_speed", "fish_looks", "fish_peeks", "fish_where", "fish_sleeps", "fish_hides",
-			"show_yeti", "yeti_count", "yeti_size", "yeti_speed", "yeti_looks", "yeti_peeks", "yeti_where", "yeti_sleeps", "yeti_hides" };
+			"show_yeti", "yeti_count", "yeti_size", "yeti_speed", "yeti_looks", "yeti_peeks", "yeti_where", "yeti_sleeps", "yeti_hides",
+			"show_gnome", "gnome_count", "gnome_size", "gnome_speed", "gnome_looks", "gnome_peeks", "gnome_where", "gnome_sleeps", "gnome_hides",
+			"show_netsurf", "netsurf_count", "netsurf_size", "netsurf_speed", "netsurf_looks", "netsurf_peeks", "netsurf_where", "netsurf_sleeps", "netsurf_hides" };
 		return names[i];
 	}
 
@@ -2482,6 +2496,13 @@ private:
 		}
 	}
 
+	// what the map says in a cell of the screen's grid, a row down
+	uint8 MapAt(const uint8* map, int width, int height, int column, int row) const
+	{
+		const int x = (int)((column + 0.5f) * width / fColumns), y = (int)((row + 0.5f) * height / fRows);
+		return map[min_c(y, height - 1) * width + min_c(x, width - 1)];
+	}
+
 	// Lines to float along: every few rows of the screen's cells, the stretches of water (with more of it just below)
 	// long enough to swim on.
 	void FindWater(const uint8* map, int width, int height)
@@ -2505,6 +2526,8 @@ private:
 						Track& track = fWaters[fWaterCount++];
 						track.first = start;
 						track.count = column - start;
+						track.beyond[0] = start > 0 ? MapAt(map, width, height, start - 1, row) : (uint8)kMapEdge;
+						track.beyond[1] = column < fColumns ? MapAt(map, width, height, column, row) : (uint8)kMapEdge;
 						track.line = new float[track.count];
 						for (int i = 0; i < track.count; i++)
 							track.line[i] = row;
@@ -2666,8 +2689,8 @@ private:
 			Jump(piece, kind, bounds, passed);
 			return;
 		}
-		float lift = 0;
-		const bool swims = kind.gait == kGaitSwim, sits = kind.gait == kGaitSit;
+		float lift = 0, spin = 0;
+		const bool swims = kind.gait == kGaitSwim, sits = kind.gait == kGaitSit, surfs = Surfs(kind);
 		int ways = 0;
 		const Track* tracks = Ways(kind, ways);
 		if (piece.walk == kHidden) {
@@ -2701,7 +2724,15 @@ private:
 					break;
 				pick -= tracks[i].count;
 			}
-			piece.along = tracks[piece.track].count * (0.1f + 0.8f * Dice());
+			if (surfs) {
+				// it runs straight from one end of the stretch of water to the other: from the screen's edge, when the
+				// stretch reaches one (out of sight at first, and comes in)
+				const Track& chosen = tracks[piece.track];
+				const bool leftEdge = chosen.beyond[0] == kMapEdge, rightEdge = chosen.beyond[1] == kMapEdge;
+				piece.right = leftEdge != rightEdge ? leftEdge : Dice() < 0.5f;
+				piece.along = piece.right ? (leftEdge ? -3.0f : 1.0f) : (rightEdge ? chosen.count + 2.0f : chosen.count - 2.0f);
+			} else
+				piece.along = tracks[piece.track].count * (0.1f + 0.8f * Dice());
 			if (Covered(bounds.left + (tracks[piece.track].first + piece.along + 0.5f) * kCell,
 					TrackHeight(tracks[piece.track], piece.along, bounds))) {
 				// (not there: behind the dock; another place soon)
@@ -2709,10 +2740,20 @@ private:
 				piece.walkStay = 0.4f;
 				return;
 			}
-			piece.right = Dice() < 0.5f;
-			piece.peeking = !swims && Dice() * 100 < mine[kPeeks];
-			piece.sink = 1;
-			piece.walk = kRising;
+			if (surfs) {
+				// (no rising out of the water: it is on its way)
+				piece.peeking = false;
+				piece.sink = 0;
+				piece.walk = kWalking;
+				piece.walkStay = 1e9f;
+				piece.jump = 0;
+				piece.nextTrick = 4 + 5 * Dice();
+			} else {
+				piece.right = Dice() < 0.5f;
+				piece.peeking = !swims && Dice() * 100 < mine[kPeeks];
+				piece.sink = 1;
+				piece.walk = kRising;
+			}
 			piece.walkTime = 0;
 		}
 		if (piece.track < 0 || piece.track >= ways) {
@@ -2738,8 +2779,10 @@ private:
 					piece.walkStay = 1.5f;
 			}
 		} else if (piece.walk == kWalking) {
-			const float factor = Steer(piece, kind, passed);
+			const float factor = surfs ? 1.0f : Steer(piece, kind, passed);
 			float pace = kind.speed * step * height / 90 * factor;
+			if (surfs && piece.jump > 0 && piece.jumpKind == 1)
+				pace *= 0.15f;		// (up in its flip it hardly goes on)
 			// (Fetch: now and then it trots with the ball in its mouth, or bows, front paws on the ground, to the ball)
 			int mood = 0;
 			if (kind.gait == kGaitPlay && kind.frameCount >= 16) {
@@ -2761,14 +2804,19 @@ private:
 			} else
 				piece.gone += pace / height;
 			piece.along += (piece.right ? pace : -pace) / kCell;
-			if (piece.along < 1 || piece.along > track.count - 2) {
-				piece.right = piece.along < 1;
-				piece.along = max_c(1.0f, min_c(track.count - 2.0f, piece.along));
-			}
-			if (Covered(bounds.left + (track.first + piece.along + 0.5f) * kCell, TrackHeight(track, piece.along, bounds))) {
-				// (it would go behind the dock: it turns back)
-				piece.along -= (piece.right ? pace : -pace) / kCell;
-				piece.right = !piece.right;
+			if (surfs) {
+				if (!SurfRun(piece, kind, track, bounds, passed, height, lift, spin))
+					return;		// (out of sight)
+			} else {
+				if (piece.along < 1 || piece.along > track.count - 2) {
+					piece.right = piece.along < 1;
+					piece.along = max_c(1.0f, min_c(track.count - 2.0f, piece.along));
+				}
+				if (Covered(bounds.left + (track.first + piece.along + 0.5f) * kCell, TrackHeight(track, piece.along, bounds))) {
+					// (it would go behind the dock: it turns back)
+					piece.along -= (piece.right ? pace : -pace) / kCell;
+					piece.right = !piece.right;
+				}
 			}
 			if (kind.gait == kGaitHop || kind.gait == kGaitLeap) {
 				const float at = piece.gone - floorf(piece.gone);
@@ -2866,14 +2914,16 @@ private:
 		// the slope under it, from where its front and hind feet are, taken up smoothly
 		const float reach = kind.width[level] * 0.38f / kCell;
 		const float rise = TrackHeight(track, piece.along + reach, bounds) - TrackHeight(track, piece.along - reach, bounds);
-		const float slope = swims ? 0 : max_c(-0.45f, min_c(0.45f, atan2f(rise, 2 * reach * kCell)));
+		// (a surfer holds its board at the angle chosen: the nose up is anticlockwise heading right, clockwise heading left)
+		const float slope = Surfs(kind) ? (piece.right ? -1.0f : 1.0f) * SurfAngle(kind)
+			: swims ? 0 : max_c(-0.45f, min_c(0.45f, atan2f(rise, 2 * reach * kCell)));
 		if (piece.walk == kRising && piece.walkTime <= passed)
 			piece.tilt = slope;		// (it comes up already leaning as the ground does)
 		else
 			piece.tilt += (slope - piece.tilt) * min_c(1.0f, passed * 7);
 		BPoint feet(bounds.left + (track.first + piece.along + 0.5f) * kCell,
 			// (one afloat sits a little in the water)
-			y + 1 + kind.height[level] * (piece.sink + (swims ? 0.07f : 0)) - lift);
+			y + 1 + kind.height[level] * (piece.sink + (swims ? (Surfs(kind) ? -SurfLift(kind) : 0.07f) : 0)) - lift);
 		if (piece.walk == kFlyingOff) {
 			const float t = piece.walkTime / 7, way = piece.right ? 1.0f : -1.0f;
 			const float far = bounds.Width() * 0.6f, high = bounds.Height() * 0.6f;
@@ -2889,8 +2939,8 @@ private:
 			piece.tilt += 0.08f * sinf(piece.walkTime * 5) * piece.beam;
 		}
 		// (one that waddles rocks from side to side as it goes)
-		const float rock = kind.gait == kGaitWaddle && piece.walk == kWalking ? 0.09f * sinf(piece.gone * 6 / 8 * 2 * M_PI)
-			: 0;
+		const float rock = surfs ? spin
+			: kind.gait == kGaitWaddle && piece.walk == kWalking ? 0.09f * sinf(piece.gone * 6 / 8 * 2 * M_PI) : 0;
 		piece.tilt += rock;
 		Tilt(piece, kind, feet);
 		piece.tilt -= rock;
@@ -3193,7 +3243,8 @@ private:
 		}
 		const Track& track = tracks[piece.track];
 		const float tx = bounds.left + (track.first + piece.along + 0.5f) * kCell;
-		const float ty = TrackHeight(track, piece.along, bounds) + 1 + (kind.gait == kGaitSwim ? height * 0.07f : 0);
+		const float ty = TrackHeight(track, piece.along, bounds) + 1
+			+ (kind.gait == kGaitSwim ? height * (Surfs(kind) ? -SurfLift(kind) : 0.07f) : 0);
 		if (piece.walk == kFalling) {
 			if (!piece.thrown)
 				feet.x += (tx - feet.x) * min_c(1.0f, passed * 6);
@@ -3242,7 +3293,8 @@ private:
 			} else
 				piece.velocity.x = 0;
 			feet = BPoint(bounds.left + (track.first + piece.along + 0.5f) * kCell,
-				TrackHeight(track, piece.along, bounds) + 1 + (kind.gait == kGaitSwim ? height * 0.07f : 0));
+				TrackHeight(track, piece.along, bounds) + 1
+					+ (kind.gait == kGaitSwim ? height * (Surfs(kind) ? -SurfLift(kind) : 0.07f) : 0));
 			const float left = max_c(0.0f, 1 - piece.walkTime / piece.walkStay);
 			piece.tilt = 0.16f * sinf(piece.walkTime * 16) * left + lean;
 			piece.pose = min_c(fmodf(piece.walkTime, 0.9f) > 0.45f ? 9 : 8, kind.frameCount - 1);
@@ -3889,7 +3941,7 @@ private:
 		}
 	}
 
-	void AddSplash(float x, float y, float width, int kind)
+	void AddSplash(float x, float y, float width, int kind, int dir = 0)
 	{
 		if (fSplashCount == kMostSplashes) {
 			memmove(fSplashes, fSplashes + 1, sizeof(Splash) * (kMostSplashes - 1));
@@ -3901,6 +3953,7 @@ private:
 		splash.width = width;
 		splash.age = 0;
 		splash.kind = kind;
+		splash.dir = dir;
 	}
 
 	static BRect SplashRect(const Splash& splash)
@@ -3949,15 +4002,19 @@ private:
 			const int drops = splash.kind == 1 ? 9 : splash.kind == 3 ? 5 : 6;
 			for (int k = 0; k < drops; k++) {
 				const float angle = M_PI * (0.12f + 0.76f * (drops == 1 ? 0.5f : k / (drops - 1.0f)));
-				const float side = cosf(angle) * (splash.kind == 4 ? 0.6f : 1.0f);
+				// (a surfer's spray goes up and back, behind the board; other splashes all round)
+				const float side = splash.dir != 0 ? -splash.dir * (0.3f + 0.7f * fabsf(cosf(angle)))
+					: cosf(angle) * (splash.kind == 4 ? 0.6f : 1.0f);
 				const float lift = (splash.kind == 4 ? 0.9f : up) * (0.7f + 0.3f * sinf(k * 2.3f));
 				const float t = p * 1.1f;
 				const float px = at.x + side * w * 1.1f * t * (1 + 0.2f * sinf(k * 1.7f));
 				const float py = at.y - w * (lift * t - 2.4f * t * t) * 0.9f;
 				if (py > at.y + 1 || p > 0.95f)
 					continue;
-				view->SetHighColor(235, 248, 255, (uint8)(220 * (1 - p)));
-				view->FillEllipse(BPoint(px, py), 1.6f, 1.9f);
+				// (how it goes: sideways as it was thrown, up while it climbs and down as it falls back)
+				const float vx = side * w * 1.1f * (1 + 0.2f * sinf(k * 1.7f));
+				const float vy = -w * 0.9f * (lift - 4.8f * t);
+				DrawDrop(view, BPoint(px, py), 2.6f + 0.5f * sinf(k * 1.3f), vx, vy, (uint8)(215 * (1 - p)));
 			}
 		}
 		if (splash.kind == 2) {
@@ -4094,7 +4151,11 @@ private:
 			piece.shown = BRect();
 			return;
 		}
-		const BBitmap* source = kind.turns && piece.right
+		// (a surfer whose "looks" choice is 1 is turned the other way round: it faces the way it comes from)
+		bool mirror = kind.turns && piece.right;
+		if (Surfs(kind) && Mine(kind)[kLooks] == 1)
+			mirror = !mirror;
+		const BBitmap* source = mirror
 			? Mirrored(pictures.pictures[index], pictures.mirrors[index]) : pictures.pictures[index];
 		const int width = source->Bounds().IntegerWidth() + 1, height = source->Bounds().IntegerHeight() + 1;
 		const float c = cosf(piece.tilt), n = sinf(piece.tilt);
@@ -4173,7 +4234,7 @@ private:
 			const float along = (x + 1 - bounds.left) / kCell - 0.5f - track.first;
 			const float line = TrackHeight(track, along, bounds);
 			// (out in the open, a little below the line shows too, so that uneven ground does not cut its paws off)
-			const float lowest = line + (swims ? 0 : max_c(0.0f, 1 - piece.sink * 4) * piece.shown.Height() * 0.05f);
+			const float lowest = line + (Surfs(kind) ? piece.shown.Height() : swims ? 0 : max_c(0.0f, 1 - piece.sink * 4) * piece.shown.Height() * 0.05f);
 			if (lowest > piece.shown.top)
 				above.Include(BRect(x, piece.shown.top, x + 1, min_c(lowest, piece.shown.bottom)));
 		}
@@ -4182,7 +4243,9 @@ private:
 			view->ConstrainClippingRegion(&above);
 		view->DrawBitmap(piece.tilted, piece.shown.OffsetToCopy(B_ORIGIN), piece.shown);
 		view->PopState();
-		if (swims && piece.sink < 0.6f && piece.walk != kFlyingOff && !piece.held && piece.walk != kFalling) {
+		if (swims && Surfs(kind) && piece.sink < 0.6f && piece.walk != kFlyingOff && !piece.held && piece.walk != kFalling)
+			DrawWave(view, piece, track, bounds);
+		else if (swims && piece.sink < 0.6f && piece.walk != kFlyingOff && !piece.held && piece.walk != kFalling) {
 			// rings on the water round it, spreading
 			const BPoint middle((piece.shown.left + piece.shown.right) / 2,
 				TrackHeight(track, piece.along, bounds) + 1);
@@ -4195,6 +4258,181 @@ private:
 			}
 			view->PopState();
 		}
+	}
+
+	// A drop of water in the air: a tear, its round head going first and its tail drawn out behind it, along the way it moves
+	// (vx, vy: how it moves, on the screen, down is above 0), see-through, with a small light spot on the head. size: how
+	// wide, in pixels; alpha: how strongly it shows
+	static void DrawDrop(BView* view, BPoint at, float size, float vx, float vy, uint8 alpha)
+	{
+		const float r = size * 0.5f;
+		float length = sqrtf(vx * vx + vy * vy);
+		if (length < 0.001f) {
+			vx = 0;
+			vy = 1;
+			length = 1;
+		}
+		const float tx = -vx / length, ty = -vy / length;			// (behind it)
+		const BPoint tip(at.x + tx * size * 1.9f, at.y + ty * size * 1.9f);
+		const float px = -ty * r * 0.92f, py = tx * r * 0.92f;		// (across it)
+		const BPoint base(at.x + tx * r * 0.35f, at.y + ty * r * 0.35f);
+		view->SetHighColor(190, 225, 245, alpha);
+		view->FillTriangle(tip, BPoint(base.x + px, base.y + py), BPoint(base.x - px, base.y - py));
+		view->FillEllipse(at, r, r);
+		view->SetHighColor(255, 255, 255, (uint8)(alpha * 0.8f));
+		view->FillEllipse(BPoint(at.x - vx / length * r * 0.35f - r * 0.1f, at.y - vy / length * r * 0.35f - r * 0.2f),
+			r * 0.28f, r * 0.22f);
+	}
+
+	// the surfers: a swimmer that rides a wave, with spray at its board's tail and a wake behind it
+	static bool Surfs(const Kind& kind)
+	{
+		return kind.gait == kGaitSwim && (kind.creature == kGnome || kind.creature == kNetSurf);
+	}
+
+	// a surfer's choices: the angle of its board (the "peeks" value, 50: as drawn; above: the nose up, below: down, a degree each),
+	// and how high above the water it rides (the "hides" value: 20 is on the water, 100 is 12% of its height above)
+	float SurfAngle(const Kind& kind) const
+	{
+		return (Mine(kind)[kPeeks] - 50) * (float)M_PI / 180.0f;
+	}
+
+	float SurfLift(const Kind& kind) const
+	{
+		// (20: the board on the water; below it, a little in; at 100, 12% of its height above)
+		return (Mine(kind)[kHides] - 20) / 100.0f * 0.15f;
+	}
+
+	// how far past its picture something is drawn (or taken away) on the water: rings round a swimmer, the wave and wake of a
+	// surfer
+	static float WaterMargin(const Kind& kind, float width)
+	{
+		return Surfs(kind) ? width * 0.95f : kind.gait == kGaitSwim ? width * 0.35f : 0.0f;
+	}
+
+	// A surfer's run: straight along its stretch of water, from one end to the other, at the pace it has. Where the recognition
+	// map says something is in the way at the far end (land, a person, a tree, a building, a mountain) it jumps off the water in
+	// a flip and turns back; where the water only ends it carves round in a sheet of spray; at the screen's edge it rides out of
+	// sight, to come in again after a while. Now and then it jumps a wave on the way. False: it is out of sight.
+	bool SurfRun(Piece& piece, const Kind& kind, const Track& track, BRect bounds, float passed, float height, float& lift,
+		float& spin)
+	{
+		const float half = max_c(2.0f, kind.width[piece.level] * 0.5f / kCell);
+		const int far = piece.right ? 1 : 0;
+		const bool edge = track.beyond[far] == kMapEdge;
+		const float ahead = piece.right ? track.count - piece.along : piece.along;
+		const float dir = piece.right ? 1.0f : -1.0f;
+		const float x = bounds.left + (track.first + piece.along + 0.5f) * kCell;
+		const float water = TrackHeight(track, piece.along, bounds) + 1;
+		if (piece.jump > 0) {
+			piece.jump += passed / (piece.jumpKind == 1 ? 1.5f : 1.0f);
+			if (piece.jump >= 1) {
+				// down again, in a splash
+				AddSplash(x, water, height * 0.5f, piece.jumpKind == 1 ? 2 : 1);
+				piece.jump = 0;
+				if (piece.jumpKind == 1)
+					piece.right = !piece.right;
+				piece.nextTrick = 4 + 5 * Dice();
+			} else {
+				const float t = piece.jump;
+				lift = sinf((float)M_PI * t) * height * (piece.jumpKind == 1 ? 0.9f : 0.4f);
+				// (a flip turns the whole way round; over a wave it only pitches a little)
+				spin = piece.jumpKind == 1 ? -dir * 2.0f * (float)M_PI * t : -dir * 0.35f * sinf(2.0f * (float)M_PI * t);
+			}
+		} else if (edge && ahead < -half * 1.2f) {
+			// (out at the edge: gone, and back after a while)
+			piece.walk = kHidden;
+			piece.walkTime = 0;
+			piece.walkStay = 5 + 10 * Dice();
+			piece.shown = BRect();
+			return false;
+		} else if (!edge && ahead < half * 2.6f) {
+			const int what = track.beyond[far];
+			if (what == kMapMountain || what == kMapBuilding || what == kMapTree || what == kMapGround
+					|| what == kMapPerson) {
+				piece.jump = 0.001f;
+				piece.jumpKind = 1;
+			} else {
+				// (the wave ends with nothing in the way: round it goes, in spray)
+				AddSplash(x, water, height * 0.7f, 4);
+				piece.right = !piece.right;
+			}
+		} else {
+			piece.nextTrick -= passed;
+			if (piece.nextTrick <= 0) {
+				if (ahead > half * 8 && Dice() < 0.8f) {
+					piece.jump = 0.001f;
+					piece.jumpKind = 0;
+				} else
+					piece.nextTrick = 2;
+			}
+		}
+		const float low = track.beyond[0] == kMapEdge ? -half * 3 : 1.0f;
+		const float high = track.beyond[1] == kMapEdge ? track.count - 1 + half * 3 : track.count - 2.0f;
+		piece.along = max_c(low, min_c(high, piece.along));
+		return true;
+	}
+
+	// A surfer throws spray off its board's tail now and then as it rides along
+	void Spray(Piece& piece, const Kind& kind, BRect bounds, float passed)
+	{
+		if (piece.walk != kWalking || piece.held || !piece.shown.IsValid() || piece.sink > 0.4f || piece.track < 0)
+			return;
+		int ways = 0;
+		const Track* tracks = Ways(kind, ways);
+		if (piece.track >= ways || Dice() >= passed * 2.4f)
+			return;
+		const float width = piece.shown.Width();
+		const float x = piece.right ? piece.shown.left + width * 0.22f : piece.shown.right - width * 0.22f;
+		AddSplash(x, TrackHeight(tracks[piece.track], piece.along, bounds) + 1, width * 0.28f, 1, piece.right ? 1 : -1);
+	}
+
+	// What a surfer leaves on the water it rides on: a patch of foam where the board runs, a V of wake spreading behind it, and
+	// ripples going out behind its tail, all soft and fading
+	void DrawWave(BView* view, const Piece& piece, const Track& track, BRect bounds)
+	{
+		const float width = piece.shown.Width();
+		const float water = TrackHeight(track, piece.along, bounds) + 1;
+		const float dir = piece.right ? 1.0f : -1.0f;
+		const float middle = (piece.shown.left + piece.shown.right) / 2;
+		const float t = piece.walkTime;
+		const float tail = middle - dir * width * 0.38f;
+		view->PushState();
+		view->SetDrawingMode(B_OP_ALPHA);
+		view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+		// the foam where the board cuts the water
+		view->SetHighColor(240, 250, 255, 70);
+		view->FillEllipse(BPoint(middle, water), width * 0.36f, width * 0.045f);
+		// the wake: two arms spreading behind the tail, fainter and wider with the distance, a little wavy
+		view->SetPenSize(1);
+		for (int arm = -1; arm <= 1; arm += 2) {
+			BPoint last(tail, water);
+			for (int i = 1; i <= 12; i++) {
+				const float part = i / 12.0f;
+				const float x = tail - dir * width * 1.3f * part;
+				const float y = water + arm * width * 0.17f * part + sinf(t * 3.0f + i * 0.9f + arm) * width * 0.008f;
+				view->SetHighColor(235, 248, 255, (uint8)(110 * (1 - part) * (1 - part * 0.3f)));
+				view->StrokeLine(last, BPoint(x, y));
+				last = BPoint(x, y);
+			}
+		}
+		// the trail between them, broken
+		for (int i = 1; i <= 8; i++) {
+			const float part = i / 8.0f;
+			if (((i + (int)(t * 4.0f)) & 1) != 0)
+				continue;
+			view->SetHighColor(235, 248, 255, (uint8)(80 * (1 - part)));
+			view->StrokeLine(BPoint(tail - dir * width * (0.1f + 0.9f * part), water),
+				BPoint(tail - dir * width * (0.1f + 0.9f * part + 0.07f), water));
+		}
+		// ripples spreading behind the tail
+		for (int ring = 0; ring < 3; ring++) {
+			const float part = fmodf(t * 0.9f + ring / 3.0f, 1.0f);
+			view->SetHighColor(235, 248, 255, (uint8)(110 * (1 - part)));
+			view->StrokeEllipse(BPoint(tail - dir * width * (0.15f + 0.55f * part), water + 1),
+				width * (0.05f + 0.18f * part), width * (0.012f + 0.035f * part));
+		}
+		view->PopState();
 	}
 
 	// the order they are drawn in: those that keep their size first, then the far ones, the nearest last

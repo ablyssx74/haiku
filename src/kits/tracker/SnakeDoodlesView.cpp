@@ -21,6 +21,7 @@
 #include <TabView.h>
 
 #include "SnakeAnimation.h"
+#include "SnakeIconCredits.h"
 
 #undef B_TRANSLATION_CONTEXT
 #define B_TRANSLATION_CONTEXT "SnakeDoodlesView"
@@ -40,6 +41,8 @@ static const uint32 kCloudNumber = 'adCn';
 static const uint32 kGetMap = 'adGm';
 static const uint32 kDistort = 'adDk';
 static const uint32 kDistortOn = 'adDo';
+static const uint32 kCredits = 'adCr';
+static const uint32 kObjectsNone = 'adNo';
 
 
 // "Get the recognition package": the program that also brings updates (beside Tracker's own file) fetches it.
@@ -79,6 +82,8 @@ SnakeDoodlesView::SnakeDoodlesView()
 	fBirdBase = 1;
 	for (int i = 0; i < 7; i++)
 		fFlyCount[i] = -1;
+	fCreditsButton = new BButton("credits", B_TRANSLATE("Icon Credits" B_UTF8_ELLIPSIS), new BMessage(kCredits));
+	fCreditsButton->SetToolTip(B_TRANSLATE("Who drew the pictures of the doodles."));
 	fEffectField = new BMenuField("effect", B_TRANSLATE("Animated wallpaper:"), new BPopUpMenu("effects", false, false));
 	BStringView* help = new BStringView("", "[?]");
 	help->SetToolTip(B_TRANSLATE("Moving pictures over the Desktop's wallpaper, behind the icons.\n"
@@ -94,12 +99,16 @@ SnakeDoodlesView::SnakeDoodlesView()
 		B_TRANSLATE("Fetch (plays with a ball)"), B_TRANSLATE("Panda (sits eating)"),
 		B_TRANSLATE("Elephant (sits, sprays water)"), B_TRANSLATE("Swan (swims)"), B_TRANSLATE("Rubber duck (swims)"),
 		B_TRANSLATE("Fish (jumps out of the water)"), B_TRANSLATE("Abominable snowman (walks, arms out)"),
+		B_TRANSLATE("Surfing gnome (rides the waves)"), B_TRANSLATE("Surfing monkey (rides the waves)"),
 		B_TRANSLATE("Clouds") };
 	for (int32 i = 0; i < kObjects; i++) {
 		BMessage* choice = new BMessage(kObject);
 		choice->AddInt32("which", i);
 		objects->AddItem(new BMenuItem(objectNames[i], choice));
 	}
+	// (all of them off at once)
+	objects->AddSeparatorItem();
+	objects->AddItem(new BMenuItem(B_TRANSLATE("Deselect all"), new BMessage(kObjectsNone)));
 	fObjectsField = new BMenuField("objects", B_TRANSLATE("Objects:"), objects);
 	fObjectsField->SetToolTip(B_TRANSLATE("Choose any of them, to have them there together. Those that walk or sit go on\n"
 		"the tops of what is not sky in the wallpaper (no more than three of each). The swimmers need water in it,\n"
@@ -141,7 +150,7 @@ SnakeDoodlesView::SnakeDoodlesView()
 		B_TRANSLATE("hDesktop icons"), B_TRANSLATE("Wallpaper") };
 	for (int i = 0; i < 4; i++)
 		places->AddItem(new BMenuItem(placeNames[i], new BMessage(kLand)));
-	fLandField = new BMenuField("land", B_TRANSLATE("Flying things can land on:"), places);
+	fLandField = new BMenuField("land", B_TRANSLATE("Flying Doodles can land on:"), places);
 	fLandField->SetToolTip(B_TRANSLATE("Choose any of them. Now and then one flies down, rests for 15, 30 or 60\n"
 		"seconds and flies off again; two may share an icon. On a window it moves with it.\n"
 		"They show only over the Desktop, so there must be room above the window with no\n"
@@ -292,6 +301,7 @@ SnakeDoodlesView::SnakeDoodlesView()
 			.Add(fEffectField)
 			.Add(help)
 			.AddGlue()
+			.Add(fCreditsButton)
 			.End()
 		.Add(fHost)
 		.AddGlue();
@@ -320,6 +330,7 @@ SnakeDoodlesView::AttachedToWindow()
 	for (int i = 0; i < 15; i++)
 		controls[i]->SetTarget(this);
 	fGetMapButton->SetTarget(this);
+	fCreditsButton->SetTarget(this);
 	fDistortCount->SetTarget(this);
 	fDistortSize->SetTarget(this);
 	fDistortSpeed->SetTarget(this);
@@ -386,6 +397,14 @@ SnakeDoodlesView::MessageReceived(BMessage* message)
 			break;
 		}
 
+		case kObjectsNone:
+			for (int32 i = 0; i < kObjects; i++)
+				fObjectChosen[i] = false;
+			fSettingsShown = -1;
+			_ShowObjects();
+			_Save();
+			break;
+
 		case kSettingsFor:
 		{
 			int32 whose = -1;
@@ -444,6 +463,10 @@ SnakeDoodlesView::MessageReceived(BMessage* message)
 			_Save();
 			break;
 		}
+
+		case kCredits:
+			ShowSnakeIconCredits();
+			break;
 
 		case kGetMap:
 			StartMapDownload();
@@ -642,7 +665,8 @@ SnakeDoodlesView::_ShowObjects()
 		B_TRANSLATE("Butterflies"), B_TRANSLATE("UFO"), B_TRANSLATE("Plane"), B_TRANSLATE("Paper plane"),
 		B_TRANSLATE("Dog"), B_TRANSLATE("Hare"), B_TRANSLATE("Frog"), B_TRANSLATE("Turtle"),
 		B_TRANSLATE("Fetch"), B_TRANSLATE("Panda"), B_TRANSLATE("Elephant"), B_TRANSLATE("Swan"), B_TRANSLATE("Duck"),
-		B_TRANSLATE("Fish"), B_TRANSLATE("Snowman"), B_TRANSLATE("Clouds") };
+		B_TRANSLATE("Fish"), B_TRANSLATE("Snowman"), B_TRANSLATE("Gnome surfer"), B_TRANSLATE("Monkey surfer"),
+		B_TRANSLATE("Clouds") };
 	for (int32 i = 0; i < kObjects; i++) {
 		menu->ItemAt(i)->SetMarked(fObjectChosen[i]);
 		if (fObjectChosen[i]) {
@@ -667,10 +691,10 @@ SnakeDoodlesView::_ShowObjects()
 	BMenu* settings = fSettingsField->Menu();
 	while (settings->CountItems() > 0)
 		delete settings->RemoveItem((int32)0);
-	const char* const whoseNames[1 + kWalkers] = { B_TRANSLATE("Flying ones"), B_TRANSLATE("Tracker dog"),
+	const char* const whoseNames[1 + kWalkers] = { B_TRANSLATE("Flying Doodles"), B_TRANSLATE("Tracker dog"),
 		B_TRANSLATE("Hare"), B_TRANSLATE("Frog"), B_TRANSLATE("Turtle"), B_TRANSLATE("Fetch"), B_TRANSLATE("Panda"),
 		B_TRANSLATE("Elephant"), B_TRANSLATE("Swan"), B_TRANSLATE("Rubber duck"), B_TRANSLATE("Fish"),
-		B_TRANSLATE("Abominable snowman") };
+		B_TRANSLATE("Abominable snowman"), B_TRANSLATE("Surfing gnome"), B_TRANSLATE("Surfing monkey") };
 	// (the flying ones together, then each of them, whose quantity can be its own; then the walking ones)
 	int32 list[1 + kFlying + kWalkers];
 	int32 listed = 0;
@@ -752,7 +776,9 @@ SnakeDoodlesView::_ShowWalker()
 	fWalkCount->SetValue(mine[SnakeAnimation::kCount]);
 	fWalkSize->SetValue(mine[SnakeAnimation::kSize]);
 	fWalkSpeed->SetValue(mine[SnakeAnimation::kSpeed]);
-	fWalkLooks->SetValue(mine[SnakeAnimation::kLooks]);
+	// (a surfer's "looks" choice is which way it faces: 0 the way it goes, 1 turned round; the slider has two places then)
+	fWalkLooks->SetLimits(0, fSettingsShown >= 11 ? 1 : 100);
+	fWalkLooks->SetValue(fSettingsShown >= 11 ? (mine[SnakeAnimation::kLooks] == 1 ? 1 : 0) : mine[SnakeAnimation::kLooks]);
 	fWalkPeeks->SetValue(mine[SnakeAnimation::kPeeks]);
 	fWalkSleeps->SetValue(mine[SnakeAnimation::kSleeps]);
 	fWalkHides->SetValue(mine[SnakeAnimation::kHides]);
@@ -925,13 +951,16 @@ SnakeDoodlesView::_Labels()
 		// (the dog sleeps and the elephant sprays; the panda and the elephant stay put; the swimmers do not peek)
 		{ fWalkSleeps, fSettingsShown == 6 ? B_TRANSLATE("Sprays water") : fSettingsShown == 7 || fSettingsShown == 8
 				? B_TRANSLATE("Flies away") : fSettingsShown == 9 ? B_TRANSLATE("Jumps often") : B_TRANSLATE("Lies down to sleep"),
-			"%", fSettingsShown == 0 || (fSettingsShown >= 6 && fSettingsShown != 10) },
-		{ fWalkHides, B_TRANSLATE("Ducks out of sight"), "%", fSettingsShown >= 0 && (fSettingsShown < 7 || fSettingsShown == 10) },
+			"%", fSettingsShown == 0 || (fSettingsShown >= 6 && fSettingsShown != 10 && fSettingsShown < 11) },
+		{ fWalkHides, fSettingsShown >= 11 ? B_TRANSLATE("Height above the water") : B_TRANSLATE("Ducks out of sight"), "%",
+			fSettingsShown >= 0 && (fSettingsShown < 7 || fSettingsShown == 10 || fSettingsShown >= 11) },
 		{ fWalkCount, B_TRANSLATE("Quantity"), "", fSettingsShown >= 0 },
 		{ fWalkSize, B_TRANSLATE("Size"), "%", fSettingsShown >= 0 },
 		{ fWalkSpeed, B_TRANSLATE("Speed"), "%", fSettingsShown >= 0 },
-		{ fWalkLooks, B_TRANSLATE("Stops to look about"), "%", fSettingsShown >= 0 && fSettingsShown != 9 },
-		{ fWalkPeeks, B_TRANSLATE("Only peeks out"), "%", fSettingsShown >= 0 && (fSettingsShown < 7 || fSettingsShown == 10) },
+		{ fWalkLooks, fSettingsShown >= 11 ? B_TRANSLATE("Faces") : B_TRANSLATE("Stops to look about"), "%",
+			fSettingsShown >= 0 && fSettingsShown != 9 },
+		{ fWalkPeeks, fSettingsShown >= 11 ? B_TRANSLATE("Board angle") : B_TRANSLATE("Only peeks out"), "%",
+			fSettingsShown >= 0 && (fSettingsShown < 7 || fSettingsShown == 10 || fSettingsShown >= 11) },
 		{ fBirdSize, B_TRANSLATE("Size"), "%", _Flyers() },
 		{ fCloudSize, B_TRANSLATE("Cloud size"), "%", fObjectChosen[kObjects - 1] },
 		{ fBirdCount, quantity.String(), "", _Flyers() },
@@ -987,12 +1016,25 @@ SnakeDoodlesView::_Labels()
 		}
 		_DistortLabel();
 	}
+	const bool surfer = fSettingsShown >= 11;
 	for (int i = 0; i < 14; i++) {
 		BString label(sliders[i].name);
-		label << ": " << sliders[i].slider->Value() << sliders[i].unit;
+		if (surfer && sliders[i].slider == fWalkLooks)
+			label << ": " << (sliders[i].slider->Value() == 1 ? B_TRANSLATE("backwards") : B_TRANSLATE("the way it goes"));
+		else if (surfer && sliders[i].slider == fWalkPeeks)
+			label << ": " << (sliders[i].slider->Value() - 50) << "\xC2\xB0";	// (the board's angle: 0 is as drawn, above it the nose goes up)
+		else
+			label << ": " << sliders[i].slider->Value() << sliders[i].unit;
 		sliders[i].slider->SetLabel(label.String());
 		sliders[i].slider->SetEnabled(sliders[i].enabled);
 	}
+	// (what a surfer's two choices say)
+	fWalkPeeks->SetToolTip(surfer ? B_TRANSLATE("The angle of the surfboard, in degrees: 0 is as it is drawn, above it the nose\ngoes up, below it down.")
+		: B_TRANSLATE("How likely it only peeks out from behind, and ducks again."));
+	fWalkLooks->SetToolTip(surfer ? B_TRANSLATE("Which way it faces: the way it goes, or turned round.")
+		: B_TRANSLATE("How likely it stops to look about after going a while, rather than ducking out of sight."));
+	fWalkHides->SetToolTip(surfer ? B_TRANSLATE("How high it rides above the water: 20 is with the board on the water, less puts it a little in,\nmore lifts it, up to 12% of its height at 100.")
+		: B_TRANSLATE("How likely it ducks out of sight, now and then, after walking a while. At 0 it stays out and\nkeeps walking."));
 }
 
 }	// namespace BPrivate

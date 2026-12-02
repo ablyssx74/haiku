@@ -18,7 +18,7 @@ CXXLIBS  := $(if $(GCC2),,-lsupc++ -lstdc++)   # gcc 2 links its own libstdc++ (
 
 TRACKER_SRCS := $(filter-out $(KIT)/FilePanel.cpp,$(wildcard $(KIT)/*.cpp))
 # libtracker.so's own list (see src/kits/tracker/Jamfile) -- the wildcard above is trimmed to it below.
-LISTED := SidePanel SnakeCustomIcons SnakeDeskFont SnakeSelector SnakeMenuItem SnakeWallpaperView SnakeWorkspacesView SnakeHeaderIconView SnakeSettingsWindow SnakeDoodlesView SnakeFade AttributeStream AutoMounterSettings BackgroundImage Bitmaps ContainerWindow CountView DeskWindow \
+LISTED := SidePanel SnakeCustomIcons SnakeDeskFont SnakeSelector SnakeMenuItem SnakeWallpaperView SnakeWorkspacesView SnakeHeaderIconView SnakeSettingsWindow SnakeDoodlesView SnakeIconCredits SnakeThemesView SnakeFade AttributeStream AutoMounterSettings BackgroundImage Bitmaps ContainerWindow CountView DeskWindow \
   DesktopPoseView DraggableContainerIcon DialogPane DirMenu EntryIterator FBCPadding FSClipboard FSUndoRedo \
   FSUtils FavoritesMenu FilePanel FilePanelPriv FindPanel GroupedMenu IconCache IconMenuItem LiveMenu \
   MimeTypeList MiniMenuField Model MountMenu Navigator NavMenu NodePreloader NodeWalker OpenWithWindow \
@@ -149,7 +149,16 @@ $(OUT)/snaketracker_server: snaketracker_server.cpp snaketracker_server.rdef VER
 	rc -o $(OUT)/snaketracker_server.rsrc snaketracker_server.rdef
 	xres -o $@ $(OUT)/snaketracker_server.rsrc
 	mimeset -f $@ >/dev/null 2>&1 || true
-server: $(OUT)/snaketracker_server $(OUT)/SnakeTrackerUpdateHelper $(OUT)/SnakeTrackerIconRestore
+server: $(OUT)/snaketracker_server $(OUT)/SnakeTrackerUpdateHelper $(OUT)/SnakeTrackerIconRestore $(if $(GCC2),,$(OUT)/SnakeTrackerDecorHelper)
+
+# The window that fetches the window frames of the shell themes (the xfwm_decorators package: download, SHA-256 check, install
+# when the user says so): hDesktop's helper (src/apps/deskbar/shell/decor_helper.cpp, one source) with a name of its own.
+$(OUT)/SnakeTrackerDecorHelper: $(DESK)/shell/decor_helper.cpp $(DESK)/shell/qnx_decor.h snaketracker_decor_helper.rdef
+	@mkdir -p $(OUT)
+	$(SERVER_CXX) -std=gnu++17 -O2 -Wall -DHDESKTOP_DECOR_HELPER_NAME=\"SnakeTrackerDecorHelper\" -DHDESKTOP_DECOR_HELPER_SIGNATURE=\"application/x-vnd.snaketracker-decorhelper\" -I$(DEV)/headers/private/interface -I$(DEV)/headers/private/shared -o $@ $(DESK)/shell/decor_helper.cpp -lbe -lshared -lcurl $(SERVER_LIBS)
+	rc -o $(OUT)/snaketracker_decor_helper.rsrc snaketracker_decor_helper.rdef
+	xres -o $@ $(OUT)/snaketracker_decor_helper.rsrc
+	mimeset -f $@ >/dev/null 2>&1 || true
 
 # Run when the package is removed: puts the user's own icons back if an icon theme is applied.
 $(OUT)/SnakeTrackerIconRestore: snaketracker_icon_restore.cpp $(KIT)/SnakeIconTheme.h
@@ -207,6 +216,7 @@ package: all app look server
 	mkdir -p $(PKG)/apps/SnakeTracker/lib $(PKG)/add-ons/control_look $(PKG)/data/user_launch $(PKG)/servers \
 		$(PKG)/documentation/packages/snaketracker
 	cp $(OUT)/Tracker $(OUT)/Deskbar $(OUT)/SnakeTrackerUpdateHelper $(OUT)/SnakeTrackerIconRestore $(PKG)/apps/SnakeTracker/
+	$(if $(GCC2),,cp $(OUT)/SnakeTrackerDecorHelper $(PKG)/apps/SnakeTracker/)
 	mkdir -p $(PKG)/boot/pre-uninstall
 	cp package/icon_restore.sh $(PKG)/boot/pre-uninstall/snaketracker-icons.sh
 	chmod 755 $(PKG)/boot/pre-uninstall/snaketracker-icons.sh

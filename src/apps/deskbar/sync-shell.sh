@@ -3,5 +3,5 @@
 from=${1:-$HOME/Dev/hDesktop}/shell
 here=$(dirname "$0")/shell
 [ -d "$from" ] || { echo "no $from"; exit 1; }
-cp "$from"/*.h "$here"/
+cp "$from"/*.h "$from"/decor_helper.cpp "$here"/
 echo "taken over from $from"
