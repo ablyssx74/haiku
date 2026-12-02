@@ -198,6 +198,12 @@ DesktopPoseView::MessageReceived(BMessage* message)
 			}
 			fAnimation.Tick(this);
 			BDeskWindow* desk = dynamic_cast<BDeskWindow*>(Window());
+			{
+				// (Wallpaper Distort copies a patch of the wallpaper)
+				BRect patch;
+				if (fAnimation.DistortWantsSnapshot(&patch))
+					fAnimation.DistortGive(desk != NULL ? desk->WallpaperPixels(patch) : NULL);
+			}
 			if (desk != NULL && fAnimation.WantsWallpaper()) {
 				// (thin strips tell whether the picture changed; only then is the whole of it looked over)
 				BBitmap* strips[3];

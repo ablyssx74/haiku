@@ -140,7 +140,7 @@ SERVER_CXX := $(if $(GCC2),g++-x86,$(CXX))
 SERVER_LIBS := $(if $(GCC2),-L/boot/system/lib/x86,$(CXXLIBS) -L$(DEV)/lib)
 $(OUT)/snaketracker_server: snaketracker_server.cpp snaketracker_server.rdef VERSION $(KIT)/SnakeWallpaper.h $(KIT)/SnakeBackup.h
 	@mkdir -p $(OUT)
-	$(SERVER_CXX) -O2 -Wno-multichar -DSNAKETRACKER_VERSION=\"$(PKG_VERSION)\" -DSNAKE_BUILD_ID=\"$(SNAKE_BUILD_ID)\" -I$(DEV)/headers/private/app -I$(DEV)/headers/private/shared -I$(KIT) -o $@ snaketracker_server.cpp -lbe -lnetwork -lcurl $(SERVER_LIBS)
+	$(SERVER_CXX) -O2 -Wno-multichar -DSNAKETRACKER_VERSION=\"$(PKG_VERSION)\" -DSNAKE_BUILD_ID=\"$(SNAKE_BUILD_ID)\" -I$(DEV)/headers/private/app -I$(DEV)/headers/private/interface -I$(DEV)/headers/private/shared -I$(KIT) -o $@ snaketracker_server.cpp -lbe -lnetwork -lcurl $(SERVER_LIBS)
 	rc -o $(OUT)/snaketracker_server.rsrc snaketracker_server.rdef
 	xres -o $@ $(OUT)/snaketracker_server.rsrc
 	mimeset -f $@ >/dev/null 2>&1 || true
@@ -205,6 +205,8 @@ package: all app look server
 	mkdir -p $(PKG)/boot/pre-uninstall
 	cp package/icon_restore.sh $(PKG)/boot/pre-uninstall/snaketracker-icons.sh
 	chmod 755 $(PKG)/boot/pre-uninstall/snaketracker-icons.sh
+	cp package/look_restore.sh $(PKG)/boot/pre-uninstall/snaketracker-look.sh
+	chmod 755 $(PKG)/boot/pre-uninstall/snaketracker-look.sh
 	cp $(OUT)/snaketracker_server $(PKG)/servers/
 	cp $(OUT)/libtracker.so $(PKG)/apps/SnakeTracker/lib/
 	cp $(OUT)/SnakeControlLook $(PKG)/add-ons/control_look/

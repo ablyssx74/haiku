@@ -1020,6 +1020,7 @@ SnakeSettingsView::SnakeSettingsView()
 	fSnakeAllAppsCheckBox(NULL),
 	fSnakeAccentControl(NULL),
 	fSnakeAccentSwatch(NULL),
+	fSnakeAccentRow(NULL),
 	fRestartButton(NULL),
 	fIconThemeField(NULL),
 	fIconThemeHelp(NULL),
@@ -1112,6 +1113,13 @@ SnakeSettingsView::SnakeSettingsView()
 
 	const float spacing = be_control_look->DefaultItemSpacing();
 
+	BGroupView* accentRow = new BGroupView(B_HORIZONTAL, spacing / 2);
+	BLayoutBuilder::Group<>(accentRow, B_HORIZONTAL, spacing / 2)
+		.Add(new BStringView("", B_TRANSLATE("SnakeTracker color:")))
+		.Add(fSnakeAccentSwatch)
+		.AddGlue();
+	fSnakeAccentRow = accentRow;
+
 	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
 		.AddGroup(B_HORIZONTAL, spacing)
 			.Add(new AppearancePicture())
@@ -1168,11 +1176,7 @@ SnakeSettingsView::SnakeSettingsView()
 					.End()
 				.AddGlue()
 				.End()
-			.AddGroup(B_HORIZONTAL, spacing / 2)
-				.Add(new BStringView("", B_TRANSLATE("SnakeTracker color:")))
-				.Add(fSnakeAccentSwatch)
-				.AddGlue()
-				.End()
+			.Add(accentRow)
 			.Add(fSnakeAccentControl)
 			.End()
 		.AddStrut(spacing)
@@ -1415,6 +1419,7 @@ SnakeSettingsView::MessageReceived(BMessage* message)
 				settings.SetSnakeSystemColorsTracker(false);
 				fSnakeSysTrackerCheckBox->SetValue(0);
 			}
+			_ShowAccent();
 			Window()->PostMessage(kSettingsContentsModified);
 			break;
 
@@ -1433,6 +1438,7 @@ SnakeSettingsView::MessageReceived(BMessage* message)
 				settings.SetSnakeWallpaperTracker(false);
 				fSnakeWallTrackerCheckBox->SetValue(0);
 			}
+			_ShowAccent();
 			Window()->PostMessage(kSettingsContentsModified);
 			break;
 
@@ -1588,6 +1594,19 @@ SnakeSettingsView::ShowCurrentSettings()
 	fSnakeAllAppsCheckBox->SetValue(settings.SnakeAllApps());
 	fSnakeAccentControl->SetValue(settings.SnakeAccent());
 	fSnakeAccentSwatch->SetColor(settings.SnakeAccent());
+	_ShowAccent();
+}
+
+
+// Tracker takes its color from the wallpaper: the color to choose, and the row above it, are not shown
+void
+SnakeSettingsView::_ShowAccent()
+{
+	const bool hide = fSnakeWallTrackerCheckBox->Value() == 1;
+	if (hide != fSnakeAccentControl->IsHidden(fSnakeAccentControl)) {
+		hide ? fSnakeAccentControl->Hide() : fSnakeAccentControl->Show();
+		hide ? fSnakeAccentRow->Hide() : fSnakeAccentRow->Show();
+	}
 }
 
 

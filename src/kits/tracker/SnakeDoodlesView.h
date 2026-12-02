@@ -9,6 +9,9 @@
 #include <String.h>
 
 class BCardView;
+class BGroupView;
+class BTab;
+class BTabView;
 class BButton;
 class BCheckBox;
 class BMenuField;
@@ -35,6 +38,8 @@ private:
 	bool _Flyers() const;
 	bool _Walkers() const;
 	void _FillEffects();
+	void _DistortLabel();
+	bool _Modules();
 
 	BMenuField* fEffectField;
 	// the things there can be: flying ones (the first kFlying), walking ones (as SnakeAnimation has them), and clouds
@@ -66,11 +71,27 @@ private:
 	BSlider* fBirdCount;
 	BSlider* fBirdSpeed;
 	BSlider* fCloudCount;
+	BView* fCloudOptions;		// the clouds' choices: there only when clouds are
 	BSlider* fCloudSpeed;
 	BSlider* fBirdSize;
 	BSlider* fCloudSize;
 	BSlider* fShadowStrength;
+	BMenuField* fDistortField;	// Wallpaper Distort: which kinds there are, any of them
+	BGroupView* fHost;			// holds the doodles' choices, or the tabs of the modules when there are several
+	BTabView* fModules;			// the doodles, and Wallpaper Distort
+	BGroupView* fDoodlesPane;
+	BGroupView* fDistortPane;
+	bool fTabsOn;
+	BTab* fDoodlesTab;			// kept for when the tabs come up again
+	BTab* fDistortTab;
+	BMenuField* fDistortQualityField;
+	BSlider* fDistortCount;
+	BSlider* fDistortSize;
+	BSlider* fDistortSpeed;
+	BSlider* fDistortStrength;
 	BString fFolder;
+	int32 fFlyCount[7];		// how many of each flying kind (below 0: as the one for all of them)
+	int32 fBirdBase;		// ... and for all of them
 	bool fCountsChosen[2];		// whether the numbers are the user's, or still the scene's own
 };
 

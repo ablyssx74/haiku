@@ -44,6 +44,7 @@
 #include <time.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <syslog.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -51,6 +52,8 @@
 #include <math.h>
 #include <string>
 #include <vector>
+
+#include <InterfacePrivate.h>
 
 #include "SnakeBackup.h"
 #include "SnakeWallpaper.h"
@@ -1791,6 +1794,41 @@ ApplySvgWallpaper(const BMessage& settings, const rgb_color& accent)
 }
 
 
+// The first time the server runs after the package is installed, SnakeControlLook becomes the control look, unless the
+// user already chose another one. It is done once: ~/config/settings/snaketracker_control_look_set remembers it, so a
+// user who goes back to the default look is not put back again. (The package's removal puts the default back.)
+static int32
+ControlLookThread(void*)
+{
+	BPath flag;
+	if (find_directory(B_USER_SETTINGS_DIRECTORY, &flag) != B_OK || flag.Append("snaketracker_control_look_set") != B_OK
+		|| BEntry(flag.Path()).Exists())
+		return 0;
+	// (the desktop may still be coming up)
+	snooze(8 * 1000000LL);
+	BString current;
+	// (it answers true or false, not a status)
+	if (!BPrivate::get_control_look(current))
+		return 0;
+	status_t got;
+	if (current.Length() == 0) {
+		BPath add_on("/boot/system/add-ons/control_look/SnakeControlLook");
+		BPath other;
+		if (!BEntry(add_on.Path()).Exists() && find_directory(B_USER_ADDONS_DIRECTORY, &other) == B_OK
+			&& other.Append("control_look/SnakeControlLook") == B_OK)
+			add_on = other;
+		if (!BEntry(add_on.Path()).Exists())
+			return 0;
+		got = BPrivate::set_control_look(BString(add_on.Path()));
+		syslog(LOG_INFO, "snaketracker_server: SnakeControlLook made the control look: %s\n", strerror(got));
+		if (got != B_OK)
+			return 0;
+	}
+	BFile(flag.Path(), B_WRITE_ONLY | B_CREATE_FILE);
+	return 0;
+}
+
+
 class ServerApp : public BApplication {
 public:
 	ServerApp()
@@ -1950,6 +1988,9 @@ public:
 		if (thread >= 0)
 			resume_thread(thread);
 		be_roster->StartWatching(BMessenger(this), B_REQUEST_LAUNCHED);
+		thread = spawn_thread(ControlLookThread, "snaketracker control look", B_LOW_PRIORITY, NULL);
+		if (thread >= 0)
+			resume_thread(thread);
 		thread = spawn_thread(UpdateThread, "snaketracker update check", B_LOW_PRIORITY, NULL);
 		if (thread >= 0)
 			resume_thread(thread);

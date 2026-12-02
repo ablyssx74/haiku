@@ -181,11 +181,13 @@ private:
 	BMenuField* fSnakeDeskFaceField;
 	BMenuField* fSnakeDeskFontField;
 	void _ShowDeskFont();
+	void _ShowAccent();
 	BCheckBox* fSnakeSysDeskbarCheckBox;
 	BCheckBox* fSnakeSysTrackerCheckBox;
 	BCheckBox* fSnakeAllAppsCheckBox;
 	BColorControl* fSnakeAccentControl;
 	SnakeColorSwatch* fSnakeAccentSwatch;
+	BView* fSnakeAccentRow;		// the label and swatch above the color control
 	BButton* fRestartButton;
 	BMenuField* fIconThemeField;
 	BStringView* fIconThemeHelp;

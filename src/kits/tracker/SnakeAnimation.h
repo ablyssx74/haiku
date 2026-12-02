@@ -74,6 +74,8 @@
 
 #include <WindowInfo.h>
 
+#include "SnakeDistort.h"
+
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -137,7 +139,14 @@ public:
 			showUfo(1),
 			showPlane(1),
 			showPaperPlane(1),
-			interact(1)
+			interact(1),
+			distortKinds(0),
+			distortCount(1),
+			distortSize(30),
+			distortSpeed(100),
+			distortStrength(60),
+			distortOn(0),
+			distortQuality(0)
 		{
 			// (the choices that suit most: the dog, hare, frog, turtle, panda, swan, duck, fish and snowman are there, small as
 			// they would be far off; Fetch and the elephant are not until asked for)
@@ -156,6 +165,8 @@ public:
 				{ 1, 1,  68, 100,  65, 14, 0,  0,  0 }		// the snowman
 			};
 			memcpy(walker, start, sizeof(start));
+			for (int i = 0; i < 7; i++)
+				flyCount[i] = -1;
 		}
 
 		int32 showBirds;
@@ -192,6 +203,17 @@ public:
 		int32 showPlane;
 		int32 showPaperPlane;
 		int32 interact;			// the doodles react to each other
+		// Wallpaper Distort (see SnakeDistort.h): the kinds there are (bits; 0: none), how many at once, how large, fast and strong
+		int32 distortKinds;
+		int32 distortCount;
+		int32 distortSize;
+		int32 distortSpeed;
+		int32 distortStrength;
+		int32 distortOn;		// Wallpaper Distort is switched on (its kinds are chosen apart)
+		int32 distortQuality;	// 0: as the work allows, 1 high, 2 medium, 3 low
+		// how many of each flying kind (as kBirds' order: birds, doves, cardinals, butterflies, UFO, plane, paper plane); below 0:
+		// as birdCount says
+		int32 flyCount[7];
 		// those that walk, sit or swim (creatures 2 to 10, see kWalkers), each its own choices
 		int32 walker[kWalkers][kWalkerFields];
 	};
@@ -210,6 +232,7 @@ public:
 		fSunX(0),
 		fSampled(0),
 		fWallpaperHash(0),
+		fDistortLast(0),
 		fMapKey(0),
 		fMapWanted(0),
 		fMapWantedSince(0),
@@ -243,12 +266,17 @@ public:
 		fFrameClock(0),
 		fPieceCount(0)
 	{
+		memset(fPuffs, 0, sizeof(fPuffs));
 	}
 
 	~SnakeAnimation()
 	{
 		delete fRunner;
 		Clear();
+		for (int i = 0; i < 3; i++) {
+			for (int j = 0; j < 10; j++)
+				delete fPuffs[i][j];
+		}
 		delete[] fSolid;
 		for (int i = 0; i < fTrackCount; i++)
 			delete[] fTracks[i].line;
@@ -262,6 +290,7 @@ public:
 		BString folder;
 		Options options;
 		BPath path;
+		bool sawOn = false;
 		if (ChoicePath(path)) {
 			FILE* file = fopen(path.Path(), "r");
 			if (file != NULL) {
@@ -275,6 +304,8 @@ public:
 						char* equals = strchr(line, '=');
 						if (equals != NULL) {
 							*equals = '\0';
+							if (strcmp(line, "distort_on") == 0)
+								sawOn = true;
 							for (int i = 0; i < kOptionCount; i++) {
 								if (strcmp(line, OptionName(i)) == 0)
 									*OptionValue(options, i) = atoi(equals + 1);
@@ -286,7 +317,8 @@ public:
 				fclose(file);
 			}
 		}
-		options.birdCount = min_c(options.birdCount, (int32)kMostOfAGroup);
+		// (one of each flying thing, unless the settings say more; the scene's own number is no longer used for them)
+		options.birdCount = options.birdCount < 0 ? 1 : min_c(options.birdCount, (int32)kMostOfAGroup);
 		options.cloudCount = min_c(options.cloudCount, (int32)kMostOfAGroup);
 		options.birdSpeed = max_c(10, min_c(options.birdSpeed, 300));
 		options.cloudSpeed = max_c(10, min_c(options.cloudSpeed, 300));
@@ -308,6 +340,17 @@ public:
 			for (int k = 0; k < kWalkerFields; k++)
 				options.walker[i][k] = max_c(least[k], min_c(options.walker[i][k], most[k]));
 		}
+		options.distortKinds &= SnakeDistort::kAllKinds;
+		// (from before it had a switch of its own: on when it had kinds)
+		if (!sawOn)
+			options.distortOn = options.distortKinds != 0;
+		options.distortQuality = max_c((int32)0, min_c(options.distortQuality, (int32)3));
+		for (int i = 0; i < 7; i++)
+			options.flyCount[i] = max_c((int32)-1, min_c(options.flyCount[i], (int32)kMostOfAGroup));
+		options.distortCount = max_c(1, min_c(options.distortCount, (int32)SnakeDistort::kMostCount));
+		options.distortSize = max_c(10, min_c(options.distortSize, 70));
+		options.distortSpeed = max_c(25, min_c(options.distortSpeed, 300));
+		options.distortStrength = max_c(10, min_c(options.distortStrength, 100));
 		options.birdSize = max_c(25, min_c(options.birdSize, 200));
 		options.cloudSize = max_c(25, min_c(options.cloudSize, 200));
 		int32* const ways[6] = { &options.birdX, &options.birdY, &options.birdZ, &options.cloudX, &options.cloudY,
@@ -609,9 +652,20 @@ public:
 			fLooked = now;
 			Look(view);
 		}
+		// Wallpaper Distort: its patches go on with or without a scene
+		fDistort.Configure(fOptions.distortOn != 0 ? fOptions.distortKinds : 0, fOptions.distortCount, fOptions.distortSize,
+			fOptions.distortSpeed, fOptions.distortStrength, fOptions.distortQuality);
+		const bool distorting = fDistort.Active();
+		if (distorting) {
+			BRegion distorted;
+			fDistort.Tick(view->Bounds(), min_c((now - fDistortLast) / 1000000.0f, 0.2f), current_workspace(), distorted);
+			if (distorted.CountRects() > 0)
+				view->Invalidate(&distorted);
+		}
+		fDistortLast = now;
 		if (fPieceCount == 0) {
 			SendDockBirds(view);
-			Wait(500000);
+			Wait(distorting ? 66000 : 500000);
 			return;
 		}
 		// (after a pause, as when the Desktop was busy, the pieces go on from where they are)
@@ -625,7 +679,8 @@ public:
 		if (Flyers())
 			WatchWindows(view, now);
 		// a bird on a window that is being moved follows it more often than the wings beat
-		Wait(now - fWindowMoved < 500000 || fGrabbed >= 0 ? 33000 : 1000000 / fFps);
+		Wait(now - fWindowMoved < 500000 || fGrabbed >= 0 ? 33000 : distorting ? min_c((bigtime_t)66000, (bigtime_t)(1000000 / fFps))
+			: 1000000 / fFps);
 		fFrameClock += passed * fFps;
 		const int beats = (int)(fFrameClock + 0.25f);
 		fFrameClock -= beats;
@@ -634,6 +689,7 @@ public:
 		for (int i = 0; i < fPieceCount; i++) {
 			Piece& piece = fPieces[i];
 			const Kind& kind = fKinds[piece.kind];
+			AgeContrail(piece, passed, changed);
 			if (piece.shown.IsValid()) {
 				const float more = fKinds[piece.kind].gait == kGaitSwim ? piece.shown.Width() * 0.35f : 0;
 				changed.Include(piece.shown.InsetByCopy(-more, -more * 0.4f));
@@ -676,6 +732,8 @@ public:
 			if (!kind.walks && !piece.held && piece.phase == kFlying && piece.shown.IsValid())
 				ApplyNudge(piece, passed, bounds);
 			changed.Include(piece.shown);
+			if (kind.creature == kPlane && !kind.walks)
+				AddContrail(piece, passed, changed);
 			if (kind.gait == kGaitSwim && piece.shown.IsValid()) {
 				const float more = piece.shown.Width() * 0.35f;
 				changed.Include(piece.shown.InsetByCopy(-more, -more * 0.4f));
@@ -716,9 +774,22 @@ public:
 		view->Invalidate(&changed);
 	}
 
+	// Wallpaper Distort wants the pixels of a patch of the wallpaper: where it is (the view asks the Desktop's window for
+	// them, and hands them to DistortGive(); NULL when there are none)
+	bool DistortWantsSnapshot(BRect* area) const
+	{
+		return fDistort.WantsSnapshot(area);
+	}
+
+	void DistortGive(BBitmap* pixels)
+	{
+		fDistort.Give(pixels);
+	}
+
 	// over the wallpaper, before the icons are drawn
 	void Draw(BView* view, BRect update)
 	{
+		fDistort.Draw(view, update);
 		if (fPieceCount == 0)
 			return;
 		view->PushState();
@@ -730,6 +801,8 @@ public:
 			if (piece.shade.IsValid() && piece.shadow != NULL && update.Intersects(piece.shade))
 				view->DrawBitmap(piece.shadow, piece.shade.OffsetToCopy(B_ORIGIN), piece.shade);
 		}
+		for (int i = 0; i < fPieceCount; i++)
+			DrawContrail(view, fPieces[fOrder[i]], update);
 		for (int i = 0; i < fPieceCount; i++) {
 			Piece& piece = fPieces[fOrder[i]];
 			if (piece.phase != kFlying || !piece.shown.IsValid() || !update.Intersects(piece.shown))
@@ -850,7 +923,7 @@ private:
 	// how fast the pointer must be going, in places a second, when something is let go for it to be flung
 	enum { kFlingSpeed = 300 };
 	enum { kMaxKinds = 32, kMaxFrames = 120, kMaxPieces = 200, kLevels = 20, kMostOfAGroup = 40, kCell = 6,
-		kBaseOptions = 32, kOptionCount = kBaseOptions + kWalkers * kWalkerFields, kMostIcons = 64, kMostWindows = 96, kFlatLevels = 24, kPoses = 8, kMostPerched = 4 };
+		kBaseOptions = 46, kOptionCount = kBaseOptions + kWalkers * kWalkerFields, kMostIcons = 64, kMostWindows = 96, kFlatLevels = 24, kPoses = 8, kMostPerched = 4 };
 	enum { kOther, kBirds, kClouds };
 	enum { kFlying, kLanding, kResting, kLeaving, kAway };
 	// the manners of flying off
@@ -980,6 +1053,13 @@ private:
 		int bounces;
 		BPoint from;
 		int fromLevel;
+		// a plane's contrail: where it was, and how long ago, newest last
+		BPoint trailAt[160];
+		float trailAge[160];
+		float trailSeed[160];
+		int trailCount;
+		BPoint trailLast;
+		BRect trailRect;
 	};
 
 	// a splash of a fish jumping: where, how wide, how old, of what kind
@@ -1017,6 +1097,9 @@ private:
 			"bird_x", "bird_y", "bird_z", "cloud_x", "cloud_y", "cloud_z", "bird_size", "cloud_size", "bird_creature",
 			"scene_map", "perch_wallpaper", "shadow_birds", "shadow_clouds", "shadow_dog", "show_dove",
 			"show_cardinal", "show_butterfly", "show_ufo", "show_plane", "show_paper_plane", "interact",
+			"distort_kinds", "distort_count", "distort_size", "distort_speed", "distort_strength",
+			"count_birds", "count_doves", "count_cardinals", "count_butterflies", "count_ufo", "count_plane", "count_paper_plane",
+			"distort_on", "distort_quality",
 			// the walkers', in the order of kShow...
 			"show_dog", "dog_count", "dog_size", "dog_speed", "dog_looks", "dog_peeks", "dog_where", "dog_sleeps", "dog_hides",
 			"show_hare", "hare_count", "hare_size", "hare_speed", "hare_looks", "hare_peeks", "hare_where", "hare_sleeps", "hare_hides",
@@ -1046,7 +1129,10 @@ private:
 			&options.cloudX, &options.cloudY, &options.cloudZ, &options.birdSize, &options.cloudSize, &options.birdCreature,
 			&options.understand, &options.perchScene, &options.shadowBirds, &options.shadowClouds, &options.shadowDog,
 			&options.showDove, &options.showCardinal, &options.showButterfly, &options.showUfo, &options.showPlane,
-			&options.showPaperPlane, &options.interact };
+			&options.showPaperPlane, &options.interact, &options.distortKinds, &options.distortCount,
+			&options.distortSize, &options.distortSpeed, &options.distortStrength, &options.flyCount[0], &options.flyCount[1],
+			&options.flyCount[2], &options.flyCount[3], &options.flyCount[4], &options.flyCount[5], &options.flyCount[6],
+			&options.distortOn, &options.distortQuality };
 		return values[i];
 	}
 
@@ -3197,6 +3283,156 @@ private:
 			&& piece.track >= 0;
 	}
 
+	// ---- a plane's contrail: little patches of cotton left behind it, that swell, thin and fade over several seconds
+	enum { kContrailLife = 10, kContrailMost = 160, kPuffShapes = 3, kPuffLevels = 10 };
+
+	// the cotton: a few soft blobs together, at every degree of faintness
+	void MakePuffs()
+	{
+		if (fPuffs[0][0] != NULL)
+			return;
+		const int size = 64;
+		for (int shape = 0; shape < kPuffShapes; shape++) {
+			// (a cluster of blobs, unlike for each shape)
+			float blobs[6][3];
+			srand(1000 + shape * 77);
+			for (int k = 0; k < 6; k++) {
+				const float angle = k * 1.047f + shape * 0.6f;
+				const float far = k == 0 ? 0.0f : 0.16f + 0.1f * (rand() / (float)RAND_MAX);
+				blobs[k][0] = 0.5f + cosf(angle) * far;
+				blobs[k][1] = 0.5f + sinf(angle) * far * 0.85f;
+				blobs[k][2] = k == 0 ? 0.30f : 0.16f + 0.08f * (rand() / (float)RAND_MAX);
+			}
+			float* alpha = new float[size * size];
+			for (int y = 0; y < size; y++) {
+				for (int x = 0; x < size; x++) {
+					float sum = 0;
+					for (int k = 0; k < 6; k++) {
+						const float dx = (x + 0.5f) / size - blobs[k][0], dy = (y + 0.5f) / size - blobs[k][1];
+						const float r = sqrtf(dx * dx + dy * dy) / blobs[k][2];
+						if (r < 1) {
+							const float edge = 1 - r * r;
+							sum += edge * edge;
+						}
+					}
+					alpha[y * size + x] = sum > 1 ? 1 : sum;
+				}
+			}
+			for (int level = 0; level < kPuffLevels; level++) {
+				BBitmap* puff = new BBitmap(BRect(0, 0, size - 1, size - 1), B_RGBA32);
+				uint8* bits = (uint8*)puff->Bits();
+				const float strength = (level + 1) / (float)kPuffLevels;
+				for (int y = 0; y < size; y++) {
+					for (int x = 0; x < size; x++) {
+						uint8* pixel = bits + y * puff->BytesPerRow() + x * 4;
+						pixel[0] = 250;
+						pixel[1] = 250;
+						pixel[2] = 252;
+						pixel[3] = (uint8)(alpha[y * size + x] * strength * 215);
+					}
+				}
+				fPuffs[shape][level] = puff;
+			}
+			delete[] alpha;
+		}
+	}
+
+	static void ContrailRect(Piece& piece)
+	{
+		piece.trailRect = BRect();
+		for (int i = 0; i < piece.trailCount; i++) {
+			const BRect point(piece.trailAt[i].x - 34, piece.trailAt[i].y - 34, piece.trailAt[i].x + 34,
+				piece.trailAt[i].y + 34);
+			piece.trailRect = piece.trailRect.IsValid() ? piece.trailRect | point : point;
+		}
+	}
+
+	void AgeContrail(Piece& piece, float passed, BRegion& changed)
+	{
+		if (piece.trailCount == 0)
+			return;
+		if (piece.trailRect.IsValid())
+			changed.Include(piece.trailRect);
+		int kept = 0;
+		for (int i = 0; i < piece.trailCount; i++) {
+			piece.trailAge[i] += passed;
+			if (piece.trailAge[i] >= kContrailLife)
+				continue;
+			piece.trailAt[kept] = piece.trailAt[i];
+			piece.trailSeed[kept] = piece.trailSeed[i];
+			piece.trailAge[kept++] = piece.trailAge[i];
+		}
+		piece.trailCount = kept;
+		ContrailRect(piece);
+		if (piece.trailRect.IsValid())
+			changed.Include(piece.trailRect);
+	}
+
+	void AddContrail(Piece& piece, float passed, BRegion& changed)
+	{
+		(void)passed;
+		if (piece.phase != kFlying || piece.held || !piece.shown.IsValid() || piece.fade < 0.5f) {
+			piece.trailLast = BPoint(-1, -1);
+			return;
+		}
+		const BPoint middle((piece.shown.left + piece.shown.right) / 2, (piece.shown.top + piece.shown.bottom) / 2);
+		if (piece.trailLast.x < 0 || hypotf(middle.x - piece.trailLast.x, middle.y - piece.trailLast.y) > 200) {
+			// (it has just begun, or jumped: no line from where it was)
+			piece.trailLast = middle;
+			return;
+		}
+		const float scale = max_c(0.6f, min_c(2.0f, piece.shown.Width() / 90.0f));
+		const float spacing = 7 * scale;
+		const float dx = middle.x - piece.trailLast.x, dy = middle.y - piece.trailLast.y;
+		const float moved = hypotf(dx, dy);
+		if (moved < spacing)
+			return;
+		// (from its tail: behind the middle, along its way; a puff each spacing of the way)
+		const float back = piece.shown.Width() * 0.4f / moved;
+		const int puffs = (int)(moved / spacing);
+		for (int k = 1; k <= puffs; k++) {
+			const float along = (float)k / puffs;
+			if (piece.trailCount == kContrailMost) {
+				memmove(piece.trailAt, piece.trailAt + 1, sizeof(BPoint) * (kContrailMost - 1));
+				memmove(piece.trailAge, piece.trailAge + 1, sizeof(float) * (kContrailMost - 1));
+				memmove(piece.trailSeed, piece.trailSeed + 1, sizeof(float) * (kContrailMost - 1));
+				piece.trailCount--;
+			}
+			piece.trailAt[piece.trailCount] = BPoint(piece.trailLast.x + dx * along - dx * back,
+				piece.trailLast.y + dy * along - dy * back);
+			piece.trailSeed[piece.trailCount] = rand() / (float)RAND_MAX;
+			piece.trailAge[piece.trailCount++] = (puffs - k) * 0.01f;
+		}
+		piece.trailLast = BPoint(piece.trailLast.x + dx * (puffs * spacing / moved),
+			piece.trailLast.y + dy * (puffs * spacing / moved));
+		ContrailRect(piece);
+		if (piece.trailRect.IsValid())
+			changed.Include(piece.trailRect);
+	}
+
+	void DrawContrail(BView* view, const Piece& piece, BRect update)
+	{
+		if (piece.trailCount < 1 || !piece.trailRect.IsValid() || !update.Intersects(piece.trailRect))
+			return;
+		MakePuffs();
+		const float scale = max_c(0.6f, min_c(2.0f, piece.shown.IsValid() ? piece.shown.Width() / 90.0f : 1.0f));
+		for (int i = 0; i < piece.trailCount; i++) {
+			const float age = piece.trailAge[i] / kContrailLife;
+			const float seed = piece.trailSeed[i];
+			// (new puffs are small and dense; as they age they swell, drift a little, and thin out)
+			const float width = (11 + 30 * sqrtf(age)) * scale * (0.8f + 0.5f * seed);
+			const float left = 1 - age;
+			const float faint = left * left * min_c(1.0f, age * 12 + 0.5f);
+			const int level = (int)(faint * (kPuffLevels - 1) + 0.5f);
+			const float lift = age * 10 * scale * (seed - 0.5f);
+			const BPoint at(piece.trailAt[i].x + lift * 2, piece.trailAt[i].y + lift);
+			const BRect where(at.x - width / 2, at.y - width / 2, at.x + width / 2, at.y + width / 2);
+			if (level < 0 || !update.Intersects(where))
+				continue;
+			view->DrawBitmap(fPuffs[(int)(seed * 97) % kPuffShapes][level], where);
+		}
+	}
+
 	// the aircraft are drawn first: behind the clouds
 	float OrderKey(const Piece& piece) const
 	{
@@ -4045,7 +4281,10 @@ private:
 		Options options;
 		const BString folder = Current(&options);
 		const bool other = folder != fFolder;
-		const bool counts = options.birdCount != fOptions.birdCount || options.cloudCount != fOptions.cloudCount
+		bool flyCounts = false;
+		for (int i = 0; i < 7; i++)
+			flyCounts |= options.flyCount[i] != fOptions.flyCount[i];
+		const bool counts = flyCounts || options.birdCount != fOptions.birdCount || options.cloudCount != fOptions.cloudCount
 			|| WalkersDiffer(options, kCount);
 		const bool seen = options.showBirds != fOptions.showBirds || options.showClouds != fOptions.showClouds
 			|| options.shadowBirds != fOptions.shadowBirds || options.shadowClouds != fOptions.shadowClouds
@@ -4103,7 +4342,8 @@ private:
 		for (int turn = 0; turn < 8; turn++) {
 			const int share = shares[turn];
 			const int group = share >= 0 ? kBirds : kClouds;
-			const int wanted = group == kBirds ? fOptions.birdCount : fOptions.cloudCount;
+			const int wanted = group == kBirds ? (fOptions.flyCount[turn] >= 0 ? fOptions.flyCount[turn] : fOptions.birdCount)
+				: fOptions.cloudCount;
 			if (wanted < 0)
 				continue;
 			int own = 0;
@@ -4144,6 +4384,9 @@ private:
 				fPieceCount++;
 				const int in = deep ? before[kind.group]++ : i;
 				piece.kind = line;
+				piece.trailCount = 0;
+				piece.trailLast = BPoint(-1, -1);
+				piece.trailRect = BRect();
 				piece.frame = in * 3;
 				piece.shown = BRect();
 				piece.shade = BRect();
@@ -4534,6 +4777,9 @@ private:
 	float fSunX;
 	bigtime_t fSampled;
 	uint32 fWallpaperHash;
+	BBitmap* fPuffs[3][10];		// the cotton of a contrail
+	SnakeDistort fDistort;		// Wallpaper Distort
+	bigtime_t fDistortLast;
 	Track fTracks[kMostTracks];
 	int fTrackCount;
 	Splash fSplashes[kMostSplashes];

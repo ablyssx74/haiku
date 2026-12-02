@@ -18,6 +18,7 @@
 #include <Slider.h>
 #include <StringList.h>
 #include <StringView.h>
+#include <TabView.h>
 
 #include "SnakeAnimation.h"
 
@@ -37,6 +38,8 @@ static const uint32 kLand = 'adLn';
 static const uint32 kBirdNumber = 'adBn';
 static const uint32 kCloudNumber = 'adCn';
 static const uint32 kGetMap = 'adGm';
+static const uint32 kDistort = 'adDk';
+static const uint32 kDistortOn = 'adDo';
 
 
 // "Get the recognition package": the program that also brings updates (beside Tracker's own file) fetches it.
@@ -73,7 +76,10 @@ SnakeDoodlesView::SnakeDoodlesView()
 	BGroupView("doodles", B_VERTICAL)
 {
 	fCountsChosen[0] = fCountsChosen[1] = false;
-	fEffectField = new BMenuField("effect", B_TRANSLATE("Animated wallpaper:"), new BPopUpMenu("effects"));
+	fBirdBase = 1;
+	for (int i = 0; i < 7; i++)
+		fFlyCount[i] = -1;
+	fEffectField = new BMenuField("effect", B_TRANSLATE("Animated wallpaper:"), new BPopUpMenu("effects", false, false));
 	BStringView* help = new BStringView("", "[?]");
 	help->SetToolTip(B_TRANSLATE("Moving pictures over the Desktop's wallpaper, behind the icons.\n"
 		"Scenes of your own go in folders in\n~/config/settings/AnimatedWallpapers, each with a scene.info\n"
@@ -205,8 +211,56 @@ SnakeDoodlesView::SnakeDoodlesView()
 		.Add(fWays[3], 1, 2)
 		.Add(fWays[4], 0, 3)
 		.Add(fWays[5], 1, 3);
+	fCloudOptions = clouds;
+
+	// Wallpaper Distort: part of the wallpaper wobbles, ripples, melts or drips now and then, with or without a scene
+	BPopUpMenu* kinds = new BPopUpMenu("distort kinds", false, false);
+	const char* const kindNames[4] = { B_TRANSLATE("Wobble"), B_TRANSLATE("Ripple"), B_TRANSLATE("Melt"), B_TRANSLATE("Drip") };
+	for (int i = 0; i < 4; i++) {
+		BMessage* choice = new BMessage(kDistort);
+		choice->AddInt32("bit", 1 << i);
+		kinds->AddItem(new BMenuItem(kindNames[i], choice));
+	}
+	fDistortField = new BMenuField("distort", B_TRANSLATE("Wallpaper distort:"), kinds);
+	fDistortField->SetToolTip(B_TRANSLATE("Now and then a patch of the wallpaper is copied, and the copy wobbles, ripples, melts or\n"
+		"drips over it before it settles back, as if the picture were alive. Choose any of them.\n"
+		"The patches show over the wallpaper, under the doodles and the icons."));
+	fDistortCount = Slider("distort count", 1, SnakeDistort::kMostCount, kSlid);
+	fDistortSize = Slider("distort size", 10, 70, kSlid);
+	fDistortSpeed = Slider("distort speed", 25, 300, kSlid);
+	fDistortStrength = Slider("distort strength", 10, 100, kSlid);
+	BPopUpMenu* qualities = new BPopUpMenu("distort quality");
+	const char* const qualityNames[4] = { B_TRANSLATE("Automatic"), B_TRANSLATE("High"), B_TRANSLATE("Medium"),
+		B_TRANSLATE("Low") };
+	for (int i = 0; i < 4; i++)
+		qualities->AddItem(new BMenuItem(qualityNames[i], new BMessage(kSlid)));
+	qualities->ItemAt(0)->SetMarked(true);
+	fDistortQualityField = new BMenuField("distort quality", B_TRANSLATE("Quality:"), qualities);
+	fDistortQualityField->SetToolTip(B_TRANSLATE("Automatic: as fine as the computer allows, coarser for large patches or when the\n"
+		"frames take long. High: always whole, which can slow the Desktop. Medium and Low: fixed, and light."));
+	BView* distort = new BView("distort options", 0);
+	BLayoutBuilder::Grid<>(distort, B_USE_SMALL_SPACING, 0)
+		.Add(fDistortCount, 0, 0)
+		.Add(fDistortSize, 1, 0)
+		.Add(fDistortSpeed, 0, 1)
+		.Add(fDistortStrength, 1, 1);
+	fTabsOn = false;
+	fDoodlesTab = new BTab();
+	fDistortTab = new BTab();
+	fDistortPane = new BGroupView(B_TRANSLATE("Wallpaper Distort"), B_VERTICAL, 2);
+	BLayoutBuilder::Group<>(fDistortPane, B_VERTICAL, 2)
+		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING)
+			.Add(fDistortField)
+			.Add(fDistortQualityField)
+			.AddGlue()
+			.End()
+		.Add(distort)
+		.AddGlue();
 
 	fOptions = new BGroupView("options", B_VERTICAL);
+	fDoodlesPane = new BGroupView(B_TRANSLATE("Doodles"), B_VERTICAL, 0);
+	fModules = new BTabView("modules");
+	fHost = new BGroupView("modules host", B_VERTICAL, 0);
 	BLayoutBuilder::Group<>(fOptions, B_VERTICAL, 2)
 		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING)
 			.Add(fObjectsField)
@@ -227,6 +281,10 @@ SnakeDoodlesView::SnakeDoodlesView()
 			.AddGlue()
 			.End()
 		.Add(fInteractBox);
+	BLayoutBuilder::Group<>(fDoodlesPane, B_VERTICAL, 0)
+		.Add(fOptions);
+	BLayoutBuilder::Group<>(fHost, B_VERTICAL, 0)
+		.Add(fDoodlesPane);
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_SMALL_SPACING)
 		.SetInsets(B_USE_SMALL_INSETS)
@@ -235,7 +293,7 @@ SnakeDoodlesView::SnakeDoodlesView()
 			.Add(help)
 			.AddGlue()
 			.End()
-		.Add(fOptions)
+		.Add(fHost)
 		.AddGlue();
 	_Labels();
 }
@@ -262,6 +320,12 @@ SnakeDoodlesView::AttachedToWindow()
 	for (int i = 0; i < 15; i++)
 		controls[i]->SetTarget(this);
 	fGetMapButton->SetTarget(this);
+	fDistortCount->SetTarget(this);
+	fDistortSize->SetTarget(this);
+	fDistortSpeed->SetTarget(this);
+	fDistortStrength->SetTarget(this);
+	fDistortField->Menu()->SetTargetForItems(this);
+	fDistortQualityField->Menu()->SetTargetForItems(this);
 	BControl* const walkers[7] = { fWalkCount, fWalkSize, fWalkSpeed, fWalkLooks, fWalkPeeks, fWalkSleeps, fWalkHides };
 	for (int i = 0; i < 7; i++)
 		walkers[i]->SetTarget(this);
@@ -284,7 +348,13 @@ SnakeDoodlesView::MessageReceived(BMessage* message)
 			SnakeAnimation::Options options;
 			SnakeAnimation::Current(&options);
 			// (another scene starts with its own numbers)
-			options.birdCount = options.cloudCount = -1;
+			options.birdCount = 1;
+			options.cloudCount = -1;
+			for (int i = 0; i < 7; i++)
+				options.flyCount[i] = -1;
+			// (the scene that is marked, chosen again, is unchecked: none)
+			if (fFolder.Length() > 0 && fFolder == folder)
+				folder = "";
 			SnakeAnimation::Save(folder, options);
 			_Show();
 			break;
@@ -344,7 +414,15 @@ SnakeDoodlesView::MessageReceived(BMessage* message)
 		}
 
 		case kBirdNumber:
-			fCountsChosen[0] = true;
+			if (fSettingsShown <= -2 && fSettingsShown >= -8)
+				fFlyCount[-2 - fSettingsShown] = fBirdCount->Value();
+			else {
+				// (one number for all of them: those set apart are as it says)
+				fCountsChosen[0] = true;
+				fBirdBase = fBirdCount->Value();
+				for (int i = 0; i < 7; i++)
+					fFlyCount[i] = -1;
+			}
 			_Save();
 			break;
 
@@ -370,6 +448,30 @@ SnakeDoodlesView::MessageReceived(BMessage* message)
 		case kGetMap:
 			StartMapDownload();
 			break;
+
+		case kDistortOn:
+		{
+			// "Wallpaper Distort" in the menu of animated wallpapers: all the kinds, or none
+			SnakeAnimation::Options options;
+			const BString folder = SnakeAnimation::Current(&options);
+			options.distortOn = options.distortOn != 0 ? 0 : 1;
+			if (options.distortOn != 0 && options.distortKinds == 0)
+				options.distortKinds = SnakeDistort::kAllKinds;
+			SnakeAnimation::Save(folder.String(), options);
+			_Show();
+			break;
+		}
+
+		case kDistort:
+		{
+			// (each is switched on and off by itself)
+			BMenuItem* item = NULL;
+			if (message->FindPointer("source", (void**)&item) != B_OK || item == NULL)
+				break;
+			item->SetMarked(!item->IsMarked());
+			_Save();
+			break;
+		}
 
 		case kSwitched:
 		case kSlid:
@@ -413,7 +515,54 @@ SnakeDoodlesView::_FillEffects()
 		if (folder == fFolder)
 			item->SetMarked(true);
 	}
+	// (not a scene: it goes with whatever is chosen above, or with none)
+	SnakeAnimation::Options options;
+	SnakeAnimation::Current(&options);
+	menu->AddSeparatorItem();
+	BMenuItem* distort = new BMenuItem(B_TRANSLATE("Wallpaper Distort"), new BMessage(kDistortOn));
+	distort->SetMarked(options.distortOn != 0);
+	menu->AddItem(distort);
 	menu->SetTargetForItems(this);
+	// (the menu says what is chosen: the scene, and the distortion)
+	BString label(fFolder.Length() > 0 ? BPath(fFolder.String()).Leaf() : B_TRANSLATE("None"));
+	if (options.distortOn != 0)
+		label << " + " << B_TRANSLATE("Wallpaper Distort");
+	if (fEffectField->MenuItem() != NULL)
+		fEffectField->MenuItem()->SetLabel(label.String());
+}
+
+
+// With Wallpaper Distort on, the doodles' choices and its own are in two tabs; with it off, the doodles' choices stand
+// alone. true: the tabs have just come up.
+bool
+SnakeDoodlesView::_Modules()
+{
+	SnakeAnimation::Options options;
+	SnakeAnimation::Current(&options);
+	const bool want = options.distortOn != 0;
+	if (want == fTabsOn)
+		return false;
+	if (want) {
+		fDoodlesPane->RemoveSelf();
+		while (fDoodlesPane->IsHidden(fDoodlesPane))
+			fDoodlesPane->Show();
+		fModules->AddTab(fDoodlesPane, fDoodlesTab);
+		fModules->AddTab(fDistortPane, fDistortTab);
+		fHost->AddChild(fModules);
+	} else {
+		fModules->RemoveSelf();
+		// (the tabs are kept, not deleted: a tab deletes its view with it)
+		while (fModules->RemoveTab(0) != NULL)
+			;
+		fDoodlesPane->RemoveSelf();
+		fDistortPane->RemoveSelf();
+		// (the tab view hid the panes it did not show)
+		while (fDoodlesPane->IsHidden(fDoodlesPane))
+			fDoodlesPane->Show();
+		fHost->AddChild(fDoodlesPane);
+	}
+	fTabsOn = want;
+	return want;
 }
 
 
@@ -424,10 +573,13 @@ SnakeDoodlesView::_Show()
 	SnakeAnimation::Options options;
 	fFolder = SnakeAnimation::Current(&options);
 	_FillEffects();
+	const bool tabsCame = _Modules();
 	int32 birds = 0, clouds = 0;
 	if (fFolder.Length() > 0)
 		SnakeAnimation::Counts(fFolder.String(), birds, clouds);
 	const bool wanted = birds + clouds > 0;
+	if (tabsCame && !wanted)
+		fModules->Select(1);
 	if (wanted && fOptions->IsHidden(fOptions))
 		fOptions->Show();
 	else if (!wanted && !fOptions->IsHidden(fOptions))
@@ -445,7 +597,9 @@ SnakeDoodlesView::_Show()
 	const int32 ways[6] = { options.birdX, options.birdY, options.birdZ, options.cloudX, options.cloudY, options.cloudZ };
 	for (int i = 0; i < 6; i++)
 		fWays[i]->SetValue(ways[i]);
-	fBirdCount->SetValue(options.birdCount >= 0 ? options.birdCount : min_c(birds, 30));
+	fBirdBase = options.birdCount >= 0 ? options.birdCount : min_c(birds, 30);
+	for (int i = 0; i < 7; i++)
+		fFlyCount[i] = options.flyCount[i];
 	fCloudCount->SetValue(options.cloudCount >= 0 ? options.cloudCount : min_c(clouds, 30));
 	fObjectChosen[0] = options.showBirds != 0;
 	fObjectChosen[1] = options.showDove != 0;
@@ -464,6 +618,13 @@ SnakeDoodlesView::_Show()
 	fBirdSpeed->SetValue(options.birdSpeed);
 	fCloudSpeed->SetValue(options.cloudSpeed);
 	fShadowStrength->SetValue(options.shadowStrength);
+	for (int i = 0; i < 4; i++)
+		fDistortField->Menu()->ItemAt(i)->SetMarked((options.distortKinds & (1 << i)) != 0);
+	fDistortQualityField->Menu()->ItemAt(options.distortQuality)->SetMarked(true);
+	fDistortCount->SetValue(options.distortCount);
+	fDistortSize->SetValue(options.distortSize);
+	fDistortSpeed->SetValue(options.distortSpeed);
+	fDistortStrength->SetValue(options.distortStrength);
 	_LandLabel();
 	_ShowObjects();
 }
@@ -510,28 +671,44 @@ SnakeDoodlesView::_ShowObjects()
 		B_TRANSLATE("Hare"), B_TRANSLATE("Frog"), B_TRANSLATE("Turtle"), B_TRANSLATE("Fetch"), B_TRANSLATE("Panda"),
 		B_TRANSLATE("Elephant"), B_TRANSLATE("Swan"), B_TRANSLATE("Rubber duck"), B_TRANSLATE("Fish"),
 		B_TRANSLATE("Abominable snowman") };
-	int32 first = -1;
-	bool found = false;
-	for (int32 whose = -1; whose < kWalkers; whose++) {
-		if (!(whose < 0 ? _Flyers() : fObjectChosen[kFlying + whose]))
-			continue;
-		if (settings->CountItems() == 0)
-			first = whose;
-		found |= whose == fSettingsShown;
+	// (the flying ones together, then each of them, whose quantity can be its own; then the walking ones)
+	int32 list[1 + kFlying + kWalkers];
+	int32 listed = 0;
+	if (_Flyers()) {
+		list[listed++] = -1;
+		for (int32 i = 0; i < kFlying; i++) {
+			if (fObjectChosen[i])
+				list[listed++] = -2 - i;
+		}
 	}
+	for (int32 whose = 0; whose < kWalkers; whose++) {
+		if (fObjectChosen[kFlying + whose])
+			list[listed++] = whose;
+	}
+	bool found = false;
+	for (int32 i = 0; i < listed; i++)
+		found |= list[i] == fSettingsShown;
 	if (!found)
-		fSettingsShown = first;
-	for (int32 whose = -1; whose < kWalkers; whose++) {
-		if (!(whose < 0 ? _Flyers() : fObjectChosen[kFlying + whose]))
-			continue;
+		fSettingsShown = listed > 0 ? list[0] : -1;
+	for (int32 i = 0; i < listed; i++) {
+		const int32 whose = list[i];
 		BMessage* message = new BMessage(kSettingsFor);
 		message->AddInt32("whose", whose);
-		BMenuItem* item = new BMenuItem(whoseNames[whose + 1], message);
+		BString name;
+		if (whose <= -2) {
+			name = "   ";
+			name << shorts[-2 - whose];
+		} else
+			name = whoseNames[whose + 1];
+		BMenuItem* item = new BMenuItem(name.String(), message);
 		settings->AddItem(item);
 		item->SetMarked(whose == fSettingsShown);
 	}
 	settings->SetTargetForItems(this);
 	fSettingsField->SetEnabled(settings->CountItems() > 1);
+	// (the quantity: that of the one chosen, or the one for all of the flying ones)
+	fBirdCount->SetValue(fSettingsShown <= -2 && fSettingsShown >= -8 && fFlyCount[-2 - fSettingsShown] >= 0
+		? fFlyCount[-2 - fSettingsShown] : fBirdBase);
 	_ShowWalker();
 	fCreatureCards->CardLayout()->SetVisibleItem((int32)(fSettingsShown >= 0 ? 1 : 0));
 	if (!_Flyers() && !fLandField->IsHidden(fLandField))
@@ -619,6 +796,29 @@ SnakeDoodlesView::_ShadowMenu()
 }
 
 
+// what the menu says while closed: the kinds chosen
+void
+SnakeDoodlesView::_DistortLabel()
+{
+	BMenu* menu = fDistortField->Menu();
+	BString label;
+	int32 chosen = 0;
+	for (int32 i = 0; i < menu->CountItems(); i++) {
+		if (!menu->ItemAt(i)->IsMarked())
+			continue;
+		if (chosen++ > 0)
+			label << ", ";
+		label << menu->ItemAt(i)->Label();
+	}
+	if (chosen == 0)
+		label = B_TRANSLATE("Nothing");
+	else if (chosen == menu->CountItems())
+		label = B_TRANSLATE("All of them");
+	if (fDistortField->MenuItem() != NULL)
+		fDistortField->MenuItem()->SetLabel(label.String());
+}
+
+
 // what the menu says while closed: the places chosen
 void
 SnakeDoodlesView::_LandLabel()
@@ -677,13 +877,29 @@ SnakeDoodlesView::_Save()
 	options.cloudX = fWays[3]->Value();
 	options.cloudY = fWays[4]->Value();
 	options.cloudZ = fWays[5]->Value();
-	options.birdCount = fCountsChosen[0] ? fBirdCount->Value() : -1;
+	options.birdCount = fCountsChosen[0] ? fBirdBase : -1;
+	for (int i = 0; i < 7; i++)
+		options.flyCount[i] = fFlyCount[i];
 	options.cloudCount = fCountsChosen[1] ? fCloudCount->Value() : -1;
 	options.birdSize = fBirdSize->Value();
 	options.cloudSize = fCloudSize->Value();
 	options.birdSpeed = fBirdSpeed->Value();
 	options.cloudSpeed = fCloudSpeed->Value();
 	options.shadowStrength = fShadowStrength->Value();
+	options.distortKinds = 0;
+	for (int i = 0; i < 4; i++) {
+		if (fDistortField->Menu()->ItemAt(i)->IsMarked())
+			options.distortKinds |= 1 << i;
+	}
+	options.distortOn = before.distortOn;
+	{
+		BMenuItem* quality = fDistortQualityField->Menu()->FindMarked();
+		options.distortQuality = quality != NULL ? fDistortQualityField->Menu()->IndexOf(quality) : 0;
+	}
+	options.distortCount = fDistortCount->Value();
+	options.distortSize = fDistortSize->Value();
+	options.distortSpeed = fDistortSpeed->Value();
+	options.distortStrength = fDistortStrength->Value();
 	SnakeAnimation::Save(fFolder.String(), options);
 	_Labels();
 }
@@ -693,6 +909,13 @@ SnakeDoodlesView::_Save()
 void
 SnakeDoodlesView::_Labels()
 {
+	const char* const flyNames[7] = { B_TRANSLATE("Birds"), B_TRANSLATE("Doves"), B_TRANSLATE("Cardinals"),
+		B_TRANSLATE("Butterflies"), B_TRANSLATE("UFO"), B_TRANSLATE("Plane"), B_TRANSLATE("Paper plane") };
+	BString quantity(B_TRANSLATE("Quantity of each"));
+	if (fSettingsShown <= -2 && fSettingsShown >= -8) {
+		quantity = B_TRANSLATE("Quantity of");
+		quantity << " " << flyNames[-2 - fSettingsShown];
+	}
 	struct {
 		BSlider* slider;
 		const char* name;
@@ -711,7 +934,7 @@ SnakeDoodlesView::_Labels()
 		{ fWalkPeeks, B_TRANSLATE("Only peeks out"), "%", fSettingsShown >= 0 && (fSettingsShown < 7 || fSettingsShown == 10) },
 		{ fBirdSize, B_TRANSLATE("Size"), "%", _Flyers() },
 		{ fCloudSize, B_TRANSLATE("Cloud size"), "%", fObjectChosen[kObjects - 1] },
-		{ fBirdCount, B_TRANSLATE("Quantity of each"), "", _Flyers() },
+		{ fBirdCount, quantity.String(), "", _Flyers() },
 		{ fBirdSpeed, B_TRANSLATE("Speed"), "%", _Flyers() },
 		{ fCloudCount, B_TRANSLATE("Cloud quantity"), "", fObjectChosen[kObjects - 1] },
 		{ fCloudSpeed, B_TRANSLATE("Cloud speed"), "%", fObjectChosen[kObjects - 1] },
@@ -745,6 +968,25 @@ SnakeDoodlesView::_Labels()
 		fWays[i]->SetEnabled(i < 3 ? _Flyers() : fObjectChosen[kObjects - 1]);
 	}
 	fWalkWhereField->SetEnabled(fSettingsShown >= 0);
+	// (the clouds' choices are there only when clouds are)
+	if (fObjectChosen[kObjects - 1] == fCloudOptions->IsHidden(fCloudOptions))
+		fObjectChosen[kObjects - 1] ? fCloudOptions->Show() : fCloudOptions->Hide();
+	{
+		// Wallpaper Distort: its sliders say their values, and are there to set once a kind is chosen
+		struct {
+			BSlider* slider;
+			const char* name;
+			const char* unit;
+		} const distort[4] = { { fDistortCount, B_TRANSLATE("Patches at once"), "" },
+			{ fDistortSize, B_TRANSLATE("Patch size"), "%" }, { fDistortSpeed, B_TRANSLATE("Speed"), "%" },
+			{ fDistortStrength, B_TRANSLATE("Strength"), "%" } };
+		for (int i = 0; i < 4; i++) {
+			BString label(distort[i].name);
+			label << ": " << distort[i].slider->Value() << distort[i].unit;
+			distort[i].slider->SetLabel(label.String());
+		}
+		_DistortLabel();
+	}
 	for (int i = 0; i < 14; i++) {
 		BString label(sliders[i].name);
 		label << ": " << sliders[i].slider->Value() << sliders[i].unit;

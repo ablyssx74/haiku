@@ -32,6 +32,7 @@ requires {
 }
 pre-uninstall-scripts {
 	"boot/pre-uninstall/snaketracker-icons.sh"
+	"boot/pre-uninstall/snaketracker-look.sh"
 }
 urls {
 	"https://github.com/ablyssx74/haiku"
