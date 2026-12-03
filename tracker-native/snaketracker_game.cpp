@@ -1,4 +1,4 @@
-// SnakeSpaceGame: "Desktop Space Game", an animated doodle of SnakeTracker (64-bit only, C++17).
+// SnakeSpaceGame: "Desktop Portals (a space game)", an animated doodle of SnakeTracker (64-bit only, C++17).
 //
 // A window as big as the screen, over the desktop, with a picture of the desktop as its backdrop: the player's ship flies
 // forward through a winding tube of grid, which bends up, down and round, and has to follow it and to get through the round
@@ -6,21 +6,32 @@
 // (and W A S D) steer, the left mouse button (or Space) fires lasers, the right mouse button holds a brake, Enter goes on from the crash place (R starts over)
 // after a crash, Esc quits and shows the desktop.
 //
+// By turns the tube opens to the desktop's open space and to a flight among mountains of flat triangles, which ends at a
+// tunnel's mouth in one of them. Now and then UFOs attack from behind (Up and Down then move the ship farther and nearer); in the open space a big one holds a
+// captive doodle in its beam.
 // Phase 1: the ship, the tunnel, the walls, crashing, score. Phase 2: UFOs that come in, fire plasma at the ship (three shields)
 // and can be shot down; the lasers stop at the grid walls. (Phase 3: the recognition engine
 // shaping the walls and helping the ship, from the maps SnakeTracker makes of the wallpaper.)
 #include <Application.h>
 #include <Bitmap.h>
 #include <Cursor.h>
+#include <TranslationUtils.h>
+#include <Roster.h>
+#include <Path.h>
+#include <Entry.h>
+#include <Directory.h>
 #include <Font.h>
 #include <IconUtils.h>
 #include <InterfaceDefs.h>
 #include <MessageRunner.h>
 #include <OS.h>
 #include <Screen.h>
+#include <String.h>
 #include <View.h>
 #include <Window.h>
+#include <WindowInfo.h>
 
+#include <ctype.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -62,11 +73,23 @@ struct Ufo {
 	float ox, oy, z;            // from the middle of the tube at its place, and the distance ahead of the ship
 	float phase, fireWait, flash;
 	float hold, size;           // the distance it keeps ahead of the ship, and how big it is drawn
+	float zig, zigWait;         // now and then it zig-zags: how much of that is left, and how long till the next
+	bool rear = false;          // it came from behind (ox: its side of the ship)
+	bool leaving = false;       // off into the distance
+	bool boss = false;          // the big one of the open space, which holds a captive in its beam and does not shoot
+	int doodle = 0;             // ... which one
+	float away = 0;             // how long it has been leaving
+	bool elusive = false;       // the big one where it cannot be hit: it slips out of the way of every laser
+	bool wing = false;          // the one that flies with it, and shoots for it
+	float dodgeX = 0, dodgeY = 0, toX = 0, toY = 0;      // how far it has slipped aside, and wants to
+	float climb = 0;            // among the mountains: below 0, how far above its place it still is, coming in over the tops
 	int hp;
 };
 
 struct Shot {                   // the plasma the UFOs fire (x, y: where, as for the ship)
 	float x, y, z, vx, vy;
+	bool rear = false;          // fired from behind: it goes forward, at vz
+	float vz = 0;
 };
 
 struct OpenSpan {               // a stretch of the way where there is no tube, only the desktop (to: infinity while it lasts)
@@ -75,14 +98,330 @@ struct OpenSpan {               // a stretch of the way where there is no tube, 
 
 struct Nova {                   // a supernova, far away
 	float x, y, z, t, size;
+	float angle, spin;          // how its ragged shell lies, and turns as it grows
+	int shape;                  // which of the shells made at the start
+	int photo;                  // the picture of a real remnant that it leaves (-1: none)
 };
+
+static const float kNovaLife = 5.0f;
+
+
+// The supernovas' pictures. Their shells are made at the start from noise: a ragged ring of uneven brightness, filaments that
+// run outward and clumps thrown off, each one different. Pictures of real remnants, when there are any in the folder "space"
+// beside the program, join in. Both are added to the frame as light.
+class NovaArt {
+public:
+	enum { kShapes = 4, kSide = 384, kMostPhotos = 6 };
+
+	NovaArt()
+		:
+		fPhotos(0)
+	{
+		for (int i = 0; i < kShapes; i++)
+			MakeShell(i);
+		LoadPhotos();
+	}
+
+	~NovaArt()
+	{
+		for (int i = 0; i < fPhotos; i++)
+			delete fPhoto[i];
+	}
+
+	int Photos() const { return fPhotos; }
+
+	// the shell `shape`, its middle at (cx, cy) and reaching `radius`, turned by `angle`, in the colour given, added to `frame`
+	void Shell(BBitmap* frame, int shape, float cx, float cy, float radius, float angle, rgb_color color, float strength) const
+	{
+		const uint8* map = &fShell[shape % kShapes][0];
+		const int light = (int)(strength * 256);
+		Walk(frame, cx, cy, radius, angle, [&](uint8* out, int u, int v) {
+			const int amount = (map[v * kSide + u] * light) >> 8;
+			Add(out, (color.blue * amount) >> 8, (color.green * amount) >> 8, (color.red * amount) >> 8);
+		});
+	}
+
+	// a picture of a remnant, round at its edge, added to `frame`
+	void Photo(BBitmap* frame, int which, float cx, float cy, float radius, float angle, float strength) const
+	{
+		if (which < 0 || which >= fPhotos)
+			return;
+		const uint8* bits = (const uint8*)fPhoto[which]->Bits();
+		const int32 row = fPhoto[which]->BytesPerRow();
+		const int light = (int)(strength * 256);
+		Walk(frame, cx, cy, radius, angle, [&](uint8* out, int u, int v) {
+			const uint8* in = bits + v * row + u * 4;
+			const int amount = (fMask[v * kSide + u] * light) >> 8;
+			Add(out, (in[0] * amount) >> 8, (in[1] * amount) >> 8, (in[2] * amount) >> 8);
+		});
+	}
+
+	// a puff of smoke: a shell's ragged shape, thickened toward its middle, laid over the frame in the colour given
+	void Smoke(BBitmap* frame, int shape, float cx, float cy, float radius, float angle, rgb_color color, float strength) const
+	{
+		const uint8* map = &fShell[shape % kShapes][0];
+		const int thick = (int)(strength * 256);
+		Walk(frame, cx, cy, radius, angle, [&](uint8* out, int u, int v) {
+			int amount = (map[v * kSide + u] * 3) / 2 + (fGlow[v * kSide + u] * 3) / 4;
+			amount = (std::min(255, amount) * thick) >> 8;
+			out[0] = (uint8)(out[0] + (((color.blue - out[0]) * amount) >> 8));
+			out[1] = (uint8)(out[1] + (((color.green - out[1]) * amount) >> 8));
+			out[2] = (uint8)(out[2] + (((color.red - out[2]) * amount) >> 8));
+		});
+	}
+
+	// a thin strip of flame from (x, y) along (dx, dy): the filaments of a supernova's shell drawn out along it and streaming
+	// away, white and blue at the root, red toward the tip
+	void Flame(BBitmap* frame, int shape, float x, float y, float dx, float dy, float length, float wide, float stream,
+		float strength) const
+	{
+		if (length < 3 || wide < 1)
+			return;
+		const uint8* map = &fShell[shape % kShapes][0];
+		const int width = (int)frame->Bounds().Width() + 1, height = (int)frame->Bounds().Height() + 1;
+		const float ex = x + dx * length, ey = y + dy * length;
+		const int x0 = std::max(0, (int)(std::min(x, ex) - wide)), x1 = std::min(width - 1, (int)(std::max(x, ex) + wide));
+		const int y0 = std::max(0, (int)(std::min(y, ey) - wide)), y1 = std::min(height - 1, (int)(std::max(y, ey) + wide));
+		const int shift = (int)(stream * kSide);
+		for (int py = y0; py <= y1; py++) {
+			uint8* out = (uint8*)frame->Bits() + py * frame->BytesPerRow() + x0 * 4;
+			for (int px = x0; px <= x1; px++, out += 4) {
+				const float ax = px - x, ay = py - y;
+				const float along = (ax * dx + ay * dy) / length;
+				if (along < 0 || along >= 1)
+					continue;
+				const float across = (ay * dx - ax * dy) / (wide * (1.0f - 0.55f * along));
+				const float side = 1.0f - across * across;
+				if (side <= 0)
+					continue;
+				// (the shell's picture, squeezed across and drawn out along: its knots become tongues of flame)
+				const int tu = (int)(kSide * (0.5f + 0.3f * across));
+				const int tv = (((int)(along * kSide * 0.42f) - shift) % kSide + kSide) % kSide;
+				const float grain = map[tv * kSide + tu] / 255.0f;
+				const float fade = (1.0f - along) * side;
+				float light = fade * (0.42f + 1.5f * grain) * strength;
+				const float core = std::max(0.0f, 1.0f - fabsf(across) * 2.2f) * std::max(0.0f, 1.0f - along * 3.2f) * strength;
+				float red, green, blue;
+				if (along < 0.38f) {
+					const float k = along / 0.38f;
+					red = 70 + 60 * k; green = 160 - 80 * k; blue = 255;
+				} else {
+					const float k = std::min(1.0f, (along - 0.38f) / 0.34f);
+					red = 130 + 125 * k; green = 80 - 35 * k; blue = 255 - 215 * k;
+					light *= 1.0f + 0.9f * k;       // (the red end is as bright to the eye as the blue)
+				}
+				Add(out, std::min(255, (int)(blue * light + 255 * core)), std::min(255, (int)(green * light + 245 * core)),
+					std::min(255, (int)(red * light + 225 * core)));
+			}
+		}
+	}
+
+	// the flash at its heart: a round glow
+	void Glow(BBitmap* frame, float cx, float cy, float radius, rgb_color color, float strength) const
+	{
+		const int light = (int)(strength * 256);
+		Walk(frame, cx, cy, radius, 0, [&](uint8* out, int u, int v) {
+			const int amount = (fGlow[v * kSide + u] * light) >> 8;
+			Add(out, (color.blue * amount) >> 8, (color.green * amount) >> 8, (color.red * amount) >> 8);
+		});
+	}
+
+private:
+	static void Add(uint8* out, int blue, int green, int red)
+	{
+		out[0] = (uint8)std::min(255, out[0] + blue);
+		out[1] = (uint8)std::min(255, out[1] + green);
+		out[2] = (uint8)std::min(255, out[2] + red);
+	}
+
+	// calls `each` for every pixel of the frame that a square picture of kSide, turned and scaled to `radius`, lies on
+	template<typename Each>
+	static void Walk(BBitmap* frame, float cx, float cy, float radius, float angle, Each each)
+	{
+		if (radius < 2)
+			return;
+		const int width = (int)frame->Bounds().Width() + 1, height = (int)frame->Bounds().Height() + 1;
+		const float reach = radius * 1.0f;
+		const int x0 = std::max(0, (int)(cx - reach)), x1 = std::min(width - 1, (int)(cx + reach));
+		const int y0 = std::max(0, (int)(cy - reach)), y1 = std::min(height - 1, (int)(cy + reach));
+		const float step = kSide / (2.0f * radius);
+		const int du = (int)(cosf(angle) * step * 65536), dv = (int)(-sinf(angle) * step * 65536);
+		for (int y = y0; y <= y1; y++) {
+			const float dx = x0 - cx, dy = y - cy;
+			int u = (int)(((cosf(angle) * dx + sinf(angle) * dy) * step + kSide / 2) * 65536);
+			int v = (int)(((-sinf(angle) * dx + cosf(angle) * dy) * step + kSide / 2) * 65536);
+			uint8* out = (uint8*)frame->Bits() + y * frame->BytesPerRow() + x0 * 4;
+			for (int x = x0; x <= x1; x++, out += 4, u += du, v += dv) {
+				const int iu = u >> 16, iv = v >> 16;
+				if ((unsigned)iu < (unsigned)kSide && (unsigned)iv < (unsigned)kSide)
+					each(out, iu, iv);
+			}
+		}
+	}
+
+	static float Hash(int x, int y, int seed)
+	{
+		uint32 h = (uint32)x * 374761393u + (uint32)y * 668265263u + (uint32)seed * 2246822519u;
+		h = (h ^ (h >> 13)) * 1274126177u;
+		return ((h ^ (h >> 16)) & 0xffff) / 65535.0f;
+	}
+
+	static float Noise(float x, float y, int seed)
+	{
+		const int ix = (int)floorf(x), iy = (int)floorf(y);
+		float fx = x - ix, fy = y - iy;
+		fx = fx * fx * (3 - 2 * fx);
+		fy = fy * fy * (3 - 2 * fy);
+		const float a = Hash(ix, iy, seed), b = Hash(ix + 1, iy, seed), c = Hash(ix, iy + 1, seed), d = Hash(ix + 1, iy + 1, seed);
+		return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+	}
+
+	static float Cloudy(float x, float y, int seed)
+	{
+		return Noise(x, y, seed) * 0.55f + Noise(x * 2.1f, y * 2.1f, seed + 1) * 0.3f + Noise(x * 4.3f, y * 4.3f, seed + 2) * 0.15f;
+	}
+
+	void MakeShell(int shape)
+	{
+		fShell[shape].assign(kSide * kSide, 0);
+		if (shape == 0) {
+			fMask.assign(kSide * kSide, 0);
+			fGlow.assign(kSide * kSide, 0);
+		}
+		const int seed = 17 + shape * 101 + (int)(system_time() % 1000);
+		for (int y = 0; y < kSide; y++) {
+			for (int x = 0; x < kSide; x++) {
+				const float u = (x + 0.5f) / kSide * 2 - 1, v = (y + 0.5f) / kSide * 2 - 1;
+				const float r = sqrtf(u * u + v * v);
+				if (shape == 0) {
+					const float in = std::max(0.0f, 1 - r);
+					fGlow[y * kSide + x] = (uint8)(255 * std::min(1.0f, in * in * in * 1.6f + powf(in, 12) * 2));
+					const float round = std::max(0.0f, std::min(1.0f, (0.98f - r) / 0.35f));
+					fMask[y * kSide + x] = (uint8)(255 * round * round * (3 - 2 * round));
+				}
+				if (r >= 0.99f)
+					continue;
+				const float c = r > 0.001f ? u / r : 1, s = r > 0.001f ? v / r : 0;
+				// the ring: its distance from the middle uneven, thick and thin, bright and faint
+				const float edge = 0.56f + 0.26f * (Cloudy(c * 2.4f + 7, s * 2.4f + 7, seed) - 0.5f) * 1.6f;
+				const float thick = 0.035f + 0.07f * Noise(c * 3.1f + 3, s * 3.1f + 3, seed + 5);
+				const float off = (r - edge) / (r > edge ? thick * 0.7f : thick * 1.7f);
+				const float grain = Cloudy(u * 9, v * 9, seed + 9);
+				float light = expf(-off * off) * (0.15f + 1.7f * grain * grain);
+				// filaments running outward, bent by the cloud
+				const float bend = (Cloudy(u * 3.5f, v * 3.5f, seed + 13) - 0.5f) * 2.2f;
+				const float streak = Noise((c + bend * 0.12f) * 15, (s + bend * 0.12f) * 15 + r * 1.5f, seed + 21);
+				if (r < edge + 0.3f)
+					light += powf(streak, 6) * 1.5f * std::min(1.0f, r * 2.2f) * std::min(1.0f, (edge + 0.3f - r) * 4);
+				// knots thrown off, and a thin haze within
+				const float knot = Noise(u * 19, v * 19, seed + 31);
+				if (r < edge + 0.34f)
+					light += powf(knot, 9) * 2.2f * std::min(1.0f, r * 3);
+				if (r < edge)
+					light += (1 - r / edge) * 0.16f + 0.3f * powf(Cloudy(u * 5, v * 5, seed + 41), 3);
+				light *= std::min(1.0f, (0.99f - r) * 7);
+				fShell[shape][y * kSide + x] = (uint8)(255 * std::min(1.0f, light));
+			}
+		}
+		// (softened, so that the knots are not square when a shell is drawn large)
+		for (int pass = 0; pass < 2; pass++) {
+			const std::vector<uint8> sharp = fShell[shape];
+			for (int y = 1; y < kSide - 1; y++) {
+				for (int x = 1; x < kSide - 1; x++) {
+					const uint8* at = &sharp[y * kSide + x];
+					fShell[shape][y * kSide + x] = (uint8)((at[0] * 4 + (at[-1] + at[1] + at[-kSide] + at[kSide]) * 2
+						+ at[-kSide - 1] + at[-kSide + 1] + at[kSide - 1] + at[kSide + 1] + 8) / 16);
+				}
+			}
+		}
+	}
+
+	void LoadPhotos()
+	{
+		app_info info;
+		BPath path;
+		if (be_app == NULL || be_app->GetAppInfo(&info) != B_OK || path.SetTo(&info.ref) != B_OK || path.GetParent(&path) != B_OK
+			|| path.Append("space") != B_OK)
+			return;
+		BDirectory folder(path.Path());
+		BEntry entry;
+		while (fPhotos < kMostPhotos && folder.InitCheck() == B_OK && folder.GetNextEntry(&entry) == B_OK) {
+			BPath file;
+			if (entry.GetPath(&file) != B_OK)
+				continue;
+			BBitmap* picture = BTranslationUtils::GetBitmapFile(file.Path());
+			if (picture == NULL)
+				continue;
+			// made square, of the shells' size
+			BBitmap* square = new BBitmap(BRect(0, 0, kSide - 1, kSide - 1), B_RGB32, true);
+			BView* view = new BView(square->Bounds(), "photo", B_FOLLOW_NONE, 0);
+			square->AddChild(view);
+			square->Lock();
+			const BRect all = picture->Bounds();
+			const float side = std::min(all.Width(), all.Height());
+			BRect middle(0, 0, side, side);
+			middle.OffsetBy((all.Width() - side) / 2, (all.Height() - side) / 2);
+			view->DrawBitmap(picture, middle, square->Bounds(), B_FILTER_BITMAP_BILINEAR);
+			view->Sync();
+			square->Unlock();
+			delete picture;
+			fPhoto[fPhotos++] = square;
+		}
+	}
+
+	std::vector<uint8> fShell[kShapes];
+	std::vector<uint8> fMask, fGlow;
+	BBitmap* fPhoto[kMostPhotos];
+	int fPhotos;
+};
+
+
+struct Comet {                  // falls out of the distance past the ship: where its head is (as for the ship), its way, how long
+	float x, y, z, vx, vy, vz, t, size;
+};
+
+static const float kBoomTime = 0.8f;
+static const float kHurtTime = 0.75f;         // the burst round the ship when it is hit
+struct Puff {                   // smoke from the ship's damage (on the screen)
+	float x, y, vx, vy, t;
+	bool dark;
+	float angle, spin;
+	int shape;
+};
+
+struct Rescue {                 // a captive set free, on its way into the ship
+	bool active = false;
+	float t = 0, x = 0, y = 0, size = 0;
+	int doodle = 0;
+};
+
+static const int kDoodles = 8;
+static const char* const kDoodleFolder[kDoodles] = { "dog", "hare", "frog", "turtle", "fetch", "panda", "elephant", "yeti" };
+static const char* const kDoodleName[kDoodles] = { "the Tracker dog", "the hare", "the frog", "the turtle", "Fetch", "the panda",
+	"the elephant", "the snowman" };
+static const int kDoodleFrames = 8;
+static const float kBeamDrop = 2.0f;          // the captive hangs this far below the big UFO
+static const float kCaptiveTall = 2.1f;
+static const float kRearWarning = 5.0f;       // the warning before the attack from behind
+static const float kRearTime = 45.0f;         // how long it lasts
+static const float kRearCamera = 7.6f;        // the camera drops back then, so that what comes from behind is seen
+static const float kGround = 3.5f;            // the floor of the mountain valleys (y, down)
+static const float kMountainTime = 45.0f;     // how long the flight among the mountains lasts
+static const float kPairTime = 26.0f;         // how long the captive's UFO and its wingman stay ahead in the tube
+static const float kSpaceTime = 35.0f;        // ... and the flight in the desktop's open space
+static const int kNightStars = 650;           // in the black round the tube
+static const float kZigTime = 3.2f;
+static const float kRegenWaitTime = 7.0f;     // after a hit, before the shields begin to charge
+static const float kRegenTime = 6.0f;         // to charge one
+static const float kAuroraTime = 3.5f;
 
 struct Star {
 	float angle, dist;
 };
 
-struct Boom {
+struct Boom {                   // a small burst, where a laser hits or a UFO's shot strikes the ship
 	float x, y, z, t, size;
+	bool onShip;                // x, y are from the ship, which it goes with
 };
 
 struct Seg {
@@ -132,6 +471,15 @@ public:
 			fStars[i].dist = Random();
 		}
 		fCursorShown = false;
+		fLastDoodle = -1;
+		fSky = NULL;
+		for (int i = 0; i < kNightStars; i++) {
+			Night star = { Random() * 6.28318f, 0.12f + 1.05f * sqrtf(Random()), 0.15f + 0.85f * powf(Random(), 1.6f), powf(Random(), 2.2f),
+				Random() * 6.28f, rand() % 12 };
+			fNight[i] = star;
+		}
+		fShipSX = fShipSY = fShipSize = 0;
+		LoadDoodles();
 		fMouseOverResume = fMouseOverRestart = false;
 		Reset();
 	}
@@ -139,6 +487,11 @@ public:
 	~GameView()
 	{
 		delete fRunner;
+		delete fSky;
+		for (int i = 0; i < kDoodles; i++) {
+			for (int f = 0; f < kDoodleFrames; f++)
+				delete fDoodle[i][f];
+		}
 		delete fFrame;
 		delete fBackdrop;
 		if (fLevels != NULL) {
@@ -262,10 +615,16 @@ private:
 		fShipX = CenterX(fTravelled);
 		fShipY = CenterY(fTravelled);
 		fVx = 0; fVy = 0;
+		fVz = 0;
+		fShipZ = 0;
+		fPuffs.clear();
+		fCaptiveLost = false;
+		fFire = false;
 		fSpeed = 14.0f;
 		fCrashed = false;
 		fCrashTime = 0;
 		fShield = 3;
+		fRegenWait = fRegen = fAurora = 0;
 		fHurt = 0;
 		fGrace = 2.0f;
 		fBolts.clear();
@@ -277,7 +636,13 @@ private:
 			if (fSpikes[i].z < 30.0f) fSpikes.erase(fSpikes.begin() + i); else i++;
 		}
 		for (size_t i = 0; i < fUfos.size();) {
-			if (fUfos[i].z < 20.0f) fUfos.erase(fUfos.begin() + i); else i++;
+			if (fUfos[i].rear) {
+				fUfos[i].fireWait = 2.5f + i * 0.4f;       // (the attack goes on; they wait a moment)
+				i++;
+			} else if (fUfos[i].z < 20.0f)
+				fUfos.erase(fUfos.begin() + i);
+			else
+				i++;
 		}
 		fNextWall = std::max(fNextWall, 6.0f);
 		SetPointer(false);
@@ -296,6 +661,30 @@ private:
 	{
 		fOpenSpans.clear();
 		fNovas.clear();
+		fComets.clear();
+		fCam = kCameraBack;
+		fShipZ = fVz = 0;
+		fRear = 0;
+		fRearTime = 0;
+		fRearX = 0;
+		fNextRear = 55.0f + Random() * 30.0f;
+		fPuffs.clear();
+		fSmokeWait = 0;
+		fWelcome = 0;
+		fNextMain = 4.0f;
+		fRescue.active = false;
+		fScene = 0;
+		fNextScene = 1;
+		fHeld = -1;
+		fPairTime = 0;
+		fNextPair = 3.5f;
+		fWingWait = 0;
+		fMainSeen = false;
+		fCaptiveLost = false;
+		fEnter = 0;
+		fNextComet = 2.0f;
+		fShock = 100.0f;
+		fShockForce = 0;
 		fState = 0;
 		fOpenTime = fFleeTime = 0;
 		fNextOpenU = 800.0f;
@@ -306,7 +695,7 @@ private:
 		fBanner[0] = 0;
 		fSqueezes.clear();
 		fSpikes.clear();
-		fNextSqueezeU = 420.0f + Random() * 200.0f;
+		fNextSqueezeU = 230.0f + Random() * 100.0f;
 		fNextSpikeU = 120.0f;
 		fGrace = 0;
 		SetPointer(false);
@@ -323,6 +712,7 @@ private:
 		fShots.clear();
 		fBooms.clear();
 		fShield = 3;
+		fRegenWait = fRegen = fAurora = 0;
 		fHurt = 0;
 		fNextUfo = 4.0f;
 		fWalls.clear();
@@ -343,9 +733,11 @@ private:
 
 		if (!fCrashed) {
 			// steering: the ship follows the keys with some weight to it
+			const bool depth = DepthSteering();
 			const float accel = 8.0f;
 			fVx += ((fRight ? 1.0f : 0.0f) - (fLeft ? 1.0f : 0.0f)) * accel * dt;
-			fVy += ((fDown ? 1.0f : 0.0f) - (fUp ? 1.0f : 0.0f)) * accel * dt * 0.8f;
+			if (!depth)
+				fVy += ((fDown ? 1.0f : 0.0f) - (fUp ? 1.0f : 0.0f)) * accel * dt * 0.8f;
 			const float drag = expf(-3.2f * dt);
 			fVx *= drag;
 			fVy *= drag;
@@ -353,7 +745,18 @@ private:
 			fVy = Clamp(fVy, -2.4f, 2.4f);
 			const float limitY = IsOpen(fTravelled) ? 2.0f : 3.0f;
 			fShipX = Clamp(fShipX + fVx * dt, -3.4f, 3.4f);
-			fShipY = Clamp(fShipY + fVy * dt, -limitY, limitY);
+			if (depth) {
+				// attacked from behind: up and down move the ship farther off and nearer; it keeps its height in the tube by itself
+				fVz += ((fUp ? 1.0f : 0.0f) - (fDown ? 1.0f : 0.0f)) * 13.0f * dt;
+				fVz *= drag;
+				fShipZ = Clamp(fShipZ + fVz * dt, -1.7f, 6.0f);
+				fVy = 0;
+				fShipY += (CenterY(fTravelled + fShipZ) + 0.35f - fShipY) * std::min(1.0f, dt * 3.0f);
+			} else {
+				fVz = 0;
+				fShipZ += (0 - fShipZ) * std::min(1.0f, dt * 2.0f);
+				fShipY = Clamp(fShipY + fVy * dt, -limitY, limitY);
+			}
 			if (fGrace > 0)
 				fGrace -= dt;
 
@@ -368,12 +771,23 @@ private:
 			MovePassages(travelled);
 			MoveOpenSpace(dt);
 			// the tube's wall is no more passed through than the grid walls: touching it is a crash
-			const float dx = fShipX - CenterX(fTravelled), dy = fShipY - CenterY(fTravelled);
-			if (!fCrashed && fGrace <= 0 && !IsOpen(fTravelled) && sqrtf(dx * dx + dy * dy) > RadiusAt(fTravelled) - kShipHalf * 0.4f) {
+			const float u = fTravelled + fShipZ;
+			const float dx = fShipX - CenterX(u), dy = fShipY - CenterY(u), off = sqrtf(dx * dx + dy * dy);
+			if (depth || fabsf(fShipZ) > 0.25f) {
+				// (not while it is busy dodging: the wall only holds it in)
+				const float most = RadiusAt(u) - kShipHalf;
+				if (!IsOpen(u) && off > most && off > 0.001f) {
+					fShipX = CenterX(u) + dx * most / off;
+					fShipY = CenterY(u) + dy * most / off;
+					fVx *= 0.4f;
+				}
+			} else if (!fCrashed && fGrace <= 0 && !IsOpen(u) && off > RadiusAt(u) - kShipHalf * 0.4f) {
 				fCrashed = true;
 				fCrashTime = 0;
 				fSpeed = 0;
 			}
+			MoveRear(dt);
+			MoveTubePair(dt);
 			MoveEnemies(dt);
 			Shoot(dt);
 		} else {
@@ -382,9 +796,56 @@ private:
 				SetPointer(true);
 		}
 		MoveBolts(dt);
+		const bool dropBack = (fRear == 1 && fRearTime > 2.5f) || fRear == 2 || (fRear == 3 && fRearTime < 3.5f);
+		fCam += ((dropBack ? kRearCamera : kCameraBack) - fCam) * std::min(1.0f, dt * 1.6f);
+		MoveSmoke(dt);
+		// the stars round the tube come on toward us, the near ones the faster
+		for (int i = 0; i < kNightStars; i++) {
+			Night& star = fNight[i];
+			star.dist += dt * fSpeed * 0.0042f * star.depth * (0.25f + star.dist);
+			if (star.dist > 1.2f) {
+				star.dist = 0.12f + Random() * 0.3f;
+				star.angle = Random() * 6.28318f;
+			}
+		}
+		if (fWelcome > 0)
+			fWelcome -= dt;
+		if (fEnter > 0)
+			fEnter -= dt;
+		if (fRescue.active) {
+			fRescue.t += dt;
+			if (fRescue.t >= 1.6f) {
+				fRescue.active = false;
+				fWelcome = 0.8f;
+			}
+		}
+		// the shields come back in time: after a while without a hit, one at a time
+		if (fAurora > 0)
+			fAurora -= dt;
+		if (!fCrashed && fShield < 3) {
+			if (fRegenWait > 0)
+				fRegenWait -= dt;
+			else {
+				fRegen += dt / kRegenTime;
+				if (fRegen >= 1.0f) {
+					fRegen = 0;
+					fShield++;
+					fAurora = kAuroraTime;
+				}
+			}
+		}
+		fShock += dt;
+		for (size_t i = 0; i < fComets.size();) {
+			Comet& comet = fComets[i];
+			comet.t += dt;
+			comet.x += comet.vx * dt;
+			comet.y += comet.vy * dt;
+			comet.z += comet.vz * dt;
+			if (comet.z < -fCam + 0.9f || comet.t > 12.0f) fComets.erase(fComets.begin() + i); else i++;
+		}
 		for (size_t i = 0; i < fNovas.size();) {
 			fNovas[i].t += dt;
-			if (fNovas[i].t > 3.2f) fNovas.erase(fNovas.begin() + i); else i++;
+			if (fNovas[i].t > kNovaLife) fNovas.erase(fNovas.begin() + i); else i++;
 		}
 		fOpenness += ((IsOpen(fTravelled + 8.0f) ? 1.0f : 0.0f) - fOpenness) * std::min(1.0f, dt * 0.9f);
 		if (fBannerTime > 0) fBannerTime -= dt;
@@ -395,7 +856,8 @@ private:
 		}
 		for (size_t i = 0; i < fBooms.size();) {
 			fBooms[i].t += dt;
-			fBooms[i].z -= fSpeed * dt;
+			if (!fBooms[i].onShip)
+				fBooms[i].z -= fSpeed * dt;
 			if (fBooms[i].t > 0.8f) fBooms.erase(fBooms.begin() + i); else i++;
 		}
 		if (fHurt > 0) fHurt -= dt;
@@ -405,7 +867,7 @@ private:
 	void MoveWalls(float travelled)
 	{
 		fNextWall -= travelled;
-		if (fNextWall <= 0 && (IsOpen(fTravelled + kFarPlane) || RadiusAt(fTravelled + kFarPlane) < kTubeBase - 0.02f)) {
+		if (fNextWall <= 0 && (fRear != 0 || IsOpen(fTravelled + kFarPlane) || RadiusAt(fTravelled + kFarPlane) < kTubeBase - 0.02f)) {
 			fNextWall = 3.0f;       // (no walls in a squeeze: it is enough)
 		} else if (fNextWall <= 0) {
 			Wall wall;
@@ -440,7 +902,7 @@ private:
 				}
 			}
 		}
-		while (!fWalls.empty() && fWalls.front().z < -kCameraBack + 0.2f)
+		while (!fWalls.empty() && fWalls.front().z < -fCam + 0.2f)
 			fWalls.erase(fWalls.begin());
 	}
 
@@ -452,9 +914,11 @@ private:
 		const float ahead = fTravelled + kFarPlane;
 		switch (fState) {
 			case 0:
-				if (ahead > fNextOpenU && !IsOpen(ahead) && RadiusAt(ahead) >= kTubeBase - 0.01f
+				if (fRear == 0 && ahead > fNextOpenU && !IsOpen(ahead) && RadiusAt(ahead) >= kTubeBase - 0.01f
 					&& RadiusAt(ahead + 25.0f) >= kTubeBase - 0.01f) {
 					OpenSpan span = { ahead + 20.0f, 1e9f };
+					fScene = fNextScene;       // (mountains and the open space by turns)
+					fNextScene = 1 - fNextScene;
 					fOpenSpans.push_back(span);
 					fState = 1;
 				}
@@ -464,14 +928,29 @@ private:
 					fState = 2;
 					fOpenTime = 0;
 					fNextWave = 0;
-					fNextNova = 0.5f;
-					Say("The tube opens: open space");
+					fNextMain = fScene == 1 ? 0.3f : 3.5f;
+					if (fScene == 1)
+						fNextWave = 9.0f;       // (the captive's UFO and its wingman show first, the others later)
+					fMainSeen = false;
+					fNextNova = 2.0f;
+					fNextComet = 1.5f;
+					Say(fScene == 1 ? "The wormhole opens: mountains ahead" : "The wormhole opens: open space");
 				}
 				break;
 			case 2: {
 				fOpenTime += dt;
 				fNextWave -= dt;
-				if (fNextWave <= 0 && fUfos.size() < 5 && fOpenTime < 52.0f) {
+				const float lasts = fScene == 1 ? kMountainTime : kSpaceTime;
+				if (!fMainSeen && !HasMain() && !fRescue.active) {
+					fNextMain -= dt;
+					if (fNextMain <= 0 && fOpenTime < lasts - 12.0f) {
+						SpawnMain(fScene == 1 ? 2 : 0);
+						if (fScene == 1 && HasMain())
+							SpawnWingman(2);
+						fMainSeen = true;
+					}
+				}
+				if (fNextWave <= 0 && fUfos.size() < (fScene == 1 ? 6u : 8u) && fOpenTime < lasts - 8.0f) {
 					Ufo ufo;
 					ufo.z = kFarPlane * 0.9f;
 					ufo.ox = (Random() * 2 - 1) * 3.0f;
@@ -480,15 +959,26 @@ private:
 					ufo.fireWait = 3.0f + Random() * 2.0f;
 					ufo.flash = 0;
 					ufo.hp = 3;
+			ufo.zig = 0;
+			ufo.zigWait = 2.0f + Random() * 6.0f;
 					ufo.hold = 18.0f + Random() * 22.0f;
 					ufo.size = 2.0f;
+					if (fScene == 1) {
+						// up over the mountain tops
+						ufo.z = 42.0f + Random() * 20.0f;
+						ufo.hold = 11.0f + Random() * 6.0f;       // (nearer than the captive's UFO, which leads them)
+						// (to either side and lower: the captive's UFO and its beam are seen between them)
+						ufo.ox = (Random() < 0.5f ? -1.0f : 1.0f) * (1.9f + Random() * 1.5f);
+						ufo.oy = Random() * 1.2f - 0.5f;
+						ufo.climb = -9.0f;
+						ufo.fireWait += 1.0f;
+					}
 					fUfos.push_back(ufo);
-					fNextWave = 2.5f + Random() * 2.0f;
+					fNextWave = 0.9f + Random() * 1.1f;
 				}
-				if (fOpenTime >= 60.0f) {
+				if (fOpenTime >= lasts) {
 					fState = 3;
 					fFleeTime = 0;
-					Say("The UFOs are leaving");
 				}
 				break;
 			}
@@ -501,17 +991,23 @@ private:
 					Wall gate;
 					gate.z = mouth - fTravelled;
 					gate.gapX = gate.gapY = 0;
-					gate.gapR = 1.45f;
+					gate.gapR = fScene == 1 ? 1.75f : 1.45f;
 					gate.judged = false;
 					gate.gate = true;
 					fWalls.push_back(gate);
 					fNextWall = 45.0f;
 					fNextUfo = 10.0f;
 					fState = 4;
-					Say("A new tube: fly into it");
+					Say("A new wormhole");
 				}
 				break;
 			case 4:
+				if (fScene == 1 && fTravelled > fOpenSpans.back().to) {
+					// into the mountain: dark for a moment, and the tunnel is about us
+					fScene = 0;
+					fOpenness = 0;
+					fEnter = 0.9f;
+				}
 				if (fTravelled > fOpenSpans.back().to + 5.0f) {
 					fNextOpenU = fOpenSpans.back().to + 1800.0f + Random() * 1200.0f;
 					fNextSqueezeU = std::max(fNextSqueezeU, fOpenSpans.back().to + 260.0f);
@@ -520,11 +1016,39 @@ private:
 				break;
 		}
 		if (fState == 2 || fState == 3) {
-			fNextNova -= dt;
-			if (fNextNova <= 0) {
-				Nova nova = { (Random() * 2 - 1) * 34.0f, (Random() * 2 - 1) * 17.0f, 60.0f + Random() * 25.0f, 0, 9.0f + Random() * 8.0f };
+			if (fScene == 0)
+				fNextNova -= dt;
+			if (fScene == 0 && fNextNova <= 0) {
+				Nova nova = { (Random() * 2 - 1) * 34.0f, (Random() * 2 - 1) * 17.0f, 60.0f + Random() * 25.0f, 0, 9.0f + Random() * 8.0f,
+					Random() * 6.28318f, (Random() - 0.5f) * 0.18f, rand() % NovaArt::kShapes,
+					fArt.Photos() > 0 && Random() < 0.5f ? rand() % fArt.Photos() : -1 };
 				fNovas.push_back(nova);
-				fNextNova = 1.5f + Random() * 3.0f;
+				fNextNova = 6.5f + Random() * 4.5f;
+				// its shock wave reaches the ship a moment later, the stronger the bigger it is
+				if (fShock > 0.8f) {
+					fShock = -0.45f;
+					fShockForce = 0.55f + 0.45f * Clamp((nova.size - 9.0f) / 8.0f, 0.0f, 1.0f);
+				}
+			}
+			fNextComet -= dt;
+			if (fNextComet <= 0 && fComets.size() < 2) {
+				// far off and high up; it comes down and nearer, and goes by beside the ship and below it
+				Comet comet;
+				const float side = Random() < 0.5f ? -1.0f : 1.0f;
+				const float time = 4.2f + 2.0f * Random();          // from there to the ship
+				comet.z = 72.0f + 16.0f * Random();
+				comet.x = side * (4.0f + 20.0f * Random());
+				comet.y = -(14.0f + 14.0f * Random());
+				// (among the mountains it stays up in the sky, and goes by over the ship)
+				const float passX = side * (fScene == 1 ? 5.0f + 5.0f * Random() : 2.2f + 2.6f * Random()),
+					passY = fScene == 1 ? -(2.2f + 2.0f * Random()) : 0.8f + 2.2f * Random();
+				comet.vz = -comet.z / time;
+				comet.vx = (passX - comet.x) / time;
+				comet.vy = (passY - comet.y) / time;
+				comet.t = 0;
+				comet.size = 0.8f + 0.6f * Random();
+				fComets.push_back(comet);
+				fNextComet = fScene == 1 ? 6.0f + Random() * 7.0f : 3.5f + Random() * 6.0f;
 			}
 		}
 		while (fOpenSpans.size() > 1 && fOpenSpans.front().to < fTravelled - 20.0f)
@@ -573,14 +1097,16 @@ private:
 		const float ahead = fTravelled + kFarPlane;
 		if (IsOpen(ahead + 40.0f) || fState == 1)
 			fNextSqueezeU = std::max(fNextSqueezeU, ahead + 300.0f);
+		if (fRear != 0)
+			fNextSqueezeU = std::max(fNextSqueezeU, ahead + 150.0f);
 		if (ahead + 40.0f > fNextSqueezeU) {
-			Squeeze sq = { fNextSqueezeU, fNextSqueezeU + 26.0f };
+			Squeeze sq = { fNextSqueezeU, fNextSqueezeU + 45.0f + Random() * 45.0f };
 			fSqueezes.push_back(sq);
-			fNextSqueezeU += 420.0f + Random() * 380.0f;
+			fNextSqueezeU = sq.to + 150.0f + Random() * 170.0f;
 		}
 		while (!fSqueezes.empty() && fSqueezes.front().to + 20.0f < fTravelled)
 			fSqueezes.erase(fSqueezes.begin());
-		if (fScore >= 3 && fState == 0 && ahead > fNextSpikeU && RadiusAt(ahead) >= kTubeBase - 0.02f && fNextWall > 4.0f
+		if (fScore >= 3 && fState == 0 && fRear == 0 && ahead > fNextSpikeU && RadiusAt(ahead) >= kTubeBase - 0.02f && fNextWall > 4.0f
 			&& fNextWall < kWallSpacing - 6.0f) {
 			// a patch of three: the middle one longer
 			const float angle = Random() * 6.28318f;
@@ -605,7 +1131,7 @@ private:
 					fSpeed = 0;
 				}
 			}
-			if (spike.z < -kCameraBack + 0.3f)
+			if (spike.z < -fCam + 0.3f)
 				fSpikes.erase(fSpikes.begin() + i);
 			else
 				i++;
@@ -639,9 +1165,9 @@ private:
 	void Shoot(float dt)
 	{
 		fFireWait -= dt;
-		if (fFire && fFireWait <= 0) {
-			Bolt a = { fShipX - 0.12f, fShipY, 0.3f };
-			Bolt b = { fShipX + 0.12f, fShipY, 0.3f };
+		if (fFire && fFireWait <= 0 && !DepthSteering()) {
+			Bolt a = { fShipX - 0.12f, fShipY, fShipZ + 0.3f };
+			Bolt b = { fShipX + 0.12f, fShipY, fShipZ + 0.3f };
 			fBolts.push_back(a);
 			fBolts.push_back(b);
 			fFireWait = 0.16f;
@@ -661,7 +1187,7 @@ private:
 				if (before <= wall.z && bolt.z >= wall.z) {
 					const float hx = CenterX(fTravelled + wall.z) + wall.gapX, hy = CenterY(fTravelled + wall.z) + wall.gapY;
 					if (hypotf(bolt.x - hx, bolt.y - hy) > wall.gapR) {
-						Boom boom = { bolt.x, bolt.y, wall.z, 0.45f, 0.35f };
+						Boom boom = { bolt.x, bolt.y, wall.z, 0.12f, 0.45f };
 						fBooms.push_back(boom);
 						gone = true;
 					}
@@ -683,22 +1209,37 @@ private:
 					}
 				}
 			}
+			// the captive in the beam is hit: it is hurt, and the game ends
+			for (size_t k = 0; k < fUfos.size() && !gone && !fCrashed; k++) {
+				const Ufo& big = fUfos[k];
+				if (!big.boss || big.leaving || before > big.z + 0.5f || bolt.z < big.z - 0.5f)
+					continue;
+				float ux, uy;
+				UfoPlace(big, ux, uy);
+				const float scale = big.size / 2.8f, cy = uy + kBeamDrop * scale;
+				if (fabsf(bolt.x - ux) < kCaptiveTall * scale * 0.26f && fabsf(bolt.y - cy) < kCaptiveTall * scale * 0.34f) {
+					gone = true;
+					CaptiveHurt(big, ux, cy);
+				}
+			}
 			// a UFO is hit
 			for (size_t k = 0; k < fUfos.size() && !gone; k++) {
 				Ufo& ufo = fUfos[k];
 				float ux, uy;
 				UfoPlace(ufo, ux, uy);
-				if (before <= ufo.z + 0.8f && bolt.z >= ufo.z - 0.8f && fState != 3 && hypotf(bolt.x - ux, bolt.y - uy) < 0.7f * ufo.size) {
+				if (before <= ufo.z + 0.8f && bolt.z >= ufo.z - 0.8f && fState != 3 && !ufo.leaving && !ufo.rear && !ufo.elusive && hypotf(bolt.x - ux, bolt.y - uy) < (ufo.boss ? 0.55f : 0.7f) * ufo.size) {
 					gone = true;
 					ufo.hp--;
 					ufo.flash = 0.15f;
 					if (ufo.hp <= 0) {
-						fScore += 5;
-						Boom boom = { ux, uy, ufo.z, 0.0f, 1.0f };
+						fScore += ufo.boss ? 15 : 5;
+						if (ufo.boss)
+							SetFree(ufo, ux, uy);
+						Boom boom = { ux, uy, ufo.z, 0.0f, 1.5f };
 						fBooms.push_back(boom);
 						fUfos.erase(fUfos.begin() + k);
 					} else {
-						Boom boom = { ux, uy, ufo.z, 0.5f, 0.4f };
+						Boom boom = { ux, uy, ufo.z, 0.08f, 0.6f };
 						fBooms.push_back(boom);
 					}
 				}
@@ -713,23 +1254,47 @@ private:
 	// Where a UFO is (it drifts about in the tube).
 	void UfoPlace(const Ufo& ufo, float& x, float& y) const
 	{
+		if (ufo.rear) {
+			// it goes after the ship, to its side, a little below it
+			x = fRearX + ufo.ox * (1.0f + 0.35f * sinf(ufo.phase * 0.9f));
+			y = CenterY(fTravelled + ufo.z) + 0.55f + ufo.oy + 0.3f * sinf(ufo.phase * 1.4f);
+			return;
+		}
 		float ox = ufo.ox + sinf(ufo.phase * 0.9f) * 0.35f, oy = ufo.oy + sinf(ufo.phase * 1.3f + 1.0f) * 0.25f;
+		if (ufo.zig > 0) {
+			// a zig-zag from side to side, in and out of it gently; wider in the open
+			const float u = 1.0f - ufo.zig / kZigTime;
+			const float swing = asinf(sinf(u * kZigTime * 4.2f)) * (2.0f / 3.14159f);
+			ox += swing * sinf(3.14159f * u) * (ufo.size > 1.5f ? 1.7f : 0.6f);
+		}
 		const float reach = RadiusAt(fTravelled + ufo.z) - 0.5f, length = hypotf(ox, oy);
 		if (length > reach) {
 			ox *= reach / length;
 			oy *= reach / length;
 		}
-		x = CenterX(fTravelled + ufo.z) + ox;
-		y = CenterY(fTravelled + ufo.z) + oy;
+		x = CenterX(fTravelled + ufo.z) + ox + (ufo.ox > 0 ? -ufo.climb : ufo.climb) + ufo.dodgeX;      // (from high over the side's peaks)
+		y = CenterY(fTravelled + ufo.z) + oy + ufo.climb + ufo.dodgeY;
 	}
 
 	void Hurt()
 	{
-		if (fGrace > 0)
+		if (fGrace > 0 || fCrashed)
 			return;
-		fShield--;
-		fHurt = 0.4f;
-		if (fShield <= 0 && !fCrashed) {
+		const bool done = fShield <= 0;
+		if (!done)
+			fShield--;
+		fHurt = kHurtTime;
+		// small bursts on the hull, here and there
+		const int bursts = 2 + rand() % 3;
+		for (int i = 0; i < bursts; i++) {
+			Boom boom = { (Random() - 0.5f) * 0.42f, (Random() - 0.5f) * 0.22f, 0.02f, -0.09f * i, 0.28f + 0.25f * Random() };
+			boom.onShip = true;
+			fBooms.push_back(boom);
+		}
+		fRegenWait = kRegenWaitTime;
+		fRegen = 0;
+		fAurora = 0;
+		if (done) {
 			fCrashed = true;
 			fCrashTime = 0;
 			fSpeed = 0;
@@ -739,28 +1304,35 @@ private:
 	// The UFOs come in, hold a place ahead of the ship and fire plasma at it.
 	void MoveEnemies(float dt)
 	{
-		fNextUfo -= dt;
-		const size_t most = fScore >= 18 ? 2 : 1;
-		if (fScore >= 2 && fNextUfo <= 0 && fUfos.size() < most && (fState == 0 || fState == 1 || fState == 4)) {
-			Ufo ufo;
-			ufo.z = kFarPlane * 0.85f;
-			ufo.ox = (Random() * 2 - 1) * 0.6f;
-			ufo.oy = (Random() * 2 - 1) * 0.4f;
-			ufo.phase = Random() * 6.28f;
-			ufo.fireWait = 2.5f;
-			ufo.flash = 0;
-			ufo.hp = 3;
-			ufo.hold = 16.0f;
-			ufo.size = 1.0f;
-			fUfos.push_back(ufo);
-			fNextUfo = 6.0f + Random() * 6.0f;
-		}
+		// (in the tube no UFO comes alone: see MoveTubePair; among the mountains the wingman of the captive's UFO is replaced too)
+		if (fScene == 1 && fState == 2 && HasMain())
+			KeepWingman(2, dt);
 		for (size_t i = 0; i < fUfos.size(); i++) {
 			Ufo& ufo = fUfos[i];
 			ufo.phase += dt;
+			if (ufo.zig > 0)
+				ufo.zig -= dt;
+			else {
+				ufo.zigWait -= dt;
+				if (ufo.zigWait <= 0) {
+					ufo.zig = kZigTime;
+					ufo.zigWait = 4.0f + Random() * 7.0f;
+				}
+			}
 			if (ufo.flash > 0)
 				ufo.flash -= dt;
+			if (ufo.climb < 0)
+				ufo.climb = std::min(0.0f, ufo.climb + dt * (1.1f - ufo.climb * 0.55f));
 			const float hold = ufo.hold;
+			if (ufo.leaving) {
+				ufo.away += dt;
+				ufo.z += (9.0f + ufo.away * ufo.away * 22.0f) * dt;
+				continue;
+			}
+			if (ufo.rear) {
+				MoveRearUfo(ufo, dt);
+				continue;
+			}
 			if (fState == 3) {
 				// off into infinity
 				ufo.z += (25.0f + fFleeTime * 45.0f) * dt;
@@ -770,15 +1342,51 @@ private:
 				ufo.z -= std::max(8.0f, fSpeed - 6.0f) * dt;
 			else
 				ufo.z += (hold - ufo.z) * std::min(1.0f, dt * 2.0f);
+			if (ufo.boss) {
+				// it drifts slowly about with its captive, and never shoots
+				ufo.zig = 0;
+				const int where = !ufo.elusive ? 0 : fScene == 1 ? 2 : 1;
+				ufo.ox = sinf(ufo.phase * (where == 1 ? 0.6f : 0.35f)) * (where == 0 ? 2.6f : where == 1 ? 0.5f : 2.2f);
+				ufo.oy = (where == 0 ? -2.3f : where == 1 ? -1.1f : -3.0f) + sinf(ufo.phase * 0.55f) * (where == 1 ? 0.15f : 0.3f);
+				if (ufo.elusive)
+					Dodge(ufo, dt);
+				continue;
+			}
+			if (ufo.wing) {
+				// beside the one it flies with, on one side and then the other
+				for (size_t m = 0; m < fUfos.size(); m++) {
+					const Ufo& big = fUfos[m];
+					if (!big.boss || big.leaving)
+						continue;
+					const float ease = std::min(1.0f, dt * 1.6f);
+					const float beside = ufo.hold > 49.0f ? 3.2f : 1.0f;       // (farther apart among the mountains)
+					ufo.ox += (big.ox + (sinf(ufo.phase * 0.45f) > 0 ? beside : -beside) - ufo.ox) * ease;
+					ufo.oy += (big.oy + (beside > 2.0f ? 0.8f : 0.5f) - ufo.oy) * ease;
+					break;
+				}
+			}
+			// the others guard the big one: they circle between it and the ship
+			for (size_t m = 0; m < fUfos.size(); m++) {
+				const Ufo& big = fUfos[m];
+				if (!big.boss || big.leaving || big.elusive || fState != 2 || ufo.wing)
+					continue;
+				// (spread evenly in a wide ring round it, so that it and its captive are seen between them)
+				const float turn = fOpenTime * 0.45f + i * 0.9f, ease = std::min(1.0f, dt * 0.9f);
+				ufo.ox += (big.ox + cosf(turn) * 5.2f - ufo.ox) * ease;
+				ufo.oy += (big.oy + 0.9f + sinf(turn) * 3.0f - ufo.oy) * ease;
+				ufo.hold = std::max(10.0f, big.z - 1.5f - (i % 3) * 1.7f);
+				ufo.size += (1.35f - ufo.size) * ease;
+				break;
+			}
 			ufo.fireWait -= dt;
-			if (ufo.fireWait <= 0 && ufo.z < (fState == 2 ? 60.0f : 32.0f)) {
+			if (ufo.fireWait <= 0 && ufo.z < (fState == 2 || ufo.wing ? 62.0f : 32.0f)) {
 				float x, y;
 				UfoPlace(ufo, x, y);
 				const float t = std::max(0.2f, ufo.z / (fSpeed + 22.0f));
 				const float tx = fShipX + fVx * t * 0.5f, ty = fShipY + fVy * t * 0.5f;
 				Shot shot = { x, y, ufo.z, (tx - x) / t, (ty - y) / t };
 				fShots.push_back(shot);
-				ufo.fireWait = std::max(0.9f, 2.2f - fScore * 0.02f) + Random() * 0.8f + (fState == 2 ? 1.2f : 0.0f);
+				ufo.fireWait = std::max(0.9f, 2.2f - fScore * 0.02f) + Random() * 0.8f + (fState == 2 ? 1.8f : 0.0f) + (ufo.wing ? 0.2f : 0.0f);
 			}
 		}
 		for (size_t i = 0; i < fUfos.size();) {
@@ -786,14 +1394,21 @@ private:
 		}
 		for (size_t i = 0; i < fShots.size();) {
 			Shot& shot = fShots[i];
-			shot.z -= (fSpeed + 22.0f) * dt;
+			const float before = shot.z;
+			shot.z += (shot.rear ? shot.vz : -(fSpeed + 22.0f)) * dt;
 			shot.x += shot.vx * dt;
 			shot.y += shot.vy * dt;
-			bool gone = false;
-			if (shot.z <= 0) {
+			const bool passes = shot.rear ? before < fShipZ && shot.z >= fShipZ : before > fShipZ && shot.z <= fShipZ;
+			bool gone = shot.rear ? shot.z > 24.0f : shot.z < fShipZ - 1.4f;
+			if (passes && !fCrashed && hypotf(shot.x - fShipX, shot.y - fShipY) < 0.3f) {
 				gone = true;
-				if (hypotf(shot.x - fShipX, shot.y - fShipY) < 0.3f)
-					Hurt();
+				if (fGrace <= 0) {
+					// it bursts on the ship
+					Boom boom = { (shot.x - fShipX) * 0.5f, (shot.y - fShipY) * 0.5f, 0.02f, 0.0f, 0.75f };
+					boom.onShip = true;
+					fBooms.push_back(boom);
+				}
+				Hurt();
 			}
 			if (gone)
 				fShots.erase(fShots.begin() + i);
@@ -802,11 +1417,321 @@ private:
 		}
 	}
 
+	// ---- the big UFO of the open space and its captive ----
+	void LoadDoodles()
+	{
+		for (int i = 0; i < kDoodles; i++) {
+			for (int f = 0; f < kDoodleFrames; f++) {
+				BString file("/boot/system/data/AnimatedWallpapers/Clouds and Animals/");
+				file << kDoodleFolder[i] << "/0" << (int32)(f + 1) << ".png";
+				fDoodle[i][f] = BTranslationUtils::GetBitmapFile(file.String());
+			}
+		}
+	}
+
+	bool HasMain() const
+	{
+		for (size_t i = 0; i < fUfos.size(); i++) {
+			if (fUfos[i].boss)
+				return true;
+		}
+		return false;
+	}
+
+	// The big UFO with a captive in its beam. Where: 0 the open space (it can be hit), 1 the tube, 2 among the mountains (in both
+	// of these it slips out of the way of every laser). The same captive is held until it is set free.
+	void SpawnMain(int where)
+	{
+		if (fHeld < 0) {
+			// another captive than the last one
+			int pick = rand() % kDoodles;
+			for (int tries = 0; tries < kDoodles && (pick == fLastDoodle || fDoodle[pick][0] == NULL); tries++)
+				pick = (pick + 1) % kDoodles;
+			if (fDoodle[pick][0] == NULL)
+				return;
+			fHeld = fLastDoodle = pick;
+		}
+		Ufo ufo;
+		ufo.z = kFarPlane * (where == 1 ? 0.8f : 0.9f);
+		ufo.ox = 0;
+		ufo.oy = where == 0 ? -2.3f : where == 1 ? -1.1f : -3.0f;
+		ufo.phase = Random() * 6.28f;
+		ufo.fireWait = 1e9f;
+		ufo.flash = 0;
+		ufo.hp = 8;
+		ufo.zig = 0;
+		ufo.zigWait = 1e9f;
+		ufo.hold = where == 0 ? 15.0f : where == 1 ? 47.0f : 57.0f;
+		ufo.size = where == 0 ? 2.8f : where == 1 ? 1.45f : 2.2f;
+		ufo.boss = true;
+		ufo.elusive = where != 0;
+		ufo.doodle = fHeld;
+		fUfos.push_back(ufo);
+		char text[96];
+		if (where == 0)
+			snprintf(text, sizeof(text), "%s needs saving now!", kDoodleName[fHeld]);
+		else
+			snprintf(text, sizeof(text), "%s is captured! Don't shoot %s", kDoodleName[fHeld], kDoodleName[fHeld]);
+		text[0] = toupper(text[0]);
+		Say(text);
+	}
+
+	// In the tube, now and then: the captive's UFO ahead, and a wingman that shoots for it.
+	void MoveTubePair(float dt)
+	{
+		if (fPairTime > 0) {
+			fPairTime += dt;
+			if (fPairTime > kPairTime || fState != 0 || fRear != 0 || !HasMain()) {
+				for (size_t i = 0; i < fUfos.size(); i++) {
+					if (fUfos[i].boss || fUfos[i].wing)
+						fUfos[i].leaving = true;
+				}
+				fPairTime = 0;
+				fNextPair = 12.0f + Random() * 10.0f;
+			} else
+				KeepWingman(1, dt);
+			return;
+		}
+		if (fState != 0 || fRear != 0)
+			return;
+		fNextPair -= dt;
+		if (fNextPair > 0 || HasMain() || fRescue.active)
+			return;
+		for (size_t i = 0; i < fUfos.size(); i++)
+			fUfos[i].leaving = true;
+		SpawnMain(1);
+		if (!HasMain())
+			return;
+		SpawnWingman(1);
+		fPairTime = 0.01f;
+	}
+
+	// A wingman shot down is followed by another a little later.
+	void KeepWingman(int where, float dt)
+	{
+		bool there = false;
+		for (size_t i = 0; i < fUfos.size(); i++)
+			there |= fUfos[i].wing && !fUfos[i].leaving;
+		fWingWait = there ? 0 : fWingWait + dt;
+		if (fWingWait > 3.5f) {
+			SpawnWingman(where);
+			fWingWait = 0;
+		}
+	}
+
+	// The one that flies beside the captive's UFO and shoots for it (where: 1 the tube, 2 the mountains).
+	void SpawnWingman(int where)
+	{
+		Ufo ufo;
+		ufo.z = kFarPlane * 0.97f;
+		ufo.ox = where == 1 ? 0.9f : 3.0f;
+		ufo.oy = where == 1 ? 0.1f : -1.2f;
+		ufo.phase = Random() * 6.28f;
+		ufo.fireWait = 4.0f;
+		ufo.flash = 0;
+		ufo.hp = 4;
+		ufo.zig = 0;
+		ufo.zigWait = 3.0f;
+		ufo.hold = where == 1 ? 43.0f : 52.0f;
+		ufo.size = where == 1 ? 0.95f : 1.4f;
+		ufo.wing = true;
+		fUfos.push_back(ufo);
+	}
+
+	// A laser on its way to the elusive one: it slips aside, away from it.
+	void Dodge(Ufo& ufo, float dt)
+	{
+		float x, y;
+		UfoPlace(ufo, x, y);
+		const float room = 0.55f * ufo.size;
+		bool threatened = false;
+		for (size_t i = 0; i < fBolts.size() && !threatened; i++) {
+			const Bolt& bolt = fBolts[i];
+			if (bolt.z > ufo.z + 1.0f || ufo.z - bolt.z > 22.0f || fabsf(bolt.x - x) > room + 0.2f || fabsf(bolt.y - y) > room)
+				continue;
+			threatened = true;
+			const float away = fabsf(x - bolt.x) > 0.05f ? (x > bolt.x ? 1.0f : -1.0f) : (sinf(ufo.phase * 3.0f) > 0 ? 1.0f : -1.0f);
+			ufo.toX = Clamp(ufo.dodgeX + away * (room + 0.45f), -2.4f, 2.4f);
+			ufo.toY = 0;       // (sideways only: slipping upward would lift the captive into a shot aimed at the UFO)
+		}
+		if (!threatened) {
+			ufo.toX *= expf(-0.8f * dt);
+			ufo.toY *= expf(-0.8f * dt);
+		}
+		const float ease = std::min(1.0f, dt * 8.0f);
+		ufo.dodgeX += (ufo.toX - ufo.dodgeX) * ease;
+		ufo.dodgeY += (ufo.toY - ufo.dodgeY) * ease;
+	}
+
+	// A laser struck the captive: it is hurt, and that ends the game.
+	void CaptiveHurt(const Ufo& big, float x, float y)
+	{
+		Boom boom = { x, y, big.z, 0.0f, 1.4f };
+		fBooms.push_back(boom);
+		char text[96];
+		snprintf(text, sizeof(text), "%s was hurt!", kDoodleName[big.doodle]);
+		text[0] = toupper(text[0]);
+		Say(text);
+		fCrashed = true;
+		fCaptiveLost = true;       // (the ship itself is whole: it does not blow up)
+		fCrashTime = 0;
+		fSpeed = 0;
+	}
+
+	// The big one is shot down: its captive is free and zooms to the ship.
+	void SetFree(const Ufo& ufo, float x, float y)
+	{
+		float sx, sy;
+		if (!Project(x, y + kBeamDrop, ufo.z, sx, sy))
+			return;
+		fRescue.active = true;
+		fRescue.t = 0;
+		fRescue.x = sx;
+		fRescue.y = sy;
+		fRescue.size = fFocal / (ufo.z + fCam) * kCaptiveTall;
+		fRescue.doodle = ufo.doodle;
+		fHeld = -1;
+		char text[96];
+		snprintf(text, sizeof(text), "%s is free!", kDoodleName[ufo.doodle]);
+		text[0] = toupper(text[0]);
+		Say(text);
+	}
+
+	// ---- the attack from behind ----
+	// Up and down move the ship farther and nearer (not its height) while there are attackers behind.
+	bool DepthSteering() const
+	{
+		return (fRear == 1 && fRearTime > 3.0f) || fRear == 2 || (fRear == 3 && fRearTime < 3.5f);
+	}
+
+	void MoveRear(float dt)
+	{
+		switch (fRear) {
+			case 0:
+				if (fState != 0)
+					break;
+				fNextRear -= dt;
+				if (fNextRear <= 0 && RadiusAt(fTravelled) >= kTubeBase - 0.01f) {
+					fRear = 1;
+					fRearTime = 0;
+					for (size_t i = 0; i < fUfos.size(); i++)
+						fUfos[i].leaving = true;
+				}
+				break;
+			case 1:
+				fRearTime += dt;
+				if (fRearTime >= kRearWarning) {
+					fRear = 2;
+					fRearTime = 0;
+					fRearX = fShipX;
+					fWalls.clear();
+					fSpikes.clear();
+					for (int i = 0; i < 4; i++) {
+						Ufo ufo;
+						ufo.rear = true;
+						ufo.z = -7.2f - i * 0.5f;
+						ufo.ox = ((i % 2) == 0 ? -1.0f : 1.0f) * (0.75f + (i / 2) * 0.75f);
+						ufo.oy = (i / 2) * 0.3f;
+						ufo.phase = Random() * 6.28f;
+						ufo.fireWait = 2.0f + i * 0.55f;
+						ufo.flash = 0;
+						ufo.hp = 3;
+						ufo.zig = 0;
+						ufo.zigWait = 1e9f;
+						ufo.hold = -4.3f + (i % 2) * 0.5f + (i / 2) * 0.7f;
+						ufo.size = 0.4f;
+						fUfos.push_back(ufo);
+					}
+				}
+				break;
+			case 2:
+				fRearTime += dt;
+				fRearX += (fShipX - fRearX) * std::min(1.0f, dt * 0.8f);
+				if (fRearTime >= kRearTime) {
+					fRear = 3;
+					fRearTime = 0;
+					for (size_t i = 0; i < fUfos.size(); i++) {
+						if (fUfos[i].rear)
+							fUfos[i].leaving = true;
+					}
+					Say("UFOs are leaving, that was close!");
+				}
+				break;
+			case 3: {
+				fRearTime += dt;
+				bool left = false;
+				for (size_t i = 0; i < fUfos.size(); i++)
+					left |= fUfos[i].rear;
+				if ((!left && fRearTime > 3.6f) || fRearTime > 6.0f) {
+					for (size_t i = 0; i < fUfos.size();) {
+						if (fUfos[i].rear) fUfos.erase(fUfos.begin() + i); else i++;
+					}
+					fRear = 0;
+					fNextRear = 80.0f + Random() * 70.0f;
+					fNextWall = 40.0f;
+					fNextUfo = 8.0f;
+				}
+				break;
+			}
+		}
+	}
+
+	// One behind the ship: it closes in, weaves, and shoots at where the ship is.
+	void MoveRearUfo(Ufo& ufo, float dt)
+	{
+		ufo.z += (ufo.hold + sinf(ufo.phase * 0.8f) * 0.35f - ufo.z) * std::min(1.0f, dt * 1.1f);
+		ufo.fireWait -= dt;
+		if (ufo.fireWait > 0 || fabsf(ufo.z - ufo.hold) > 0.8f || fRearTime > kRearTime - 1.0f)
+			return;
+		float x, y;
+		UfoPlace(ufo, x, y);
+		const float speed = 5.5f, t = std::max(0.25f, (fShipZ - ufo.z) / speed);
+		Shot shot = { x, y, ufo.z, (fShipX - x) / t, (fShipY - y) / t };
+		shot.rear = true;
+		shot.vz = speed;
+		fShots.push_back(shot);
+		ufo.fireWait = 2.6f + Random() * 2.0f;
+	}
+
+	// ---- the smoke of a damaged ship ----
+	void MoveSmoke(float dt)
+	{
+		for (size_t i = 0; i < fPuffs.size();) {
+			Puff& puff = fPuffs[i];
+			puff.t += dt;
+			puff.x += puff.vx * dt;
+			puff.y += puff.vy * dt;
+			if (puff.t > 1.25f) fPuffs.erase(fPuffs.begin() + i); else i++;
+		}
+		const int damage = Damage();
+		if (damage <= 0 || fCrashed || fShipSize <= 0)
+			return;
+		static const float rate[4] = { 0, 8.0f, 17.0f, 28.0f };
+		static const float spot[3][2] = { { -0.62f, 0.25f }, { 0.52f, 0.24f }, { 0.04f, 0.06f } };
+		fSmokeWait -= dt;
+		while (fSmokeWait <= 0) {
+			fSmokeWait += 1.0f / rate[damage];
+			const int from = rand() % damage;
+			float dx = fShipSX - fCenterX, dy = fShipSY - fCenterY;
+			const float length = hypotf(dx, dy);
+			if (length > 1) { dx /= length; dy /= length; } else { dx = 0; dy = 1; }
+			Puff puff = { fShipSX + spot[from][0] * fShipSize * 0.5f, fShipSY + spot[from][1] * fShipSize * 0.5f,
+				dx * 110.0f + (Random() - 0.5f) * 55.0f, dy * 80.0f + 45.0f + (Random() - 0.5f) * 55.0f, 0, damage > 1 && Random() < 0.5f,
+				Random() * 6.28318f, (Random() - 0.5f) * 3.0f, rand() % NovaArt::kShapes };
+			fPuffs.push_back(puff);
+		}
+	}
+
+	int Damage() const
+	{
+		return fShield >= 3 ? 0 : 3 - std::max(0, (int)fShield);
+	}
+
 	// ---- seeing it ----
 	// Where a point of the world is on the screen (false: behind the camera).
 	bool Project(float x, float y, float z, float& sx, float& sy) const
 	{
-		const float depth = z + kCameraBack;
+		const float depth = z + fCam;
 		if (depth < 0.3f)
 			return false;
 		sx = fCenterX + x / depth * fFocal;
@@ -821,8 +1746,8 @@ private:
 		if (!Project(x1, y1, z1, ax, ay) || !Project(x2, y2, z2, bx, by))
 			return;
 		// (further away is fainter)
-		const float depth = std::max(z1, z2) + kCameraBack;
-		const float fade = Clamp(1.0f - depth / (kFarPlane + kCameraBack), 0.0f, 1.0f);
+		const float depth = std::max(z1, z2) + fCam;
+		const float fade = Clamp(1.0f - depth / (kFarPlane + fCam), 0.0f, 1.0f);
 		const float alpha = color.alpha * fade * fade * 1.4f;
 		if (alpha < 4)
 			return;
@@ -851,7 +1776,12 @@ private:
 		if (fFrame == NULL || fDrawer == NULL || !fFrame->Lock())
 			return;
 		fDrawer->SetDrawingMode(B_OP_COPY);
-		if (fBackdrop != NULL) {
+		if (Mountains()) {
+			fDrawer->Sync();
+			DrawSky();
+			DrawSkyStars();
+			DrawTerrain();
+		} else if (fBackdrop != NULL) {
 			const int level = fLevels != NULL ? (int)(fOpenness * (kLevels - 1) + 0.5f) : 0;
 			fDrawer->DrawBitmap(level > 0 ? fLevels[level] : fBackdrop, B_ORIGIN);
 		}
@@ -869,13 +1799,33 @@ private:
 			DrawWall(fWalls[i]);
 		Flush(fThin, 1.6f);
 		Flush(fThick, 2.6f);
+		if (fScene == 1)
+			DrawPortals();
 		DrawSpikes();
 		Flush(fThick, 2.6f);
-		DrawUfos();
-		DrawBolts();
-		DrawBooms();
+		// what is farther than the ship, then the ship, then what is nearer (behind it)
+		DrawUfos(false);
 		Flush(fThin, 3.0f);
+		fDrawer->Sync();       // (the lasers and bursts are light added to the frame)
+		DrawBolts();
+		DrawShots(false);
+		DrawBooms(false);
 		DrawShip();
+		fDrawer->Sync();
+		DrawBooms(true);
+		fDrawer->SetDrawingMode(B_OP_ALPHA);
+		fDrawer->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+		DrawSmoke();
+		DrawUfos(true);
+		fDrawer->Sync();
+		DrawShots(true);
+		fDrawer->SetDrawingMode(B_OP_ALPHA);
+		fDrawer->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+		DrawRescue();
+		if (fEnter > 0) {
+			fDrawer->SetHighColor(0, 0, 0, (uint8)(255 * Clamp(fEnter / 0.9f, 0.0f, 1.0f)));
+			fDrawer->FillRect(fFrame->Bounds());
+		}
 		DrawHud();
 
 		fDrawer->Sync();
@@ -889,11 +1839,11 @@ private:
 		const rgb_color cyan = { 70, 220, 255, 150 };
 		const rgb_color violet = { 190, 90, 255, 120 };
 		const rgb_color amber = { 255, 170, 60, 170 };
-		const float first = -fScroll;
+		const float first = -fScroll - 6.0f;
 		float lastX[kRingSides], lastY[kRingSides];
 		bool have = false;
 		for (float z = first; z < kFarPlane; z += 2.0f) {
-			if (z < -2.5f)
+			if (z < -(fCam - 0.9f))
 				continue;
 			const float u = fTravelled + z;
 			if (IsOpen(u)) {
@@ -930,7 +1880,8 @@ private:
 			return;
 		const float tube = std::min(RadiusAt(fTravelled), kTubeBase);
 		const float r = tube * fFocal / kCameraBack * (1.0f + 3.6f * Smooth(fOpenness));
-		if (r > fWidth * 1.6f)
+		// (once the round takes in all four corners there is nothing left to black out, and drawing it would still cost much)
+		if (r >= hypotf(std::max(cx, fWidth - cx), std::max(cy, fHeight - cy)))
 			return;
 		const int sides = 96;
 		const float margin = 60.0f;
@@ -950,6 +1901,364 @@ private:
 		fDrawer->SetDrawingMode(B_OP_COPY);
 		fDrawer->SetHighColor(0, 0, 0);
 		fDrawer->FillPolygon(points, n);
+		DrawNight(cx, cy, r);
+	}
+
+	// ---- the mountains ----
+	bool Mountains() const
+	{
+		return fScene == 1 && fOpenness > 0.12f;
+	}
+
+	static float Rough(float x, float y)
+	{
+		const int ix = (int)floorf(x), iy = (int)floorf(y);
+		float fx = x - ix, fy = y - iy;
+		fx = fx * fx * (3 - 2 * fx);
+		fy = fy * fy * (3 - 2 * fy);
+		float v[4];
+		for (int i = 0; i < 4; i++) {
+			uint32 h = (uint32)(ix + (i & 1)) * 374761393u + (uint32)(iy + (i >> 1)) * 668265263u + 1013u;
+			h = (h ^ (h >> 13)) * 1274126177u;
+			v[i] = ((h ^ (h >> 16)) & 0xffff) / 65535.0f;
+		}
+		return v[0] + (v[1] - v[0]) * fx + (v[2] - v[0]) * fy + (v[0] - v[1] - v[2] + v[3]) * fx * fy;
+	}
+
+	// How high the land is (above the valley floor) across (x) and along the way (u): a valley to fly in, peaks at its sides.
+	static float Land(float x, float u)
+	{
+		const float side = Clamp((fabsf(x + 2.5f * sinf(u * 0.045f)) - 3.0f) / 10.0f, 0.0f, 1.0f);
+		const float ridge = 1.0f - fabsf(2.0f * Rough(x * 0.13f + 11.0f, u * 0.085f) - 1.0f);
+		return side * (1.2f + 7.6f * ridge * ridge * (0.45f + 0.75f * Rough(x * 0.045f, u * 0.03f + 7.0f)))
+			+ 0.55f * Rough(x * 0.55f, u * 0.5f) + side * 0.8f * Rough(x * 0.37f + 3.0f, u * 0.29f);
+	}
+
+	// A flat triangle written into the frame (hundreds of them: far too many to ask of the screen's server one by one).
+	void Triangle(BPoint a, BPoint b, BPoint c, rgb_color color)
+	{
+		if (b.y < a.y) std::swap(a, b);
+		if (c.y < a.y) std::swap(a, c);
+		if (c.y < b.y) std::swap(b, c);
+		if (c.y - a.y < 0.01f)
+			return;
+		const uint32 pixel = 0xff000000u | ((uint32)color.red << 16) | ((uint32)color.green << 8) | color.blue;
+		uint8* bits = (uint8*)fFrame->Bits();
+		const int32 row = fFrame->BytesPerRow();
+		const int top = std::max(0, (int)ceilf(a.y - 0.5f)), bottom = std::min(fHeight - 1, (int)floorf(c.y - 0.5f));
+		for (int y = top; y <= bottom; y++) {
+			const float at = y + 0.5f;
+			float x0 = a.x + (c.x - a.x) * (at - a.y) / (c.y - a.y);
+			float x1 = at < b.y ? a.x + (b.x - a.x) * (at - a.y) / std::max(0.01f, b.y - a.y)
+				: b.x + (c.x - b.x) * (at - b.y) / std::max(0.01f, c.y - b.y);
+			if (x1 < x0) std::swap(x0, x1);
+			const int from = std::max(0, (int)floorf(x0)), to = std::min(fWidth - 1, (int)ceilf(x1));
+			uint32* out = (uint32*)(bits + y * row) + from;
+			if (to >= from)
+				std::fill_n(out, to - from + 1, pixel);
+		}
+	}
+
+	static rgb_color Blend(rgb_color a, rgb_color b, float k)
+	{
+		return make_color((uint8)(a.red + (b.red - a.red) * k), (uint8)(a.green + (b.green - a.green) * k),
+			(uint8)(a.blue + (b.blue - a.blue) * k));
+	}
+
+	static rgb_color Haze() { return make_color(176, 112, 128); }
+
+	// The sky of dusk, a low sun and a far range of mountains, made once (its stars are drawn each frame).
+	void MakeSky()
+	{
+		fSky = new BBitmap(BRect(0, 0, fWidth - 1, fHeight - 1), B_RGB32);
+		const float horizon = fHeight / 2.0f;
+		for (int y = 0; y < fHeight; y++) {
+			rgb_color color;
+			if (y < horizon) {
+				const float k = y / horizon;
+				color = k < 0.6f ? Blend(make_color(10, 14, 44), make_color(70, 46, 108), k / 0.6f)
+					: Blend(make_color(70, 46, 108), make_color(252, 158, 96), powf((k - 0.6f) / 0.4f, 1.5f));
+			} else
+				color = Blend(Haze(), make_color(26, 18, 34), Clamp((y - horizon) / (horizon * 0.35f), 0.0f, 1.0f));
+			uint32* out = (uint32*)((uint8*)fSky->Bits() + y * fSky->BytesPerRow());
+			for (int x = 0; x < fWidth; x++)
+				out[x] = 0xff000000u | ((uint32)color.red << 16) | ((uint32)color.green << 8) | color.blue;
+		}
+		fArt.Glow(fSky, fWidth * 0.7f, horizon - fHeight * 0.1f, fHeight * 0.3f, make_color(255, 140, 80), 0.75f);
+		fArt.Glow(fSky, fWidth * 0.7f, horizon - fHeight * 0.1f, fHeight * 0.075f, make_color(255, 236, 190), 1.0f);
+		fArt.Glow(fSky, fWidth * 0.7f, horizon - fHeight * 0.1f, fHeight * 0.05f, make_color(255, 240, 200), 1.0f);
+		// two far ranges
+		for (int range = 0; range < 2; range++) {
+			const rgb_color color = range == 0 ? make_color(142, 86, 126) : make_color(112, 70, 106);
+			for (int x = 0; x < fWidth; x++) {
+				const float ridge = 1.0f - fabsf(2.0f * Rough(x * 0.008f + range * 31.0f, 3.0f + range) - 1.0f);
+				const float high = fHeight * (0.015f + (range == 0 ? 0.1f : 0.06f) * ridge * ridge + 0.014f * Rough(x * 0.05f, range * 9.0f));
+				for (int y = (int)(horizon - high); y < (int)horizon + 14; y++)
+					*((uint32*)((uint8*)fSky->Bits() + y * fSky->BytesPerRow()) + x)
+						= 0xff000000u | ((uint32)color.red << 16) | ((uint32)color.green << 8) | color.blue;
+			}
+		}
+	}
+
+	void DrawSky()
+	{
+		if (fSky == NULL)
+			MakeSky();
+		memcpy(fFrame->Bits(), fSky->Bits(), std::min(fFrame->BitsLength(), fSky->BitsLength()));
+	}
+
+	// The stars over the mountains, in depth like those round the tube: they come on from the far end of the valley, rise over us,
+	// the near ones faster and drawn out, and shift against the ship's moves and the bends of the way. They fade toward the horizon.
+	void DrawSkyStars()
+	{
+		const float horizon = fHeight / 2.0f, reach = hypotf(fWidth, fHeight) * 0.5f, lowest = horizon - fHeight * 0.1f;
+		const float bendX = CenterX(fTravelled + 34.0f) - CenterX(fTravelled);
+		const float shiftX = -(fShipX * 30.0f + bendX * 60.0f), shiftY = -(fShipY * 18.0f);
+		for (int i = 0; i < kNightStars; i += 2) {
+			const Night& star = fNight[i];
+			const float c = cosf(star.angle) * reach, sn = -fabsf(sinf(star.angle)) * reach;
+			const float x = fCenterX + c * star.dist + shiftX * star.depth, y = horizon + sn * star.dist + shiftY * star.depth;
+			if (y > lowest || y < -20 || x < -20 || x > fWidth + 20)
+				continue;
+			const float twinkle = 0.8f + 0.2f * sinf(fSinceStart * (1.2f + star.kind * 0.27f) + star.phase);
+			const float high = Clamp((lowest - y) / (fHeight * 0.22f), 0.0f, 1.0f);
+			const float light = (40.0f + 190.0f * std::max(star.bright, star.depth * 0.7f)) * twinkle * high;
+			const int red = star.kind == 0 ? 160 : star.kind == 1 ? 255 : 225;
+			const int green = star.kind == 0 ? 195 : star.kind == 1 ? 215 : 228;
+			const int blue = star.kind == 1 ? 170 : 255;
+			const bool big = star.depth > 0.66f;
+			LightLine(x, y, x, y, red, green, blue, light * 0.6f, light * 0.6f, big);
+			const float drawn = fSpeed * 0.0042f * star.depth * (0.25f + star.dist) * (star.depth > 0.45f ? 0.13f : 0.05f);
+			if (drawn * reach > 1.5f)
+				LightLine(x, y, x - c * drawn, y - sn * drawn, red, green, blue, light * 0.55f, 0, false);
+			if (star.bright > 0.86f && star.depth > 0.5f) {
+				LightLine(x - 5, y, x + 6, y, red, green, blue, light * 0.3f, light * 0.3f, false);
+				LightLine(x, y - 5, x, y + 6, red, green, blue, light * 0.3f, light * 0.3f, false);
+			}
+		}
+	}
+
+	// The land below, in flat triangles lit from the side of the sun, hazier the farther: the farthest row first.
+	void DrawTerrain()
+	{
+		enum { kColumns = 37 };
+		const float step = 2.4f, across = 2.5f;
+		const int rows = (int)(kFarPlane / step) + 2;
+		const float first = floorf(fTravelled / step) * step;
+		BPoint at[2][kColumns];
+		float high[2][kColumns], wide[2][kColumns], deep[2] = { 0, 0 };
+		bool have = false;
+		int now = 0;
+		for (int r = rows; r >= -1; r--) {
+			const float u = first + r * step, z = u - fTravelled;
+			if (z + fCam < 1.0f)
+				break;
+			deep[now] = z;
+			for (int i = 0; i < kColumns; i++) {
+				// (the corners do not stand in straight lines: no crease runs straight along the way)
+				const float x = (i - kColumns / 2) * across + (Rough(i * 7.31f, u * 0.83f) - 0.5f) * 2.1f;
+				wide[now][i] = x;
+				high[now][i] = Land(x, u);
+				float sx = 0, sy = 0;
+				Project(x, kGround - high[now][i], z, sx, sy);
+				at[now][i] = BPoint(sx, sy);
+			}
+			if (have) {
+				const int far = 1 - now;
+				const float fog = Clamp((z - 12.0f) / (kFarPlane - 12.0f), 0.0f, 1.0f);
+				for (int i = 0; i + 1 < kColumns; i++) {
+					// (each square of the ground is two triangles)
+					const int corner[2][3][2] = { { { far, i }, { far, i + 1 }, { now, i } }, { { far, i + 1 }, { now, i + 1 }, { now, i } } };
+					for (int t = 0; t < 2; t++) {
+						float px[3], py[3], pz[3];
+						BPoint on[3];
+						for (int k = 0; k < 3; k++) {
+							const int line = corner[t][k][0], col = corner[t][k][1];
+							px[k] = wide[line][col];
+							py[k] = high[line][col];
+							pz[k] = deep[line];
+							on[k] = at[line][col];
+						}
+						if ((on[0].x < 0 && on[1].x < 0 && on[2].x < 0) || (on[0].x > fWidth && on[1].x > fWidth && on[2].x > fWidth))
+							continue;
+						const float ax = px[1] - px[0], ay = py[1] - py[0], az = pz[1] - pz[0];
+						const float bx = px[2] - px[0], by = py[2] - py[0], bz = pz[2] - pz[0];
+						float nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+						if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; }
+						const float length = std::max(0.001f, sqrtf(nx * nx + ny * ny + nz * nz));
+						// (the sun: low, to the right and ahead)
+						const float light = Clamp((nx * 0.72f + ny * 0.55f + nz * 0.18f) / length, 0.0f, 1.0f);
+						const float tall = (py[0] + py[1] + py[2]) / 3.0f;
+						rgb_color ground = tall > 5.4f ? make_color(236, 232, 245) : tall > 2.3f ? make_color(122, 96, 112)
+							: tall > 0.9f ? make_color(84, 82, 78) : make_color(46, 82, 66);
+						const float lit = 0.28f + 0.95f * light;
+						ground = make_color((uint8)std::min(255.0f, ground.red * lit * 1.08f), (uint8)std::min(255.0f, ground.green * lit),
+							(uint8)std::min(255.0f, ground.blue * (lit * 0.9f + 0.12f)));
+						Triangle(on[0], on[1], on[2], Blend(ground, Haze(), fog * fog * 0.92f + fog * 0.08f));
+					}
+				}
+			}
+			have = true;
+			now = 1 - now;
+		}
+	}
+
+	// The mountain with the mouth of the new tunnel in it, to fly into.
+	void DrawPortals()
+	{
+		for (size_t w = 0; w < fWalls.size(); w++) {
+			const Wall& wall = fWalls[w];
+			if (!wall.gate || wall.z < -fCam + 1.2f)
+				continue;
+			enum { kRound = 44, kAcross = 33, kUp = 14 };
+			const float u = fTravelled + wall.z, mx = CenterX(u), my = CenterY(u);
+			const float mouthHigh = kGround - my;
+			BPoint on[kUp][kAcross];
+			float wx[kUp][kAcross], height[kUp][kAcross], deep[kUp][kAcross];
+			bool inside[kUp][kAcross];
+			for (int c = 0; c < kAcross; c++) {
+				const float dx = (c - kAcross / 2) * 1.12f;
+				// its outline: a great summit, a lower peak to each side, and many small teeth
+				const float summit = 16.5f * powf(std::max(0.0f, 1.0f - fabsf(dx + 1.6f) / 16.5f), 1.15f);
+				const float right = 12.0f * powf(std::max(0.0f, 1.0f - fabsf(dx - 9.0f) / 10.0f), 1.1f);
+				const float left = 10.5f * powf(std::max(0.0f, 1.0f - fabsf(dx + 11.0f) / 9.0f), 1.1f);
+				const float top = std::max(summit, std::max(right, left)) + 2.4f * (Rough(c * 0.83f, 51.0f) - 0.4f) + 0.4f;
+				for (int row = 0; row < kUp; row++) {
+					const float k = row / (float)(kUp - 1);
+					const bool edge = row == 0 || row == kUp - 1;
+					float x = mx + dx + (Rough(c * 2.7f, row * 1.9f + 3.0f) - 0.5f) * 1.0f;
+					float h = std::max(0.0f, top) * k + (edge ? 0.0f : (Rough(c * 1.7f + 9.0f, row * 2.9f) - 0.5f) * 1.1f);
+					// ridges wander down its face, with valleys between them
+					const float ridge = 1.0f - fabsf(2.0f * Rough(x * 0.42f + h * 0.17f + 20.0f, h * 0.16f) - 1.0f);
+					const float fine = Rough(x * 1.05f - h * 0.35f + 60.0f, h * 0.55f);
+					float z = k * 6.5f - ridge * ridge * 4.2f * std::min(1.0f, k * 3.0f + 0.35f) - fine * 1.1f + 1.8f;
+					// round the mouth it comes to the mouth's own face; nothing of it lies within
+					const float ox = x - mx, oy = h - mouthHigh, from = hypotf(ox, oy);
+					inside[row][c] = from < kTubeBase * 1.02f;
+					if (inside[row][c] && from > 0.01f) {
+						x = mx + ox * kTubeBase / from;
+						h = std::max(0.0f, mouthHigh + oy * kTubeBase / from);
+					}
+					z *= Clamp((from - kTubeBase) / 3.2f, 0.0f, 1.0f);
+					wx[row][c] = x;
+					height[row][c] = h;
+					deep[row][c] = wall.z + z;
+					float sx = 0, sy = 0;
+					Project(x, kGround + (row == 0 ? 0.5f : -h), std::max(-fCam + 1.0f, deep[row][c]), sx, sy);
+					on[row][c] = BPoint(sx, sy);
+				}
+			}
+			fDrawer->Sync();
+			const float fog = Clamp((wall.z - 18.0f) / 65.0f, 0.0f, 0.82f);
+			for (int row = kUp - 2; row >= 0; row--) {
+				// (from the sides inward, the nearer over the farther)
+				for (int n = 0; n < kAcross - 1; n++) {
+					const int c = (n % 2) == 0 ? n / 2 : kAcross - 2 - n / 2;
+					const int corner[2][3][2] = { { { row, c }, { row + 1, c }, { row + 1, c + 1 } }, { { row, c }, { row + 1, c + 1 }, { row, c + 1 } } };
+					for (int t = 0; t < 2; t++) {
+						float px[3], py[3], pz[3];
+						BPoint point[3];
+						int within = 0;
+						for (int v = 0; v < 3; v++) {
+							const int r = corner[t][v][0], col = corner[t][v][1];
+							px[v] = wx[r][col];
+							py[v] = height[r][col];
+							pz[v] = deep[r][col];
+							point[v] = on[r][col];
+							within += inside[r][col];
+						}
+						if (within == 3)
+							continue;
+						const float ax = px[1] - px[0], ay = py[1] - py[0], az = pz[1] - pz[0];
+						const float bx = px[2] - px[0], by = py[2] - py[0], bz = pz[2] - pz[0];
+						float nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+						if (nz > 0) { nx = -nx; ny = -ny; nz = -nz; }       // (the face we see)
+						const float length = std::max(0.001f, sqrtf(nx * nx + ny * ny + nz * nz));
+						const float sun = Clamp((nx * 0.76f + ny * 0.52f - nz * 0.4f) / length, 0.0f, 1.0f);
+						const float light = 0.27f + 0.95f * sun + 0.1f * Rough(c * 3.1f + t * 11.0f, row * 7.7f);
+						const float tall = (py[0] + py[1] + py[2]) / 3.0f;
+						const rgb_color base = tall > 9.6f + 3.0f * Rough(c * 0.9f, row * 2.0f) ? make_color(236, 232, 245)
+							: tall < 1.1f ? make_color(78, 80, 76) : make_color(124, 96, 112);
+						const rgb_color color = Blend(make_color((uint8)std::min(255.0f, base.red * light * 1.06f),
+							(uint8)std::min(255.0f, base.green * light), (uint8)std::min(255.0f, base.blue * (light * 0.9f + 0.1f))), Haze(), fog);
+						Triangle(point[0], point[1], point[2], color);
+					}
+				}
+			}
+			BPoint rim[kRound];
+			for (int i = 0; i < kRound; i++) {
+				const float a = i * 6.28318f / kRound;
+				float sx = 0, sy = 0;
+				Project(mx + cosf(a) * kTubeBase, my + sinf(a) * kTubeBase, wall.z, sx, sy);
+				rim[i] = BPoint(sx, sy);
+			}
+			// the dark of the tunnel, and the glow of its mouth
+			for (int i = 0; i < kRound; i++) {
+				float cx = 0, cy = 0;
+				Project(mx, my, wall.z, cx, cy);
+				Triangle(BPoint(cx, cy), rim[i], rim[(i + 1) % kRound], make_color(8, 6, 16));
+			}
+			const float beat = 0.75f + 0.25f * sinf(fSinceStart * 7.0f);
+			fDrawer->SetDrawingMode(B_OP_ALPHA);
+			fDrawer->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+			for (int ring = 0; ring < 5; ring++) {
+				// (the grid of the tunnel within, running into the dark)
+				const float depth = wall.z + ring * 2.6f - fmodf(fSinceStart * 5.0f, 2.6f) + 2.6f;
+				float cx, cy, ex, ey;
+				if (!Project(mx, my, wall.z, cx, cy) || !Project(mx + kTubeBase, my, wall.z, ex, ey))
+					continue;
+				const float shrink = (wall.z + fCam) / (depth + fCam), radius = (ex - cx) * shrink;
+				fDrawer->SetPenSize(1.5f);
+				fDrawer->SetHighColor(150, 110, 255, (uint8)(170 - ring * 28));
+				fDrawer->StrokeEllipse(BPoint(cx, cy), radius, radius);
+			}
+			BPoint mouth[kRound];
+			for (int i = 0; i < kRound; i++)
+				mouth[i] = rim[i];
+			fDrawer->SetPenSize(5.0f);
+			fDrawer->SetHighColor(80, 235, 255, (uint8)(110 * beat));
+			fDrawer->StrokePolygon(mouth, kRound, true);
+			fDrawer->SetPenSize(2.0f);
+			fDrawer->SetHighColor(210, 255, 255, (uint8)(255 * beat));
+			fDrawer->StrokePolygon(mouth, kRound, true);
+		}
+	}
+
+	// The stars in the black round the tube, in depth (parallax): they come on with the flight, the near ones faster and drawn
+	// out into short streaks, and shift against the ship's moves and the bends of the tube.
+	void DrawNight(float cx, float cy, float r)
+	{
+		fDrawer->Sync();
+		const float least = (r + 3.0f) * (r + 3.0f);
+		const float reach = hypotf(fWidth, fHeight) * 0.5f;
+		const float bendX = CenterX(fTravelled + 34.0f) - CenterX(fTravelled), bendY = CenterY(fTravelled + 34.0f) - CenterY(fTravelled);
+		const float shiftX = -(fShipX * 34.0f + bendX * 70.0f), shiftY = -(fShipY * 28.0f + bendY * 60.0f);
+		for (int i = 0; i < kNightStars; i++) {
+			const Night& star = fNight[i];
+			const float c = cosf(star.angle) * reach, sn = sinf(star.angle) * reach;
+			const float x = fCenterX + c * star.dist + shiftX * star.depth, y = fCenterY + sn * star.dist + shiftY * star.depth;
+			if ((x - cx) * (x - cx) + (y - cy) * (y - cy) < least || x < -20 || y < -20 || x > fWidth + 20 || y > fHeight + 20)
+				continue;
+			const float twinkle = 0.8f + 0.2f * sinf(fSinceStart * (1.2f + star.kind * 0.27f) + star.phase);
+			const float born = Clamp((star.dist - 0.12f) * 5.0f, 0.0f, 1.0f);
+			const float light = (50.0f + 205.0f * std::max(star.bright, star.depth * 0.75f)) * twinkle * born;
+			const int red = star.kind == 0 ? 150 : star.kind == 1 ? 255 : 230;
+			const int green = star.kind == 0 ? 190 : star.kind == 1 ? 215 : 235;
+			const int blue = star.kind == 1 ? 160 : 255;
+			const bool big = star.depth > 0.62f;
+			LightLine(x, y, x, y, red, green, blue, light * 0.6f, light * 0.6f, big);
+			if (big)
+				LightLine(x, y + 1, x + 1, y + 1, red, green, blue, light * 0.8f, light * 0.8f, false);
+			// (the streak it leaves, as long as it goes in a moment: longer for the near ones and the faster we fly)
+			const float drawn = fSpeed * 0.0042f * star.depth * (0.25f + star.dist) * (star.depth > 0.45f ? 0.16f : 0.06f);
+			if (drawn * reach > 1.5f)
+				LightLine(x, y, x - c * drawn, y - sn * drawn, red, green, blue, light * 0.6f, 0, false);
+			if (star.bright > 0.86f && star.depth > 0.5f) {
+				LightLine(x - 6, y, x + 7, y, red, green, blue, light * 0.3f, light * 0.3f, false);
+				LightLine(x, y - 6, x, y + 7, red, green, blue, light * 0.3f, light * 0.3f, false);
+			}
+		}
+		fDrawer->SetDrawingMode(B_OP_COPY);
 	}
 
 	// Open space: stars rushing past, and supernovas far off.
@@ -957,39 +2266,166 @@ private:
 	{
 		if (fOpenness < 0.02f && fNovas.empty())
 			return;
-		fDrawer->SetPenSize(1.6f);
+		// the stars, the comets' trails and the supernovas are light added straight to the frame (hundreds of lines asked of the
+		// screen's server take longer than a whole frame may): what the view has drawn must be there first
+		fDrawer->Sync();
 		const float reach = fWidth * 0.62f;
-		for (int i = 0; i < 90; i++) {
+		for (int i = 0; i < 90 && fOpenness >= 0.02f && fScene == 0; i++) {
 			const Star& star = fStars[i];
 			const float d1 = star.dist, d2 = star.dist + 0.012f + star.dist * 0.07f;
-			const float c = cosf(star.angle), sn = sinf(star.angle);
-			fDrawer->SetHighColor(255, 255, 255, (uint8)(200 * fOpenness * Clamp(star.dist * 3.0f, 0.0f, 1.0f)));
-			fDrawer->StrokeLine(BPoint(fCenterX + c * d1 * reach, fCenterY + sn * d1 * reach * 0.8f),
-				BPoint(fCenterX + c * d2 * reach, fCenterY + sn * d2 * reach * 0.8f));
+			const float c = cosf(star.angle) * reach, sn = sinf(star.angle) * reach * 0.8f;
+			const float seen = fOpenness * Clamp(star.dist * 3.0f, 0.0f, 1.0f);
+			// the star's streak, and a thin line trailing back toward where it came from, fading out
+			LightLine(fCenterX + c * d1, fCenterY + sn * d1, fCenterX + c * d2, fCenterY + sn * d2, 255, 255, 255, 200 * seen, 200 * seen,
+				true);
+			const float back = std::max(0.0f, d1 - 0.03f - star.dist * 0.2f);
+			LightLine(fCenterX + c * d1, fCenterY + sn * d1, fCenterX + c * back, fCenterY + sn * back, 215, 230, 255, 110 * seen, 0,
+				false);
 		}
+		for (size_t i = 0; i < fComets.size(); i++)
+			DrawCometTrail(fComets[i]);
 		for (size_t i = 0; i < fNovas.size(); i++) {
 			const Nova& nova = fNovas[i];
 			float sx, sy;
 			if (!Project(nova.x, nova.y, nova.z, sx, sy))
 				continue;
-			const float scale = fFocal / (nova.z + kCameraBack);
-			const float r = nova.size * scale * (1.0f - expf(-nova.t * 2.5f));
-			const float a = 255.0f * Clamp(1.0f - (nova.t - 0.3f) / 2.9f, 0.0f, 1.0f);
-			fDrawer->SetHighColor(255, 150, 70, (uint8)(a * 0.22f));
-			fDrawer->FillEllipse(BPoint(sx, sy), r * 2.4f, r * 2.4f);
-			fDrawer->SetHighColor(255, 215, 150, (uint8)(a * 0.45f));
-			fDrawer->FillEllipse(BPoint(sx, sy), r * 1.2f, r * 1.2f);
-			if (nova.t < 1.4f) {
-				fDrawer->SetHighColor(255, 255, 255, (uint8)(a * 0.95f));
-				fDrawer->FillEllipse(BPoint(sx, sy), r * 0.5f, r * 0.5f);
+			const float t = nova.t;
+			const float full = nova.size * fFocal / (nova.z + fCam);
+			const float grow = 1.0f - expf(-t * 1.5f);
+			const float left = Clamp(1.0f - (t - 1.3f) / (kNovaLife - 1.3f), 0.0f, 1.0f);
+			const float shine = Clamp(t / 0.12f, 0.0f, 1.0f) * powf(left, 1.4f);
+			// the shell cools as it goes: white, then orange, rose and blue
+			const rgb_color shell = Cooling(t);
+			const rgb_color white = { 255, 246, 232, 255 }, warm = { 255, 170, 90, 255 }, blue = { 90, 130, 255, 255 };
+			// the flash, and the glow that stays at its heart
+			if (t < 1.8f)      // (after that it is too faint to see, and it is the largest of them)
+				fArt.Glow(fFrame, sx, sy, full * (0.8f + 2.2f * grow), warm, 0.55f * expf(-t * 1.3f));
+			fArt.Glow(fFrame, sx, sy, full * (0.35f + 0.7f * grow), white, expf(-t * 2.2f) + 0.18f * shine);
+			if (nova.photo >= 0) {
+				// ... and what is left of it: a real remnant, coming out of the light
+				const float seen = Clamp((t - 0.35f) / 0.9f, 0.0f, 1.0f) * powf(left, 0.9f);
+				fArt.Photo(fFrame, nova.photo, sx, sy, full * (0.5f + 1.35f * grow + 0.05f * t), nova.angle + nova.spin * t, seen);
+				fArt.Shell(fFrame, nova.shape, sx, sy, full * (0.4f + 2.3f * grow + 0.12f * t), nova.angle, shell, shine * 0.45f);
+			} else {
+				fArt.Shell(fFrame, nova.shape, sx, sy, full * (0.3f + 1.9f * grow + 0.09f * t), nova.angle + nova.spin * t, shell, shine);
+				// (a second, slower shell within, turned the other way, gives it depth)
+				fArt.Shell(fFrame, nova.shape + 1, sx, sy, full * (0.2f + 1.15f * grow + 0.04f * t), -nova.angle - nova.spin * t,
+					t < 1.2f ? warm : blue, shine * 0.55f);
 			}
-			fDrawer->SetHighColor(160, 205, 255, (uint8)(a * 0.7f));
-			fDrawer->SetPenSize(3.0f);
-			fDrawer->StrokeEllipse(BPoint(sx, sy), r * 1.9f, r * 1.9f);
-			fDrawer->SetPenSize(1.5f);
-			fDrawer->StrokeLine(BPoint(sx - r * 3.2f, sy), BPoint(sx + r * 3.2f, sy));
-			fDrawer->StrokeLine(BPoint(sx, sy - r * 3.2f), BPoint(sx, sy + r * 3.2f));
 		}
+		for (size_t i = 0; i < fComets.size(); i++)
+			DrawCometHead(fComets[i]);
+		// a glint across the youngest ones
+		for (size_t i = 0; i < fNovas.size(); i++) {
+			const Nova& nova = fNovas[i];
+			float sx, sy;
+			if (nova.t > 1.0f || !Project(nova.x, nova.y, nova.z, sx, sy))
+				continue;
+			const float r = nova.size * fFocal / (nova.z + fCam) * 2.6f;
+			fDrawer->SetPenSize(1.2f);
+			fDrawer->SetHighColor(220, 235, 255, (uint8)(170 * (1.0f - nova.t)));
+			fDrawer->StrokeLine(BPoint(sx - r, sy), BPoint(sx + r, sy));
+			fDrawer->StrokeLine(BPoint(sx, sy - r * 0.7f), BPoint(sx, sy + r * 0.7f));
+		}
+	}
+
+	// Where a comet was `back` seconds ago, on the screen, and how large a thing of its is drawn there (false: not to be seen).
+	bool CometAt(const Comet& comet, float back, float& sx, float& sy, float& scale) const
+	{
+		const float x = comet.x - comet.vx * back, y = comet.y - comet.vy * back, z = comet.z - comet.vz * back;
+		if (!Project(x, y, z, sx, sy))
+			return false;
+		scale = std::min(fFocal / (z + fCam), 150.0f);
+		return true;
+	}
+
+	float CometSeen(const Comet& comet) const
+	{
+		return Clamp(comet.t * 0.9f, 0.0f, 1.0f) * Clamp((comet.z + fCam - 0.9f) / 3.0f, 0.0f, 1.0f);
+	}
+
+	// A line of light added to the frame, its strength (0 to 255) going from one end to the other; thick: two pixels wide.
+	void LightLine(float x0, float y0, float x1, float y1, int red, int green, int blue, float from, float to, bool thick)
+	{
+		const float dx = x1 - x0, dy = y1 - y0;
+		const int steps = (int)std::max(fabsf(dx), fabsf(dy)) + 1;
+		if (steps > 4000 || (from < 4 && to < 4))
+			return;
+		uint8* bits = (uint8*)fFrame->Bits();
+		const int32 row = fFrame->BytesPerRow();
+		const bool steep = fabsf(dy) > fabsf(dx);
+		for (int i = 0; i <= steps; i++) {
+			const float u = (float)i / steps;
+			const int x = (int)(x0 + dx * u), y = (int)(y0 + dy * u);
+			if (x < 0 || y < 0 || x >= fWidth - 1 || y >= fHeight - 1)
+				continue;
+			const int light = (int)(from + (to - from) * u);
+			for (int side = 0; side <= (thick ? 1 : 0); side++) {
+				uint8* out = bits + (y + (steep ? 0 : side)) * row + (x + (steep ? side : 0)) * 4;
+				out[0] = (uint8)std::min(255, out[0] + ((blue * light) >> 8));
+				out[1] = (uint8)std::min(255, out[1] + ((green * light) >> 8));
+				out[2] = (uint8)std::min(255, out[2] + ((red * light) >> 8));
+			}
+		}
+	}
+
+	// A comet's contrail: thin lines drawn out far behind it, along the way it came, fading.
+	void DrawCometTrail(const Comet& comet)
+	{
+		const float seen = CometSeen(comet);
+		for (int line = -1; line <= 1; line++) {
+			const float reach = line == 0 ? 2.2f : 1.3f;      // (seconds of its way)
+			BPoint last;
+			bool have = false;
+			for (int part = 0; part <= 16; part++) {
+				const float u = part / 16.0f;
+				float sx, sy, scale;
+				if (!CometAt(comet, u * reach, sx, sy, scale))
+					break;
+				const BPoint at(sx + line * u * scale * 0.55f * comet.size, sy - fabsf((float)line) * u * scale * 0.12f);
+				if (have)
+					LightLine(last.x, last.y, at.x, at.y, 170, 235, 245, 150 * (1.0f - u + 1.0f / 16) * seen, 150 * (1.0f - u) * seen, false);
+				last = at;
+				have = true;
+			}
+		}
+	}
+
+	// Its head, a ball of white, teal and blue light, and the long soft tail behind it (light added to the frame). It grows as
+	// it comes nearer.
+	void DrawCometHead(const Comet& comet)
+	{
+		float hx, hy, scale;
+		if (!CometAt(comet, 0, hx, hy, scale))
+			return;
+		const float seen = CometSeen(comet);
+		const rgb_color teal = { 60, 220, 215, 255 }, blue = { 60, 120, 255, 255 }, white = { 235, 255, 255, 255 };
+		const float wide = Clamp(scale * 0.34f * comet.size, 2.5f, 46.0f);
+		for (int part = 18; part >= 1; part--) {
+			const float u = part / 18.0f;
+			float sx, sy, there;
+			if (!CometAt(comet, u * 0.9f, sx, sy, there))
+				continue;
+			const float size = Clamp(there * 0.34f * comet.size, 2.0f, 46.0f) * (1.45f - u);
+			fArt.Glow(fFrame, sx, sy, size, u < 0.4f ? teal : blue, 0.36f * (1.0f - u) * seen);
+		}
+		const float flicker = 1.0f + 0.08f * sinf(comet.t * 23.0f);
+		fArt.Glow(fFrame, hx, hy, wide * 2.5f * flicker, blue, 0.55f * seen);
+		fArt.Glow(fFrame, hx, hy, wide * 1.7f * flicker, teal, 0.9f * seen);
+		fArt.Glow(fFrame, hx, hy, wide * 0.9f, white, seen);
+		fArt.Glow(fFrame, hx, hy, wide * 0.5f, white, seen);
+	}
+
+	static rgb_color Cooling(float t)
+	{
+		static const float when[5] = { 0.0f, 0.5f, 1.4f, 2.8f, kNovaLife };
+		static const uint8 color[5][3] = { { 255, 250, 238 }, { 255, 195, 100 }, { 255, 105, 75 }, { 185, 80, 190 }, { 60, 105, 215 } };
+		int i = 0;
+		while (i < 3 && t > when[i + 1])
+			i++;
+		const float k = Clamp((t - when[i]) / (when[i + 1] - when[i]), 0.0f, 1.0f);
+		return make_color((uint8)(color[i][0] + (color[i + 1][0] - color[i][0]) * k),
+			(uint8)(color[i][1] + (color[i + 1][1] - color[i][1]) * k), (uint8)(color[i][2] + (color[i + 1][2] - color[i][2]) * k));
 	}
 
 	void DrawSpikes()
@@ -1022,7 +2458,9 @@ private:
 
 	void DrawWall(const Wall& wall)
 	{
-		if (wall.z < -kCameraBack + 0.4f)
+		if (wall.gate && fScene == 1)
+			return;       // (the mouth of a tunnel in a mountain stands in its place)
+		if (wall.z < -fCam + 0.4f)
 			return;
 		const rgb_color hot = { 255, 90, 60, 230 };
 		const rgb_color glow = { 255, 190, 100, 235 };
@@ -1057,22 +2495,27 @@ private:
 		}
 	}
 
-	void DrawUfos()
+	void DrawUfos(bool nearer)
 	{
 		for (size_t i = 0; i < fUfos.size(); i++) {
 			const Ufo& ufo = fUfos[i];
+			if ((ufo.z < fShipZ) != nearer)
+				continue;
 			float x, y, sx, sy;
 			UfoPlace(ufo, x, y);
 			if (!Project(x, y, ufo.z, sx, sy))
 				continue;
-			const float r = fFocal / (ufo.z + kCameraBack) * 0.6f * ufo.size;
+			const float r = fFocal / (ufo.z + fCam) * 0.6f * ufo.size;
 			const bool white = ufo.flash > 0;
+			if (ufo.boss)
+				DrawCaptive(ufo, x, y, sx, sy, r);
 			rgb_color glow = { 120, 255, 170, 60 };
 			fDrawer->SetHighColor(glow);
 			fDrawer->FillEllipse(BPoint(sx, sy + r * 0.2f), r * 1.25f, r * 0.55f);
 			fDrawer->SetDrawingMode(B_OP_COPY);
 			rgb_color under = white ? make_color(255, 255, 255) : make_color(70, 76, 92);
-			rgb_color body = white ? make_color(255, 255, 255) : make_color(150, 158, 175);
+			rgb_color body = white ? make_color(255, 255, 255) : ufo.boss ? make_color(196, 168, 92) : ufo.rear ? make_color(150, 110, 118)
+				: make_color(150, 158, 175);
 			rgb_color dome = white ? make_color(255, 255, 255) : make_color(120, 255, 170);
 			fDrawer->SetHighColor(under);
 			fDrawer->FillEllipse(BPoint(sx, sy + r * 0.16f), r * 0.8f, r * 0.2f);
@@ -1088,88 +2531,253 @@ private:
 			}
 			fDrawer->SetDrawingMode(B_OP_ALPHA);
 		}
-		for (size_t i = 0; i < fShots.size(); i++) {
-			float sx, sy;
-			if (!Project(fShots[i].x, fShots[i].y, fShots[i].z, sx, sy))
-				continue;
-			const float r = fFocal / (fShots[i].z + kCameraBack) * 0.09f;
-			fDrawer->SetHighColor(80, 255, 120, 90);
-			fDrawer->FillEllipse(BPoint(sx, sy), r * 2.4f, r * 2.4f);
-			fDrawer->SetHighColor(200, 255, 210, 255);
-			fDrawer->FillEllipse(BPoint(sx, sy), r, r);
-		}
 	}
 
-	void DrawBooms()
+	// The bursts, made as the supernovas are, small and quick: a white flash and a ragged shell that cools.
+	void DrawBooms(bool onShip)
 	{
 		for (size_t i = 0; i < fBooms.size(); i++) {
 			const Boom& boom = fBooms[i];
-			float sx, sy;
-			if (!Project(boom.x, boom.y, boom.z, sx, sy))
+			if (boom.onShip != onShip || boom.t < 0 || boom.t > kBoomTime)
 				continue;
-			const float scale = fFocal / (boom.z + kCameraBack) * 0.5f * boom.size;
-			for (int ring = 0; ring < 3; ring++) {
-				const float t = boom.t * 1.6f - ring * 0.18f;
-				if (t <= 0 || t > 1.2f)
-					continue;
-				rgb_color color = { 255, (uint8)(200 - ring * 50), 70, (uint8)(230 * (1.2f - t) / 1.2f) };
-				fDrawer->SetHighColor(color);
-				fDrawer->SetPenSize(3.0f);
-				fDrawer->StrokeEllipse(BPoint(sx, sy), scale * (0.2f + t), scale * (0.2f + t));
-			}
+			float sx, sy;
+			const float z = boom.z + (onShip ? fShipZ : 0);
+			if (!Project(boom.x + (onShip ? fShipX : 0), boom.y + (onShip ? fShipY : 0), z, sx, sy))
+				continue;
+			// (its shell and how it lies: from its place, which does not change)
+			const int seed = (int)(fabsf(boom.x * 911.0f + boom.y * 577.0f + boom.size * 131.0f)) & 0xffff;
+			const float u = boom.t / kBoomTime, grow = 1.0f - expf(-boom.t * 7.0f);
+			const float fade = powf(Clamp(1.0f - u, 0.0f, 1.0f), 1.2f);
+			const float full = std::min(190.0f, fFocal / (z + fCam) * 0.52f * boom.size);
+			const rgb_color white = { 255, 244, 225, 255 }, warm = { 255, 150, 60, 255 };
+			fArt.Glow(fFrame, sx, sy, full * (0.5f + 0.7f * grow), white, expf(-boom.t * 8.0f));
+			fArt.Glow(fFrame, sx, sy, full * (0.6f + 1.1f * grow), warm, 0.55f * fade);
+			fArt.Shell(fFrame, seed % NovaArt::kShapes, sx, sy, full * (0.35f + 1.35f * grow), (seed % 628) / 100.0f,
+				Cooling(boom.t * 2.4f), fade);
 		}
 	}
 
+	// A drop of light flying through the world: round and hot at the head, thinning to the tail, with a thin trail behind.
+	void DrawTear(float hx, float hy, float hz, float tx, float ty, float tz, float lx, float ly, float lz, rgb_color head,
+		rgb_color tail, rgb_color trail, rgb_color hot)
+	{
+		const float nearest = -fCam + 0.7f;
+		float ax, ay, bx, by, cx, cy;
+		if (!Project(hx, hy, std::max(nearest, hz), ax, ay) || !Project(tx, ty, std::max(nearest, tz), bx, by))
+			return;
+		if (Project(lx, ly, std::max(nearest, lz), cx, cy))
+			LightLine(bx, by, cx, cy, trail.red, trail.green, trail.blue, 150, 0, false);
+		const float wide = Clamp(fFocal / (std::max(nearest, hz) + fCam) * 0.075f, 2.2f, 17.0f);
+		const float thin = Clamp(fFocal / (std::max(nearest, tz) + fCam) * 0.075f, 2.2f, 22.0f) * 0.34f;
+		enum { kDabs = 11 };
+		for (int k = 0; k < kDabs; k++) {
+			// (from the tail to the head)
+			const float u = k / (float)(kDabs - 1);
+			const rgb_color color = make_color((uint8)(tail.red + (head.red - tail.red) * u), (uint8)(tail.green + (head.green - tail.green) * u),
+				(uint8)(tail.blue + (head.blue - tail.blue) * u));
+			fArt.Glow(fFrame, bx + (ax - bx) * u, by + (ay - by) * u, (thin + (wide - thin) * u * u) * 1.7f, color, 0.38f + 0.5f * u);
+		}
+		fArt.Glow(fFrame, ax, ay, wide * 2.1f, head, 0.95f);
+		fArt.Glow(fFrame, ax, ay, wide * 0.8f, hot, 0.9f);
+	}
+
+	// The ship's lasers: red heads, blue-white tails.
 	void DrawBolts()
 	{
-		fDrawer->SetPenSize(3.0f);
-		const rgb_color red = { 255, 80, 120, 255 };
-		for (size_t i = 0; i < fBolts.size(); i++)
-			Line(fBolts[i].x, fBolts[i].y, fBolts[i].z, fBolts[i].x, fBolts[i].y, fBolts[i].z + 2.0f, red);
+		const rgb_color red = { 255, 45, 35, 255 }, pale = { 170, 215, 255, 255 }, trail = { 190, 225, 255, 255 };
+		const rgb_color hot = { 255, 205, 190, 255 };
+		for (size_t i = 0; i < fBolts.size(); i++) {
+			const Bolt& bolt = fBolts[i];
+			DrawTear(bolt.x, bolt.y, bolt.z + 1.5f, bolt.x, bolt.y, std::max(fShipZ + 0.05f, bolt.z - 0.9f), bolt.x, bolt.y,
+				std::max(fShipZ + 0.02f, bolt.z - 5.0f), red, pale, trail, hot);
+		}
+	}
+
+	// The UFOs' fire: green heads, red tails, drawn along the way each one flies.
+	void DrawShots(bool nearer)
+	{
+		const rgb_color green = { 60, 255, 90, 255 }, red = { 255, 55, 40, 255 }, trail = { 255, 110, 90, 255 };
+		const rgb_color hot = { 215, 255, 210, 255 };
+		for (size_t i = 0; i < fShots.size(); i++) {
+			const Shot& shot = fShots[i];
+			if ((shot.z < fShipZ) != nearer)
+				continue;
+			const float vz = shot.rear ? shot.vz : -(fSpeed + 22.0f), speed = std::max(1.0f, fabsf(vz));
+			const float tail = (shot.rear ? 0.7f : 1.8f) / speed, line = (shot.rear ? 1.8f : 4.5f) / speed;
+			DrawTear(shot.x, shot.y, shot.z, shot.x - shot.vx * tail, shot.y - shot.vy * tail, shot.z - vz * tail,
+				shot.x - shot.vx * line, shot.y - shot.vy * line, shot.z - vz * line, green, red, trail, hot);
+		}
+	}
+
+	// Below the big UFO, in its green tractor beam: the captive.
+	void DrawCaptive(const Ufo& ufo, float x, float y, float sx, float sy, float r)
+	{
+		float cx, cy;
+		const float scale = ufo.size / 2.8f;
+		if (!Project(x, y + kBeamDrop * scale, ufo.z, cx, cy))
+			return;
+		const float tall = fFocal / (ufo.z + fCam) * kCaptiveTall * scale;
+		const float top = sy + r * 0.2f, bottom = cy + tall * 0.62f, pulse = 0.8f + 0.2f * sinf(ufo.phase * 6.0f);
+		BPoint wide[4] = { BPoint(sx - r * 0.34f, top), BPoint(sx + r * 0.34f, top), BPoint(cx + tall * 0.78f, bottom),
+			BPoint(cx - tall * 0.78f, bottom) };
+		fDrawer->SetHighColor(70, 255, 110, (uint8)(66 * pulse));
+		fDrawer->FillPolygon(wide, 4);
+		BPoint core[4] = { BPoint(sx - r * 0.18f, top), BPoint(sx + r * 0.18f, top), BPoint(cx + tall * 0.42f, bottom),
+			BPoint(cx - tall * 0.42f, bottom) };
+		fDrawer->SetHighColor(150, 255, 170, (uint8)(62 * pulse));
+		fDrawer->FillPolygon(core, 4);
+		// rings that climb the beam
+		fDrawer->SetPenSize(2.0f);
+		for (int k = 0; k < 4; k++) {
+			const float u = fmodf(ufo.phase * 0.7f + k * 0.25f, 1.0f), at = bottom + (top - bottom) * u;
+			const float half = tall * 0.78f + (r * 0.34f - tall * 0.78f) * u;
+			fDrawer->SetHighColor(170, 255, 190, (uint8)(150 * (1.0f - u)));
+			fDrawer->StrokeEllipse(BPoint(cx + (sx - cx) * u, at), half, half * 0.18f);
+		}
+		const BBitmap* picture = fDoodle[ufo.doodle][(int)(ufo.phase * 7.0f) % kDoodleFrames];
+		if (picture == NULL)
+			picture = fDoodle[ufo.doodle][0];
+		if (picture != NULL) {
+			const float high = tall, broad = tall * (picture->Bounds().Width() + 1) / (picture->Bounds().Height() + 1);
+			const float float_ = sinf(ufo.phase * 2.3f) * tall * 0.07f;
+			fDrawer->DrawBitmap(picture, picture->Bounds(), BRect(cx - broad / 2, cy - high / 2 + float_, cx + broad / 2,
+				cy + high / 2 + float_), B_FILTER_BITMAP_BILINEAR);
+		}
+	}
+
+	// The captive set free, flying up into the ship (it is not seen there again).
+	void DrawRescue()
+	{
+		if (fRescue.active) {
+			const float u = Clamp(fRescue.t / 1.6f, 0.0f, 1.0f), k = u * u * (3 - 2 * u);
+			const float px = fRescue.x + (fShipSX - fRescue.x) * 0.5f, py = std::min(fRescue.y, fShipSY) - fHeight * 0.24f;
+			const float x = fRescue.x * (1 - k) * (1 - k) + px * 2 * k * (1 - k) + fShipSX * k * k;
+			const float y = fRescue.y * (1 - k) * (1 - k) + py * 2 * k * (1 - k) + fShipSY * k * k;
+			const float high = std::max(10.0f, fRescue.size * (1.0f + 0.7f * sinf(3.14159f * k) - 0.85f * k));
+			const BBitmap* picture = fDoodle[fRescue.doodle][(int)(fRescue.t * 14.0f) % kDoodleFrames];
+			if (picture == NULL)
+				picture = fDoodle[fRescue.doodle][0];
+			fDrawer->Sync();
+			fArt.Glow(fFrame, x, y, high * 0.9f, make_color(90, 255, 160), 0.5f);
+			fDrawer->SetDrawingMode(B_OP_ALPHA);
+			fDrawer->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+			if (picture != NULL && u < 0.97f) {
+				const float broad = high * (picture->Bounds().Width() + 1) / (picture->Bounds().Height() + 1);
+				fDrawer->DrawBitmap(picture, picture->Bounds(), BRect(x - broad / 2, y - high / 2, x + broad / 2, y + high / 2),
+					B_FILTER_BITMAP_BILINEAR);
+			}
+		}
+		if (fWelcome > 0 && !fCrashed) {
+			fDrawer->Sync();
+			fArt.Glow(fFrame, fShipSX, fShipSY, fShipSize * (1.8f - fWelcome), make_color(120, 255, 190), Clamp(fWelcome / 0.8f, 0.0f, 1.0f));
+			fDrawer->SetDrawingMode(B_OP_ALPHA);
+			fDrawer->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+		}
+	}
+
+	// The smoke of the damage: puffs with the ragged shape of a supernova's shell, in its darker colours (violet, slate blue and a
+	// near black), swelling, turning and thinning as they fall behind.
+	void DrawSmoke()
+	{
+		if (fPuffs.empty())
+			return;
+		fDrawer->Sync();
+		for (size_t i = 0; i < fPuffs.size(); i++) {
+			const Puff& puff = fPuffs[i];
+			const float u = puff.t / 1.25f, radius = fShipSize * (0.13f + 0.38f * u);
+			const rgb_color color = puff.dark ? make_color(56, 40, 62) : (puff.shape % 2) == 0 ? make_color(132, 96, 142)
+				: make_color(104, 112, 150);
+			const float seen = Clamp(puff.t * 9.0f, 0.0f, 1.0f) * powf(1.0f - u, 1.2f);
+			fArt.Smoke(fFrame, puff.shape, puff.x, puff.y, radius, puff.angle + puff.spin * puff.t, color, seen * (puff.dark ? 0.95f : 0.8f));
+			if (u < 0.2f && Damage() >= 2)       // (embers in the youngest)
+				fArt.Shell(fFrame, puff.shape + 1, puff.x, puff.y, radius * 0.8f, -puff.angle, make_color(255, 110, 40), (0.2f - u) * 3.5f);
+		}
+		fDrawer->SetDrawingMode(B_OP_ALPHA);
+		fDrawer->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+	}
+
+	// The engines' flames: a long strip from each, and small ones that tear off and rush back past the ship; red and blue, with
+	// the filaments of a supernova in them. Shorter while the brake is on.
+	void DrawExhaust(float sx, float sy, float size, float awayX, float awayY)
+	{
+		fDrawer->Sync();
+		const float roll = Clamp(fVx / 2.4f, -1.0f, 1.0f) * 0.55f, cr = cosf(roll), sr = sinf(roll), u = size * 0.5f;
+		// (back from the ship: away from the far end of the way, and a little down)
+		float dx = awayX * 0.7f - sr * 0.25f, dy = awayY * 0.5f + 0.85f * cr;
+		const float length = std::max(0.001f, hypotf(dx, dy));
+		dx /= length;
+		dy /= length;
+		const float power = fBrake ? 0.55f : 0.85f + Clamp((fSpeed - 14.0f) / 14.0f, 0.0f, 1.0f) * 0.4f;
+		for (int side = -1; side <= 1; side += 2) {
+			const float lx = side * 0.18f, ly = 0.46f;
+			const float x = sx + (lx * cr - ly * sr) * u, y = sy + (lx * sr + ly * cr) * u;
+			const float flick = 1.0f + 0.12f * sinf(fSinceStart * 37.0f + side * 2.0f) + 0.07f * sinf(fSinceStart * 61.0f + side);
+			fArt.Flame(fFrame, 1 + (side > 0), x, y, dx, dy, size * 1.25f * power * flick, size * 0.105f, fSinceStart * 2.3f, 1.0f);
+		}
+		for (int i = 0; i < 6; i++) {
+			const float t = fmodf(fSinceStart * 2.1f + i * 0.167f, 1.0f);
+			const float spread = ((i % 2) == 0 ? -1.0f : 1.0f) * (0.1f + 0.09f * (i / 2)) * size;
+			const float start = size * (0.35f + t * 1.35f);
+			fArt.Flame(fFrame, i, sx + spread * cr + dx * start, sy + size * 0.18f + spread * sr + dy * start, dx, dy,
+				size * 0.42f * power, size * 0.04f, fSinceStart * 3.1f + i * 0.31f, (1.0f - t) * 0.85f);
+		}
+	}
+
+	// A round burst about the ship, made as the supernovas are: a white flash, a ragged shell that swells and cools, a second one
+	// turned the other way within. age: how old; lasts: how long; reach: how large it grows, against the ship.
+	void DrawShipNova(float sx, float sy, float size, float age, float lasts, float reach)
+	{
+		if (age < 0 || age >= lasts)
+			return;
+		const float u = age / lasts, grow = 1.0f - expf(-u * 4.0f);
+		const float fade = powf(1.0f - u, 1.15f);
+		const float full = size * reach;
+		const int shape = ((int)fScore + (int)fShield * 3) % NovaArt::kShapes;
+		const rgb_color white = { 255, 246, 232, 255 }, warm = { 255, 150, 65, 255 }, rose = { 255, 80, 90, 255 };
+		fDrawer->Sync();
+		fArt.Glow(fFrame, sx, sy, full * (0.7f + 0.8f * grow), warm, 0.65f * fade);
+		fArt.Glow(fFrame, sx, sy, full * (0.4f + 0.4f * grow), white, expf(-u * 7.0f));
+		fArt.Shell(fFrame, shape, sx, sy, full * (0.55f + 1.15f * grow), u * 0.9f + shape, Cooling(u * 2.6f), fade);
+		fArt.Shell(fFrame, shape + 1, sx, sy, full * (0.35f + 0.8f * grow), -u * 1.4f - shape, u < 0.5f ? warm : rose, 0.75f * fade);
+		fDrawer->SetDrawingMode(B_OP_ALPHA);
+		fDrawer->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
 	}
 
 	void DrawShip()
 	{
 		float sx, sy;
-		if (!Project(fShipX, fShipY, 0, sx, sy))
+		if (!Project(fShipX, fShipY, fShipZ, sx, sy))
 			return;
-		if (fCrashed) {
-			// the explosion: rings that swell and fade
-			for (int ring = 0; ring < 3; ring++) {
-				const float t = fCrashTime * 1.4f - ring * 0.18f;
-				if (t <= 0 || t > 1.2f)
-					continue;
-				rgb_color color = { 255, (uint8)(190 - ring * 50), 60, (uint8)(220 * (1.2f - t) / 1.2f) };
-				fDrawer->SetHighColor(color);
-				fDrawer->SetPenSize(5.0f);
-				const float radius = 20 + t * 170;
-				fDrawer->StrokeEllipse(BPoint(sx, sy), radius, radius);
-			}
+		if (fCrashed && !fCaptiveLost) {
+			// the end of the ship: a supernova of its own, in the shape of those far off
+			DrawShipNova(sx, sy, fWidth * 0.059f, fCrashTime, 2.6f, 3.2f);
 			return;
 		}
 		// seen from behind and above: smaller, a little flattened (it leans away from us), its nose toward the far end of the tube,
 		// with the fire of its engines and streaks that rush back past it
-		const float size = fWidth * 0.059f;
+		const float size = fWidth * 0.059f * powf(kCameraBack / std::max(0.9f, fCam + fShipZ), 0.75f);
 				const float cx = fWidth / 2, cy = fHeight / 2;
 		float dirx = sx - cx, diry = sy - cy;
 		const float length = sqrtf(dirx * dirx + diry * diry);
 		if (length > 1) { dirx /= length; diry /= length; } else { dirx = 0; diry = 1; }
-		const float rush = fmodf(fSinceStart * 2.2f, 1.0f);
+		DrawExhaust(sx, sy, size, dirx, diry);
 		fDrawer->SetDrawingMode(B_OP_ALPHA);
 		fDrawer->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
-		for (int i = 0; i < 7; i++) {
-			const float spread = (i - 3) * size * 0.11f;
-			const float t0 = fmodf(rush + i * 0.143f, 1.0f);
-			const float x0 = sx + spread + dirx * size * (0.35f + t0 * 1.1f), y0 = sy + size * 0.25f + diry * size * (0.35f + t0 * 1.1f);
-			const float x1 = x0 + dirx * size * 0.35f, y1 = y0 + diry * size * 0.35f;
-			rgb_color color = { 150, 230, 255, (uint8)(190 * (1.0f - t0)) };
-			fDrawer->SetHighColor(color);
-			fDrawer->SetPenSize(2.0f);
-			fDrawer->StrokeLine(BPoint(x0, y0), BPoint(x1, y1));
-		}
+		if (fAurora > 0)
+			DrawAurora(sx, sy, size);
 		// the ship itself, drawn from behind: a delta wing with two engines, a canopy and two tail fins, rolling into the turns
-		const float roll = Clamp(fVx / 2.4f, -1.0f, 1.0f) * 0.55f;
+		float roll = Clamp(fVx / 2.4f, -1.0f, 1.0f) * 0.55f;
+		if (fShock > 0 && fShock < 1.9f) {
+			// the shock wave of a supernova: the ship rocks from side to side and settles
+			const float shake = fShockForce * expf(-fShock * 2.1f) * Clamp(fShock * 12.0f, 0.0f, 1.0f);
+			roll += sinf(fShock * 15.0f) * 0.34f * shake;
+			sx += sinf(fShock * 12.0f) * size * 0.16f * shake;
+			sy += sinf(fShock * 21.0f) * size * 0.05f * shake;
+		}
 		const float cr = cosf(roll), sr = sinf(roll), u = size * 0.5f;
+		fShipSX = sx;
+		fShipSY = sy;
+		fShipSize = size;
 		fDrawer->SetDrawingMode(B_OP_COPY);
 		struct P { float x, y; };
 		#define PT(px, py) BPoint(sx + ((px) * cr - (py) * sr) * u, sy + ((px) * sr + (py) * cr) * u)
@@ -1194,27 +2802,90 @@ private:
 		// the engines
 		POLY(engine, {-0.30f, 0.30f}, {-0.06f, 0.30f}, {-0.06f, 0.50f}, {-0.30f, 0.50f});
 		POLY(engine, {0.06f, 0.30f}, {0.30f, 0.30f}, {0.30f, 0.50f}, {0.06f, 0.50f});
+		// the damage, worse with each hit: scorched hull, a torn wing, a broken fin and cracks
+		const int damage = Damage();
+		const rgb_color scorch = { 38, 30, 30, 255 }, soot = { 74, 62, 58, 255 }, ember = { 255, 120, 30, 255 }, torn = { 12, 12, 16, 255 };
+		if (damage >= 1) {
+			POLY(soot, {-0.84f, 0.28f}, {-0.66f, 0.13f}, {-0.55f, 0.19f}, {-0.42f, 0.22f}, {-0.50f, 0.34f}, {-0.64f, 0.31f}, {-0.76f, 0.35f});
+			POLY(scorch, {-0.73f, 0.27f}, {-0.62f, 0.18f}, {-0.50f, 0.25f}, {-0.62f, 0.30f});
+			POLY(ember, {-0.65f, 0.23f}, {-0.59f, 0.22f}, {-0.58f, 0.27f});
+		}
+		if (damage >= 2) {
+			POLY(soot, {0.30f, 0.11f}, {0.45f, 0.17f}, {0.57f, 0.15f}, {0.72f, 0.30f}, {0.55f, 0.29f}, {0.46f, 0.37f}, {0.31f, 0.26f});
+			POLY(scorch, {0.40f, 0.20f}, {0.56f, 0.20f}, {0.62f, 0.29f}, {0.47f, 0.31f});
+			POLY(ember, {0.48f, 0.23f}, {0.55f, 0.24f}, {0.50f, 0.29f});
+			POLY(torn, {1.03f, 0.35f}, {0.80f, 0.24f}, {0.87f, 0.32f}, {0.74f, 0.35f}, {0.83f, 0.38f}, {0.72f, 0.46f}, {0.95f, 0.40f});
+		}
+		if (damage >= 3) {
+			POLY(torn, {-0.66f, -0.45f}, {-0.46f, -0.45f}, {-0.49f, -0.12f}, {-0.54f, -0.20f}, {-0.57f, -0.08f}, {-0.64f, -0.18f});
+			POLY(soot, {-0.22f, 0.02f}, {-0.06f, -0.10f}, {0.07f, 0.05f}, {0.20f, 0.10f}, {0.10f, 0.28f}, {-0.07f, 0.20f}, {-0.24f, 0.30f});
+			POLY(scorch, {-0.10f, 0.07f}, {0.05f, 0.09f}, {0.08f, 0.21f}, {-0.07f, 0.17f});
+			POLY(torn, {-1.03f, 0.35f}, {-0.90f, 0.25f}, {-0.88f, 0.34f}, {-0.78f, 0.37f}, {-0.92f, 0.42f});
+		}
+		if (damage >= 1) {
+			// cracks, more of them
+			static const float crack[6][4] = { { -0.46f, 0.24f, -0.27f, 0.16f }, { -0.27f, 0.16f, -0.24f, 0.27f }, { 0.22f, 0.02f, 0.33f, 0.20f },
+				{ 0.33f, 0.20f, 0.24f, 0.31f }, { -0.07f, -0.05f, 0.03f, 0.07f }, { 0.03f, 0.07f, -0.02f, 0.16f } };
+			fDrawer->SetHighColor(20, 18, 22);
+			fDrawer->SetPenSize(1.6f);
+			for (int k = 0; k < damage * 2; k++)
+				fDrawer->StrokeLine(PT(crack[k][0], crack[k][1]), PT(crack[k][2], crack[k][3]));
+		}
+		if (damage >= 2) {
+			// fire licking out of the holes
+			fDrawer->Sync();
+			static const float spot[3][2] = { { -0.60f, 0.24f }, { 0.52f, 0.25f }, { 0.00f, 0.12f } };
+			for (int k = 0; k < damage; k++) {
+				const float flick = 0.6f + 0.4f * sinf(fSinceStart * 31.0f + k * 2.3f) * sinf(fSinceStart * 17.0f + k);
+				fArt.Glow(fFrame, sx + (spot[k][0] * cr - spot[k][1] * sr) * u, sy + (spot[k][0] * sr + spot[k][1] * cr) * u,
+					size * (0.10f + 0.03f * damage) * (0.7f + flick), make_color(255, 120, 35), 0.8f * flick);
+			}
+		}
 		#undef POLY
 		#undef PT
-		if (fHurt > 0) {
-			fDrawer->SetDrawingMode(B_OP_ALPHA);
-			fDrawer->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
-			fDrawer->SetHighColor(255, 70, 50, (uint8)(220 * Clamp(fHurt / 0.4f, 0.0f, 1.0f)));
-			fDrawer->SetPenSize(6.0f);
-			fDrawer->StrokeEllipse(BPoint(sx, sy), size * 0.8f, size * 0.8f);
-		}
 		// their fire, over them
 		fDrawer->SetDrawingMode(B_OP_ALPHA);
 		fDrawer->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
 		for (int side = -1; side <= 1; side += 2) {
 			const float lx = side * 0.18f, ly = 0.50f;
 			const float fx = sx + (lx * cr - ly * sr) * u, fy = sy + (lx * sr + ly * cr) * u;
-			rgb_color outer = { 255, 150, 40, 150 }, inner = { 255, 245, 200, 240 };
+			rgb_color outer = { 90, 150, 255, 150 }, inner = { 235, 248, 255, 240 };
 			const float flick = 1.0f + 0.35f * sinf(fSinceStart * 40 + side);
 			fDrawer->SetHighColor(outer);
-			fDrawer->FillEllipse(BPoint(fx, fy), size * 0.13f, size * 0.10f * flick);
+			fDrawer->FillEllipse(BPoint(fx, fy), size * 0.085f, size * 0.065f * flick);
 			fDrawer->SetHighColor(inner);
-			fDrawer->FillEllipse(BPoint(fx, fy), size * 0.065f, size * 0.05f);
+			fDrawer->FillEllipse(BPoint(fx, fy), size * 0.05f, size * 0.038f);
+		}
+		if (fHurt > 0)
+			DrawShipNova(sx, sy, size, kHurtTime - fHurt, kHurtTime, 1.15f);
+	}
+
+	// Round the ship, for a few seconds after a shield has come back: a pulsing aurora of blue and teal.
+	void DrawAurora(float sx, float sy, float size)
+	{
+		const float shown = kAuroraTime - fAurora;
+		const float strength = Clamp(shown / 0.3f, 0.0f, 1.0f) * Clamp(fAurora / 1.2f, 0.0f, 1.0f) * (0.74f + 0.26f * sinf(shown * 9.0f));
+		const rgb_color teal = { 40, 225, 205, 255 }, blue = { 50, 120, 255, 255 };
+		fDrawer->Sync();
+		fArt.Glow(fFrame, sx, sy, size * (1.35f + 0.12f * sinf(shown * 9.0f)), teal, 0.62f * strength);
+		fArt.Glow(fFrame, sx, sy - size * 0.1f, size * 1.9f, blue, 0.34f * strength);
+		fDrawer->SetDrawingMode(B_OP_ALPHA);
+		fDrawer->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+		// its ribbons, waving round the ship
+		for (int k = 0; k < 3; k++) {
+			enum { kPoints = 48 };
+			BPoint points[kPoints];
+			const float base = size * (0.66f + 0.11f * k);
+			for (int i = 0; i < kPoints; i++) {
+				const float a = i * 6.28318f / kPoints;
+				const float r = base * (1.0f + 0.09f * sinf(5 * a + shown * (6.0f - k) + k * 2.1f) + 0.06f * sinf(3 * a - shown * 4.0f + k));
+				points[i] = BPoint(sx + cosf(a) * r, sy + sinf(a) * r * 0.7f);
+			}
+			rgb_color color = k == 1 ? blue : teal;
+			color.alpha = (uint8)((170 - 40 * k) * strength);
+			fDrawer->SetHighColor(color);
+			fDrawer->SetPenSize(3.5f - k);
+			fDrawer->StrokePolygon(points, kPoints, true);
 		}
 	}
 
@@ -1232,14 +2903,70 @@ private:
 		fDrawer->SetFont(&font);
 		snprintf(text, sizeof(text), "Speed %d%s", (int)(fSpeed * 10), fBrake ? "   BRAKE" : "");
 		fDrawer->DrawString(text, BPoint(30, 76));
+		// (always there, beside the speed)
+		fDrawer->SetHighColor(255, 215, 110, 220);
+		fDrawer->DrawString("Use right mouse button to slow down", BPoint(30 + std::max(150.0f, font.StringWidth(text) + 28), 76));
+		// the shields: three bars, the one being charged filling up
 		for (int pip = 0; pip < 3; pip++) {
+			const BRect bar(30 + pip * 30, 92, 54 + pip * 30, 102);
 			fDrawer->SetHighColor(pip < fShield ? make_color(90, 220, 255, 230) : make_color(90, 90, 110, 120));
-			fDrawer->FillRoundRect(BRect(30 + pip * 30, 92, 54 + pip * 30, 102), 3, 3);
+			fDrawer->FillRoundRect(bar, 3, 3);
+			if (pip == fShield && fRegenWait <= 0 && fRegen > 0.02f) {
+				fDrawer->SetHighColor(40, 225, 205, 210);
+				fDrawer->FillRoundRect(BRect(bar.left, bar.top, bar.left + bar.Width() * fRegen, bar.bottom), 3, 3);
+			}
 		}
+		const char* state;
+		char charging[48];
+		rgb_color tone = { 255, 255, 255, 230 };
+		if (fShield >= 3) {
+			state = fAurora > 0 ? "full (restored)" : "full";
+			tone = make_color(120, 230, 255, 230);
+		} else if (fCrashed) {
+			state = "gone";
+			tone = make_color(255, 110, 90, 235);
+		} else if (fRegenWait > 0) {
+			state = "not regenerating (recently hit)";
+			tone = make_color(255, 150, 100, 235);
+		} else {
+			snprintf(charging, sizeof(charging), "regenerating %d%%", (int)(fRegen * 100));
+			state = charging;
+			tone = make_color(70, 235, 210, 240);
+		}
+		snprintf(text, sizeof(text), "Shields %d of 3:  %s", fShield < 0 ? 0 : fShield, state);
+		fDrawer->SetHighColor(tone);
+		fDrawer->DrawString(text, BPoint(130, 102));
 		fDrawer->SetHighColor(255, 255, 255, 230);
+		if (fRear == 1 || fRear == 2) {
+			const bool lit = fmodf(fRearTime, 0.6f) < 0.4f;
+			if (fRear == 1) {
+				font.SetSize(38);
+				fDrawer->SetFont(&font);
+				const char* warn = "WARNING: incoming UFOs approaching from behind!";
+				fDrawer->SetHighColor(255, 50, 40, lit ? 255 : 90);
+				fDrawer->DrawString(warn, BPoint(fCenterX - font.StringWidth(warn) / 2, 165));
+				font.SetSize(20);
+				fDrawer->SetFont(&font);
+				const char* how = "Up moves you farther off, Down nearer. No shooting back: dodge!";
+				fDrawer->SetHighColor(255, 200, 190, 240);
+				fDrawer->DrawString(how, BPoint(fCenterX - font.StringWidth(how) / 2, 200));
+			} else {
+				font.SetSize(22);
+				fDrawer->SetFont(&font);
+				snprintf(text, sizeof(text), "UFOs behind you: dodge!  %d s    (Up farther, Down nearer)",
+					(int)ceilf(std::max(0.0f, kRearTime - fRearTime)));
+				fDrawer->SetHighColor(255, 70, 55, lit ? 255 : 170);
+				fDrawer->DrawString(text, BPoint(fCenterX - font.StringWidth(text) / 2, 150));
+			}
+			font.SetSize(15);
+			fDrawer->SetFont(&font);
+		}
 		if (fBannerTime > 0 && fBanner[0] != 0) {
 			font.SetSize(30);
 			fDrawer->SetFont(&font);
+			// (with a shadow: the snow behind it may be as white as it is)
+			fDrawer->SetHighColor(0, 0, 0, (uint8)(200 * Clamp(fBannerTime / 1.2f, 0.0f, 1.0f)));
+			fDrawer->DrawString(fBanner, BPoint(fCenterX - font.StringWidth(fBanner) / 2 + 2, 112));
 			fDrawer->SetHighColor(255, 255, 255, (uint8)(240 * Clamp(fBannerTime / 1.2f, 0.0f, 1.0f)));
 			fDrawer->DrawString(fBanner, BPoint(fCenterX - font.StringWidth(fBanner) / 2, 110));
 			font.SetSize(15);
@@ -1247,18 +2974,14 @@ private:
 		}
 		if (fSinceStart < 8.0f) {
 			fDrawer->SetHighColor(255, 255, 255, (uint8)(220 * Clamp(1.0f - (fSinceStart - 5.0f) / 3.0f, 0.0f, 1.0f)));
-			fDrawer->DrawString("Follow the tube with the arrow keys   Left button or Space fires   Right button brakes   Esc quits", BPoint(30, fHeight - 40));
+			fDrawer->DrawString("Follow the wormhole with the arrow keys   Left button or Space fires   Right button brakes   Esc quits", BPoint(30, fHeight - 40));
 		}
 		if (fCrashed && fCrashTime > 0.8f) {
 			font.SetSize(44);
 			fDrawer->SetFont(&font);
 			fDrawer->SetHighColor(255, 255, 255, 240);
-			const char* over = "Crashed";
-			fDrawer->DrawString(over, BPoint(fCenterX - font.StringWidth(over) / 2, fCenterY - 20));
-			font.SetSize(20);
-			fDrawer->SetFont(&font);
-			snprintf(text, sizeof(text), "Score %d", (int)fScore);
-			fDrawer->DrawString(text, BPoint(fCenterX - font.StringWidth(text) / 2, fCenterY + 20));
+			const char* over = "Game Ended";
+			fDrawer->DrawString(over, BPoint(fCenterX - font.StringWidth(over) / 2, fCenterY + 10));
 			DrawButton(ResumeButton(), "Resume from here  (Enter)", fMouseOverResume);
 			DrawButton(RestartButton(), "Start over  (R)", fMouseOverRestart);
 		}
@@ -1302,10 +3025,34 @@ private:
 	std::vector<Bolt> fBolts;
 	std::vector<OpenSpan> fOpenSpans;
 	std::vector<Nova> fNovas;
+	std::vector<Comet> fComets;
+	struct Night { float angle, dist, depth, bright, phase; int kind; };
+	Night fNight[kNightStars];
+	int fHeld;                         // the doodle held captive now (-1: none)
+	float fWingWait;                   // how long the captive's UFO has been without its wingman
+	float fPairTime, fNextPair;        // the captive's UFO in the tube: how long it has been there (0: not), and when it comes
+	bool fCaptiveLost;                 // the game ended because the captive was hurt
+	bool fMainSeen;                    // its one visit of this flight in the open has been made
+	int fScene, fNextScene;            // what the tube opens to: 0 the desktop's open space, 1 mountains
+	float fEnter;                      // the darkness of the tunnel's mouth, just entered
+	BBitmap* fSky;                     // the sky over the mountains, made once
+	float fCam;                        // how far behind the ship's plane the camera is
+	float fShipZ, fVz;                 // the ship nearer or farther (only while attacked from behind)
+	int fRear;                         // 0 no attack from behind, 1 warned, 2 under attack, 3 they shoot past
+	float fRearTime, fNextRear, fRearX;
+	std::vector<Puff> fPuffs;
+	float fSmokeWait, fShipSX, fShipSY, fShipSize, fWelcome, fNextMain;
+	int fLastDoodle;
+	Rescue fRescue;
+	BBitmap* fDoodle[kDoodles][kDoodleFrames];
+	float fRegenWait, fRegen, fAurora; // shields: how long since the last hit still to wait, how far the next one is charged, and
+	                                   // how long the aurora of one just restored still glows
+	float fNextComet, fShock, fShockForce;     // the shock wave of a supernova reaching the ship: its age, below 0 on its way
+	NovaArt fArt;
 	Star fStars[90];
 	int fState;                 // 0 tube, 1 open space planned, 2 open space, 3 the UFOs leave, 4 the new tube is there
 	float fOpenTime, fFleeTime, fNextOpenU, fNextNova, fNextWave, fOpenness, fBannerTime;
-	char fBanner[96];
+	char fBanner[128];
 	BBitmap** fLevels;           // the backdrop, from the dimmed one (0) to the brightest (kLevels - 1): drawing one is cheap, blending is not
 	std::vector<Squeeze> fSqueezes;
 	std::vector<Spike> fSpikes;
@@ -1323,7 +3070,7 @@ class GameWindow : public BWindow {
 public:
 	GameWindow(BRect frame, BBitmap* backdrop, BBitmap** levels)
 		:
-		BWindow(frame, "Desktop Space Game", B_NO_BORDER_WINDOW_LOOK, B_MODAL_ALL_WINDOW_FEEL,
+		BWindow(frame, "Desktop Portals (a space game)", B_NO_BORDER_WINDOW_LOOK, B_MODAL_ALL_WINDOW_FEEL,
 			B_NOT_RESIZABLE | B_NOT_MOVABLE | B_NOT_ZOOMABLE | B_ASYNCHRONOUS_CONTROLS | B_AVOID_FRONT)
 	{
 		AddChild(new GameView(Bounds(), backdrop, levels));
@@ -1337,6 +3084,40 @@ public:
 };
 
 
+// The other windows are put away while the game is played (minimized) and brought back when it ends: their tokens are kept.
+static std::vector<int32> sPutAway;
+
+static void PutWindowsAway()
+{
+	int32* tokens = NULL;
+	int32 count = 0;
+	const int32 workspace = current_workspace();
+	if (BPrivate::get_window_order(workspace, &tokens, &count) != B_OK || tokens == NULL)
+		return;
+	const team_id own = be_app->Team();
+	for (int32 i = 0; i < count; i++) {       // (the front one first)
+		client_window_info* info = get_window_info(tokens[i]);
+		if (info == NULL)
+			continue;
+		if (info->team != own && info->feel == B_NORMAL_WINDOW_FEEL && !info->is_mini && info->show_hide_level <= 0
+			&& (info->workspaces & (1 << workspace)) != 0 && info->layer > 0) {
+			sPutAway.push_back(info->server_token);
+			do_window_action(info->server_token, B_MINIMIZE_WINDOW, BRect(), false);
+		}
+		free(info);
+	}
+	free(tokens);
+}
+
+static void BringWindowsBack()
+{
+	// (the back one first, so that the one that was in front is in front again)
+	for (int32 i = (int32)sPutAway.size() - 1; i >= 0; i--)
+		do_window_action(sPutAway[i], B_BRING_TO_FRONT, BRect(), false);
+	sPutAway.clear();
+}
+
+
 class GameApp : public BApplication {
 public:
 	GameApp()
@@ -1348,6 +3129,9 @@ public:
 
 	virtual void ReadyToRun()
 	{
+		PutWindowsAway();
+		if (!sPutAway.empty())
+			snooze(450000);       // (the picture of the desktop is taken when they are gone)
 		BScreen screen;
 		BBitmap* shot = NULL;
 		// the desktop as it is now: the window shows it behind the game (taken before the window is there)
@@ -1358,9 +3142,9 @@ public:
 			for (int i = 1; i < kLevels; i++)
 				levels[i] = new BBitmap(shot);
 			for (int i = 1; i < kLevels; i++)
-				Dim(levels[i], 0.55f + 0.45f * 0.75f * i / (kLevels - 1));
+				Dim(levels[i], 0.28f + 0.62f * i / (kLevels - 1));
 			levels[0] = shot;
-			Dim(shot, 0.55f);
+			Dim(shot, 0.28f);
 		}
 		fWindow = new GameWindow(screen.Frame(), shot, levels);
 		fWindow->Show();
@@ -1370,6 +3154,7 @@ public:
 	virtual bool QuitRequested()
 	{
 		ShowCursor();
+		BringWindowsBack();
 		return true;
 	}
 

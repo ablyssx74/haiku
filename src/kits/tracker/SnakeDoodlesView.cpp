@@ -493,8 +493,12 @@ SnakeDoodlesView::MessageReceived(BMessage* message)
 		{
 			// the game takes the whole screen: Esc ends it and shows the desktop again
 			entry_ref ref;
-			if (get_ref_for_path("/boot/system/apps/SnakeTracker/SnakeSpaceGame", &ref) == B_OK)
+			if (get_ref_for_path("/boot/system/apps/SnakeTracker/SnakeSpaceGame", &ref) == B_OK) {
 				be_roster->Launch(&ref);
+				// (this window is not wanted while the game is played: it is closed, as a window that is open is in the game's way)
+				if (Window() != NULL)
+					Window()->PostMessage(B_QUIT_REQUESTED);
+			}
 			break;
 		}
 
@@ -577,7 +581,7 @@ SnakeDoodlesView::_FillEffects()
 		entry_ref ref;
 		if (get_ref_for_path("/boot/system/apps/SnakeTracker/SnakeSpaceGame", &ref) == B_OK) {
 			menu->AddSeparatorItem();
-			menu->AddItem(new BMenuItem(B_TRANSLATE("Desktop Space Game" B_UTF8_ELLIPSIS), new BMessage(kSpaceGame)));
+			menu->AddItem(new BMenuItem(B_TRANSLATE("Desktop Portals (a space game)"), new BMessage(kSpaceGame)));
 		}
 	}
 #endif

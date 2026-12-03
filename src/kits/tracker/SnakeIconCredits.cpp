@@ -61,6 +61,14 @@ static const Credit kOwn[] = {
 	{ "bird", "Birds" }, { "cloud", "Clouds" }, { "elephant", "Elephant" }, { "fish", "Fish" }
 };
 
+#if __GNUC__ >= 4
+// (the pictures of Desktop Portals, which is there on 64-bit Haiku only: a folder starting "space/" is a picture beside it)
+static const Credit kNasa[] = {
+	{ "space/cassiopeia-a.jpg", "Cassiopeia A" }, { "space/cygnus-loop.jpg", "Cygnus Loop" },
+	{ "space/kepler.jpg", "Kepler's remnant" }
+};
+#endif
+
 static const Section kSections[] = {
 	{ "Arti", "Arti", "Icons of the HVIF Store (hvif-store.art), MIT license", kArti, 5 },
 	{ "zuMi", "zuMi", "Icons of the HVIF Store (hvif-store.art), MIT license", kZuMi, 8 },
@@ -69,8 +77,12 @@ static const Section kSections[] = {
 	{ "Haiku, Inc. and contributors", "Haiku", "The dove is made from Haiku's mail_daemon icon, the dog from its Tracker "
 		"icon. MIT license", kHaiku, 2 },
 	{ "SnakeTracker", "SnakeTracker", "Drawn for SnakeTracker", kOwn, 4 }
+#if __GNUC__ >= 4
+	, { "NASA", "NASA/JPL-Caltech", "The supernova remnants of Desktop Portals (a space game): courtesy NASA/JPL-Caltech",
+		kNasa, 3 }
+#endif
 };
-static const int kSectionCount = 5;
+static const int kSectionCount = sizeof(kSections) / sizeof(kSections[0]);
 
 static const float kMargin = 22;
 static const float kTileWidth = 112;
@@ -83,6 +95,11 @@ static const float kIconSize = 84;
 static BBitmap*
 LoadFrame(const char* folder)
 {
+	if (strncmp(folder, "space/", 6) == 0) {
+		BString file("/boot/system/apps/SnakeTracker/");
+		file << folder;
+		return BTranslationUtils::GetBitmap(file.String());
+	}
 	const directory_which places[3] = { B_USER_SETTINGS_DIRECTORY, B_SYSTEM_DATA_DIRECTORY,
 		B_SYSTEM_NONPACKAGED_DATA_DIRECTORY };
 	for (int i = 0; i < 3; i++) {
