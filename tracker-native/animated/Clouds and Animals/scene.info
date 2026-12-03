@@ -24,6 +24,7 @@ piece duck count=1 speed=16 from=0.07 to=0.58 group=bird creature=10 faces=left 
 piece fish count=1 speed=1 from=0.1 to=0.6 group=bird creature=11 faces=left walks=water gait=jump
 piece gnome count=1 speed=40 from=0.08 to=0.7 group=bird creature=13 faces=left walks=water gait=swim
 piece netsurf count=1 speed=36 from=0.08 to=0.7 group=bird creature=14 faces=left walks=water gait=swim
+piece bezilla count=1 speed=26 from=0.1 to=0.85 group=bird creature=20 faces=left walks=water gait=swim
 piece yeti count=1 speed=22 from=0.1 to=1.0 group=bird creature=12 faces=left walks=ground
 piece cardinal count=5 y=360 spread=200 speed=65 from=0.08 to=0.72 time=16 rise=200 group=bird creature=15 faces=left
 piece butterfly count=5 y=460 spread=320 speed=34 from=0.07 to=0.4 time=15 rise=60 group=bird creature=16 faces=left gait=flutter

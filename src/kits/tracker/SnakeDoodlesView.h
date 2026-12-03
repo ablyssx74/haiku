@@ -44,7 +44,7 @@ private:
 	BMenuField* fEffectField;
 	BButton* fCreditsButton;
 	// the things there can be: flying ones (the first kFlying), walking ones (as SnakeAnimation has them), and clouds
-	enum { kFlying = 7, kWalkers = 13, kWalkerFields = 9, kObjects = kFlying + kWalkers + 1 };
+	enum { kFlying = 7, kWalkers = 14, kWalkerFields = 9, kObjects = kFlying + kWalkers + 1 };
 
 	BMenuField* fObjectsField;	// what is there: any of birds, doves, the walking animals and clouds
 	BMenuField* fSettingsField;	// whose choices show on the left: the flying ones', or one walking animal's

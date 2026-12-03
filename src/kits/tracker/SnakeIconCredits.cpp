@@ -18,6 +18,7 @@
 #include <Window.h>
 
 #include <algorithm>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -46,7 +47,7 @@ static const Credit kArti[] = {
 static const Credit kZuMi[] = {
 	{ "frog", "Frog" }, { "turtle", "Turtle" }, { "fetch", "Fetch" }, { "duck", "Rubber duck" },
 	{ "cardinal", "Cardinal" }, { "butterfly", "Butterfly" }, { "paperplane", "Paper plane" },
-	{ "yeti", "Abominable snowman" }
+	{ "yeti", "Abominable snowman" }, { "bezilla", "BeZilla" }
 };
 
 static const Credit kSurfers[] = {
@@ -71,7 +72,7 @@ static const Credit kNasa[] = {
 
 static const Section kSections[] = {
 	{ "Arti", "Arti", "Icons of the HVIF Store (hvif-store.art), MIT license", kArti, 5 },
-	{ "zuMi", "zuMi", "Icons of the HVIF Store (hvif-store.art), MIT license", kZuMi, 8 },
+	{ "zuMi", "zuMi", "Icons of the HVIF Store (hvif-store.art), MIT license", kZuMi, 9 },
 	{ "More from the HVIF Store", "HVIF Store", "The surfers: icons of the HVIF Store (hvif-store.art), MIT license",
 		kSurfers, 2 },
 	{ "Haiku, Inc. and contributors", "Haiku", "The dove is made from Haiku's mail_daemon icon, the dog from its Tracker "
@@ -342,7 +343,14 @@ private:
 		if (bitmap != NULL) {
 			SetDrawingMode(B_OP_ALPHA);
 			SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
-			DrawBitmap(bitmap, bitmap->Bounds(), icon, B_FILTER_BITMAP_BILINEAR);
+			// (a picture that is wider than high, or higher than wide, keeps its shape)
+			BRect shaped = icon;
+			const float wide = bitmap->Bounds().Width() + 1, high = bitmap->Bounds().Height() + 1;
+			if (wide > high)
+				shaped.InsetBy(0, floorf((shaped.Height() - shaped.Height() * high / wide) / 2));
+			else if (high > wide)
+				shaped.InsetBy(floorf((shaped.Width() - shaped.Width() * wide / high) / 2), 0);
+			DrawBitmap(bitmap, bitmap->Bounds(), shaped, B_FILTER_BITMAP_BILINEAR);
 			SetDrawingMode(B_OP_COPY);
 		}
 
@@ -398,7 +406,7 @@ private:
 		bar->SetSteps(24, room);
 	}
 
-	BBitmap* fIcons[kSectionCount][8];
+	BBitmap* fIcons[kSectionCount][12];
 	float fHeight;
 	int fHover;
 };

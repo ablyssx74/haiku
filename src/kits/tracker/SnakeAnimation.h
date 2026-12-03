@@ -26,7 +26,8 @@
 // A bird line may be for another creature than the first one: "creature=1" (the mail daemon's dove in the bundled scene),
 // then walking ones: "creature=2" (the Tracker dog), 3 (hare), 4 (frog), 5 (turtle), 6 (Fetch), 7 (panda), 8 (elephant),
 // 9 (swan), 10 (rubber duck), 11 (fish, "gait=jump": it jumps out of the water, with splashes); and flying ones again, 12
-// (cardinal) and 13 (butterfly). The settings choose which are
+// (cardinal) and 13 (butterfly), and walking again, 20 (BeZilla: a water monster that swims, shows only its head now and then,
+// and dives under with a splash to hide). The settings choose which are
 // there, any together; each walking one has choices of its own. "faces=left" says that the pictures look to the left: they are mirrored for flying to
 // the right.
 // Birds may also rest on those tops: smaller the higher up the screen, as farther off.
@@ -101,7 +102,7 @@ public:
 	// the walking creatures (the dog, hare, frog, turtle, Fetch, panda, elephant, swan, duck), and the choices for each: there or not, how many (1 to 3), size and speed in percent, how
 	// likely it stops to look about, and only peeks, where it goes (anywhere, far up the screen, low down), how likely it
 	// lies down to sleep (the dog)
-	enum { kWalkers = 13, kWalkerFields = 9 };
+	enum { kWalkers = 14, kWalkerFields = 9 };
 	enum { kShow, kCount, kSize, kSpeed, kLooks, kPeeks, kWhere, kSleeps, kHides };
 
 	// what the settings say about the scene
@@ -166,7 +167,8 @@ public:
 				{ 1, 2,  31, 100,  65, 30, 1, 50, 12 },		// the fish (two of them)
 				{ 1, 1,  68, 100,  65, 14, 0,  0,  0 },		// the snowman
 				{ 1, 1,  70, 295,   0, 81, 0,  0,  0 },		// the surfing gnome (it rides the waves; the board's angle, and its height above the water)
-				{ 1, 1,  90, 244,   0, 100, 0,  0,  0 }		// the surfing monkey (NetSurf)
+				{ 1, 1,  90, 244,   0, 100, 0,  0,  0 },	// the surfing monkey (NetSurf)
+				{ 1, 1,  80,  70,  40,  40, 0,  0, 55 }		// BeZilla (it dives under to hide)
 			};
 			memcpy(walker, start, sizeof(start));
 			for (int i = 0; i < 7; i++)
@@ -948,7 +950,7 @@ public:
 private:
 	// how fast the pointer must be going, in places a second, when something is let go for it to be flung
 	enum { kFlingSpeed = 300 };
-	enum { kMaxKinds = 32, kMaxFrames = 120, kMaxPieces = 200, kLevels = 20, kMostOfAGroup = 40, kCell = 6,
+	enum { kMaxKinds = 40, kMaxFrames = 120, kMaxPieces = 200, kLevels = 20, kMostOfAGroup = 40, kCell = 6,
 		kBaseOptions = 48, kOptionCount = kBaseOptions + kWalkers * kWalkerFields, kMostIcons = 64, kMostWindows = 96, kFlatLevels = 24, kPoses = 8, kMostPerched = 4 };
 	enum { kOther, kBirds, kClouds };
 	enum { kFlying, kLanding, kResting, kLeaving, kAway };
@@ -959,7 +961,8 @@ private:
 	enum { kGaitWalk, kGaitHop, kGaitLeap, kGaitWaddle, kGaitPlay, kGaitSit, kGaitSwim, kGaitFlutter, kGaitJump };
 	// (the walkers are creatures 2 to 2 + kWalkers - 1; the last two, the surfers, ride waves on the wallpaper's water)
 	enum { kGnome = 13, kNetSurf = 14 };
-	enum { kCardinal = 2 + kWalkers, kButterfly, kUfo, kPlane, kPaperPlane };
+	// (the flying ones' numbers stay as the scenes have them; BeZilla, a walker added after them, is 20, and the last walker)
+	enum { kCardinal = 15, kButterfly, kUfo, kPlane, kPaperPlane, kBeZilla };
 	enum { kMostTracks = 48, kMostWalkers = 3 };
 	enum { kOnIcon, kOnDock, kOnTab, kOnBorder, kOnScene };
 	// the sizes a bird sits at: as on an icon, and smaller for tops farther off
@@ -1099,6 +1102,8 @@ private:
 		BRect trailRect;
 	};
 
+	// (the splashes of BeZilla: the water bubbling before it comes up, and what it leaves when it has gone under)
+	enum { kBubbles = 5, kDiveWake = 6 };
 	// a splash of a fish jumping: where, how wide, how old, of what kind
 	struct Splash {
 		float x;
@@ -1108,7 +1113,7 @@ private:
 		int kind;
 		int dir;			// a surfer's spray: the way it was going (-1, 1): the drops are thrown behind it; 0: all round
 	};
-	enum { kMostSplashes = 12 };
+	enum { kMostSplashes = 20 };
 
 	// a stretch of the top of something in the wallpaper that can be walked along: the height of its line, in cells, at
 	// each column of cells from the first
@@ -1156,7 +1161,8 @@ private:
 			"show_fish", "fish_count", "fish_size", "fish_speed", "fish_looks", "fish_peeks", "fish_where", "fish_sleeps", "fish_hides",
 			"show_yeti", "yeti_count", "yeti_size", "yeti_speed", "yeti_looks", "yeti_peeks", "yeti_where", "yeti_sleeps", "yeti_hides",
 			"show_gnome", "gnome_count", "gnome_size", "gnome_speed", "gnome_looks", "gnome_peeks", "gnome_where", "gnome_sleeps", "gnome_hides",
-			"show_netsurf", "netsurf_count", "netsurf_size", "netsurf_speed", "netsurf_looks", "netsurf_peeks", "netsurf_where", "netsurf_sleeps", "netsurf_hides" };
+			"show_netsurf", "netsurf_count", "netsurf_size", "netsurf_speed", "netsurf_looks", "netsurf_peeks", "netsurf_where", "netsurf_sleeps", "netsurf_hides",
+			"show_bezilla", "bezilla_count", "bezilla_size", "bezilla_speed", "bezilla_looks", "bezilla_peeks", "bezilla_where", "bezilla_sleeps", "bezilla_hides" };
 		return names[i];
 	}
 
@@ -1486,10 +1492,21 @@ private:
 		return kind.pictures[index];
 	}
 
+	// a walking creature's place in the walkers' choices
+	static int WalkerIndex(int creature)
+	{
+		return creature == kBeZilla ? kWalkers - 1 : max_c(0, min_c(creature - 2, kWalkers - 2));
+	}
+
+	static bool Monster(const Kind& kind)
+	{
+		return kind.creature == kBeZilla;
+	}
+
 	// a walking creature's choices
 	const int32* Mine(const Kind& kind) const
 	{
-		return fOptions.walker[max_c(0, min_c(kind.creature - 2, kWalkers - 1))];
+		return fOptions.walker[WalkerIndex(kind.creature)];
 	}
 
 	bool Shadows() const
@@ -1873,8 +1890,8 @@ private:
 
 	bool WantsCreature(int creature) const
 	{
-		if (creature >= 2 && creature < 2 + kWalkers)
-			return fOptions.walker[creature - 2][kShow] != 0;
+		if ((creature >= 2 && creature < 1 + kWalkers) || creature == kBeZilla)
+			return fOptions.walker[WalkerIndex(creature)][kShow] != 0;
 		return (creature == 0 ? fOptions.showBirds : creature == 1 ? fOptions.showDove
 			: creature == kCardinal ? fOptions.showCardinal : creature == kButterfly ? fOptions.showButterfly
 			: creature == kUfo ? fOptions.showUfo : creature == kPlane ? fOptions.showPlane
@@ -2862,11 +2879,18 @@ private:
 				piece.nextTrick = 4 + 5 * Dice();
 			} else {
 				piece.right = Dice() < 0.5f;
-				piece.peeking = !swims && Dice() * 100 < mine[kPeeks];
+				piece.peeking = (!swims || Monster(kind)) && Dice() * 100 < mine[kPeeks];
 				piece.sink = 1;
 				piece.walk = kRising;
+				if (Monster(kind)) {
+					// (first the water bubbles where it will come up: something is down there)
+					const float wx = bounds.left + (tracks[piece.track].first + piece.along + 0.5f) * kCell;
+					const float wy = TrackHeight(tracks[piece.track], piece.along, bounds) + 1;
+					AddSplash(wx, wy, WalkerHeight(wy, bounds, mine[kSize]) * 0.5f, kBubbles);
+				}
 			}
-			piece.walkTime = 0;
+			// (BZilla's rising waits for the bubbling: its time runs up to 0 meanwhile)
+			piece.walkTime = Monster(kind) ? -SplashLife(kBubbles) + 0.15f : 0;
 		}
 		if (piece.track < 0 || piece.track >= ways) {
 			piece.walk = kHidden;
@@ -2880,8 +2904,12 @@ private:
 		if (piece.walk == kRising) {
 			// (peeking, only its head and back come up)
 			const float to = piece.peeking ? 0.45f : 0;
-			const float part = min_c(1.0f, piece.walkTime / 1.6f);
+			const float part = max_c(0.0f, min_c(1.0f, piece.walkTime / 1.6f));
 			piece.sink = 1 + (to - 1) * part * part * (3 - 2 * part);
+			if (Monster(kind) && piece.walkTime >= 0 && piece.walkTime - passed < 0) {
+				// (it breaks the water)
+				AddSplash(bounds.left + (track.first + piece.along + 0.5f) * kCell, y + 1, height * 0.38f, 1);
+			}
 			if (part >= 1) {
 				piece.walk = piece.peeking ? kLooking : kWalking;
 				piece.walkTime = 0;
@@ -2947,7 +2975,19 @@ private:
 			// (one that hops finishes its hop first)
 			if (piece.walkTime > piece.walkStay && lift <= 0) {
 				// it stops to look about, or ducks behind
-				if (swims && Dice() * 100 < mine[kSleeps]) {
+				if (Monster(kind)) {
+					// it dives under to hide, looks about, or swims on (perhaps the other way)
+					if (Dice() * 100 < mine[kHides])
+						Dive(piece, kind, track, bounds, y, height);
+					else if (Dice() * 100 < mine[kLooks]) {
+						piece.walk = kLooking;
+						piece.walkStay = 2.5f + 3.0f * Dice();
+					} else {
+						piece.walkStay = 4 + 7 * Dice();
+						if (Dice() < 0.45f)
+							piece.right = !piece.right;
+					}
+				} else if (swims && Dice() * 100 < mine[kSleeps]) {
 					// it flies away
 					piece.walk = kFlyingOff;
 					piece.flyFrom = BPoint(bounds.left + (track.first + piece.along + 0.5f) * kCell,
@@ -2971,7 +3011,15 @@ private:
 		} else if (piece.walk == kLooking) {
 			frame = fmodf(piece.walkTime, 2.4f) > 1.1f ? 9 : 8;
 			if (piece.walkTime > piece.walkStay) {
-				if (swims && Dice() * 100 < mine[kSleeps]) {
+				if (Monster(kind)) {
+					if (piece.peeking || Dice() * 100 < mine[kHides])
+						Dive(piece, kind, track, bounds, y, height);
+					else {
+						piece.walk = kWalking;
+						piece.right = Dice() < 0.5f;
+						piece.walkStay = 4 + 6 * Dice();
+					}
+				} else if (swims && Dice() * 100 < mine[kSleeps]) {
 					piece.walk = kFlyingOff;
 					piece.flyFrom = BPoint(bounds.left + (track.first + piece.along + 0.5f) * kCell,
 						y + 1 + kind.height[piece.level] * 0.07f);
@@ -3007,9 +3055,14 @@ private:
 			const float part = min_c(1.0f, piece.walkTime / 1.4f);
 			piece.sink = from + (1 - from) * part * part * (3 - 2 * part);
 			if (part >= 1) {
+				if (Monster(kind)) {
+					// (what it leaves on the water, going on under it)
+					AddSplash(bounds.left + (track.first + piece.along + 0.5f) * kCell, y + 1, height * 0.6f, kDiveWake,
+						piece.right ? 1 : -1);
+				}
 				piece.walk = kHidden;
 				piece.walkTime = 0;
-				piece.walkStay = 2 + 5 * Dice();
+				piece.walkStay = Monster(kind) ? 4 + 9 * Dice() : 2 + 5 * Dice();
 				piece.shown = BRect();
 				return;
 			}
@@ -4082,15 +4135,104 @@ private:
 		for (int i = 0; i < fSplashCount; i++) {
 			changed.Include(SplashRect(fSplashes[i]));
 			fSplashes[i].age += passed;
-			if (fSplashes[i].age < 1.1f)
+			if (fSplashes[i].age < SplashLife(fSplashes[i].kind))
 				fSplashes[kept++] = fSplashes[i];
 		}
 		fSplashCount = kept;
 	}
 
+	// how long a splash of each kind lasts
+	static float SplashLife(int kind)
+	{
+		return kind == kBubbles ? 3.2f : kind == kDiveWake ? 3.6f : 1.1f;
+	}
+
+	static float Part(float value)
+	{
+		return value - floorf(value);
+	}
+
+	// the water bubbling where BeZilla is about to come up: more and bigger bubbles as it nears, foam and rings
+	static void DrawBubbles(BView* view, const Splash& splash)
+	{
+		const float p = min_c(1.0f, splash.age / SplashLife(kBubbles)), w = splash.width;
+		view->SetPenSize(1.0f);
+		view->SetHighColor(235, 248, 255, (uint8)(40 + 110 * p));
+		view->FillEllipse(BPoint(splash.x, splash.y), w * (0.15f + 0.35f * p), w * (0.025f + 0.04f * p));
+		for (int ring = 0; ring < 2; ring++) {
+			const float part = Part(splash.age * 1.1f + ring * 0.5f);
+			view->SetHighColor(235, 248, 255, (uint8)(170 * (1 - part) * p));
+			view->StrokeEllipse(BPoint(splash.x, splash.y), w * (0.2f + 0.75f * part), w * (0.035f + 0.12f * part));
+		}
+		const int count = 4 + (int)(30 * p * p);
+		for (int k = 0; k < count; k++) {
+			const float a = Part(k * 0.618f + 0.13f), b = Part(k * 0.377f + 0.41f), c = Part(k * 0.831f + 0.77f);
+			const float t = Part(splash.age * (1.1f + 1.3f * a) + b);
+			const float r = max_c(1.0f, w * (0.012f + 0.035f * c) * (0.5f + 0.8f * p));
+			const BPoint at(splash.x + (b - 0.5f) * w * (0.45f + 0.75f * p) + sinf(t * 9 + k) * r,
+				splash.y + w * 0.05f * (c - 0.5f) - t * w * (0.05f + 0.2f * p * a));
+			if (t < 0.82f) {
+				view->SetHighColor(210, 238, 250, (uint8)(90 + 40 * p));
+				view->FillEllipse(at, r, r);
+				view->SetHighColor(255, 255, 255, (uint8)(230 * (1 - t * 0.5f)));
+				view->StrokeEllipse(at, r, r);
+				view->FillEllipse(BPoint(at.x - r * 0.35f, at.y - r * 0.35f), r * 0.28f, r * 0.28f);
+			} else {
+				// (it bursts)
+				const float burst = (t - 0.82f) / 0.18f;
+				view->SetHighColor(255, 255, 255, (uint8)(200 * (1 - burst)));
+				view->StrokeEllipse(at, r * (1.2f + burst), r * (0.5f + burst * 0.4f));
+			}
+		}
+	}
+
+	// the wake left when it has gone under: rings spreading where it was, and a trail running on the way it swam, with a few
+	// bubbles, dying away
+	static void DrawDiveWake(BView* view, const Splash& splash)
+	{
+		const float p = min_c(1.0f, splash.age / SplashLife(kDiveWake)), w = splash.width;
+		const float way = splash.dir >= 0 ? 1.0f : -1.0f;
+		const float fade = (1 - p) * (1 - p * 0.4f);
+		view->SetPenSize(1.2f);
+		for (int ring = 0; ring < 3; ring++) {
+			const float part = p * 1.5f - ring * 0.22f;
+			if (part <= 0 || part > 1)
+				continue;
+			view->SetHighColor(235, 248, 255, (uint8)(180 * (1 - part)));
+			view->StrokeEllipse(BPoint(splash.x, splash.y), w * (0.15f + 0.85f * part), w * (0.025f + 0.15f * part));
+		}
+		const float head = splash.x + way * w * 1.6f * (1 - (1 - p) * (1 - p));
+		for (int side = -1; side <= 1; side += 2) {
+			for (int k = 0; k < 6; k++) {
+				const float t = k / 6.0f;
+				const float x = head - way * t * w * (0.25f + 1.1f * p);
+				const float y = splash.y + side * t * w * (0.04f + 0.1f * p);
+				view->SetHighColor(240, 250, 255, (uint8)(200 * fade * (1 - t)));
+				view->StrokeLine(BPoint(x, y), BPoint(x - way * w * 0.13f, y + side * w * 0.016f));
+			}
+		}
+		view->SetHighColor(255, 255, 255, (uint8)(140 * fade));
+		view->FillEllipse(BPoint(head, splash.y), w * 0.08f, w * 0.016f);
+		for (int k = 0; k < 9; k++) {
+			const float a = Part(k * 0.618f + 0.2f), t = Part(splash.age * (0.9f + a) + k * 0.31f);
+			const float r = max_c(1.0f, w * (0.01f + 0.018f * a));
+			view->SetHighColor(250, 253, 255, (uint8)(200 * fade * (1 - t)));
+			view->StrokeEllipse(BPoint(splash.x + way * w * 1.4f * p * Part(k * 0.37f), splash.y - t * w * 0.07f), r, r);
+		}
+	}
+
 	// a fish jumping out of the water or coming down into it: rings, a burst of drops, a crown, a spout, a skim
 	void DrawSplash(BView* view, const Splash& splash)
 	{
+		if (splash.kind == kBubbles || splash.kind == kDiveWake) {
+			view->PushState();
+			if (splash.kind == kBubbles)
+				DrawBubbles(view, splash);
+			else
+				DrawDiveWake(view, splash);
+			view->PopState();
+			return;
+		}
 		const float p = splash.age / 1.1f, w = splash.width;
 		const BPoint at(splash.x, splash.y);
 		view->PushState();
@@ -4250,6 +4392,42 @@ private:
 		}
 	}
 
+	// BeZilla goes under: a splash where it dives (its sinking is the walkers' own)
+	void Dive(Piece& piece, const Kind& kind, const Track& track, BRect bounds, float y, float height)
+	{
+		piece.walk = kSinking;
+		AddSplash(bounds.left + (track.first + piece.along + 0.5f) * kCell, y + 1, height * 0.38f, 1);
+		(void)kind;
+	}
+
+	// BeZilla's wake: two trails spreading out behind it on the water, with small waves running out along them
+	void DrawWake(BView* view, const Piece& piece, const Track& track, BRect bounds)
+	{
+		const float width = piece.shown.Width(), way = piece.right ? -1.0f : 1.0f;      // (behind it)
+		const float x = (piece.shown.left + piece.shown.right) / 2 + way * width * 0.05f;
+		const float y = TrackHeight(track, piece.along, bounds) + 1;
+		view->PushState();
+		view->SetDrawingMode(B_OP_ALPHA);
+		view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+		view->SetPenSize(max_c(1.0f, width * 0.012f));
+		const float run = fmodf(piece.walkTime * 1.1f + piece.number * 0.37f, 1.0f);
+		for (int side = -1; side <= 1; side += 2) {
+			for (int k = 0; k < 7; k++) {
+				const float t = (k + run) / 7.0f;
+				const float length = width * 1.35f;
+				const BPoint at(x + way * t * length, y + side * t * width * 0.11f + (side > 0 ? width * 0.015f : 0));
+				view->SetHighColor(235, 248, 255, (uint8)(190 * (1 - t) * (1 - piece.sink)));
+				view->StrokeLine(at, BPoint(at.x + way * width * (0.07f + 0.07f * t), at.y + side * width * 0.012f));
+				view->StrokeArc(at, width * (0.025f + 0.05f * t), width * (0.012f + 0.022f * t), side > 0 ? 200 : 20, 140);
+			}
+		}
+		// (foam where the water parts at its neck)
+		view->SetHighColor(255, 255, 255, (uint8)(160 * (1 - piece.sink)));
+		view->FillEllipse(BPoint(x - way * width * 0.22f, y), width * 0.07f, width * 0.018f);
+		view->FillEllipse(BPoint(x + way * width * 0.02f, y + 1), width * 0.09f, width * 0.016f);
+		view->PopState();
+	}
+
 	// the walker's picture as it is now, turned by its slope about the middle of its foot, which is put at `feet`;
 	// piece.shown is where the turned picture goes
 	void Tilt(Piece& piece, const Kind& kind, BPoint feet)
@@ -4359,6 +4537,8 @@ private:
 		if (swims && Surfs(kind) && piece.sink < 0.6f && piece.walk != kFlyingOff && !piece.held && piece.walk != kFalling)
 			DrawWave(view, piece, track, bounds);
 		else if (swims && piece.sink < 0.6f && piece.walk != kFlyingOff && !piece.held && piece.walk != kFalling) {
+			if (Monster(kind) && piece.walk == kWalking)
+				DrawWake(view, piece, track, bounds);
 			// rings on the water round it, spreading
 			const BPoint middle((piece.shown.left + piece.shown.right) / 2,
 				TrackHeight(track, piece.along, bounds) + 1);
@@ -4420,7 +4600,7 @@ private:
 	// surfer
 	static float WaterMargin(const Kind& kind, float width)
 	{
-		return Surfs(kind) ? width * 0.95f : kind.gait == kGaitSwim ? width * 0.35f : 0.0f;
+		return Surfs(kind) ? width * 0.95f : Monster(kind) ? width * 1.5f : kind.gait == kGaitSwim ? width * 0.35f : 0.0f;
 	}
 
 	// A surfer's run: straight along its stretch of water, from one end to the other, at the pace it has. Where the recognition
@@ -4904,7 +5084,7 @@ private:
 			const bool volume = !deep && group == kClouds && fOptions.cloudZ != 0;
 			kind.deep = deep;
 			// (fewer steps for large clouds, which take much memory)
-			const float chosen = (walks ? fOptions.walker[max_c(0, min_c(which - 2, kWalkers - 1))][kSize]
+			const float chosen = (walks ? fOptions.walker[WalkerIndex(which)][kSize]
 				: group == kBirds ? fOptions.birdSize
 				: group == kClouds ? fOptions.cloudSize : 100) / 100.0f;
 			scale *= chosen;
