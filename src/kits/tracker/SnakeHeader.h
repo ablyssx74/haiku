@@ -16,6 +16,7 @@
 
 #include <Bitmap.h>
 #include <Directory.h>
+#include <InterfaceDefs.h>
 #include <File.h>
 #include <FindDirectory.h>
 #include <Message.h>
@@ -124,14 +125,27 @@ WriteHeaderSettings(int32 extra, int32 align, int32 valign = kHeaderAlignMiddle,
 }
 
 
+// Whether the panel colours are dark: the logos of the system that have a dark version are taken in that one then.
+inline bool
+HeaderPanelIsDark()
+{
+	const rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
+	return 0.2126f * panel.red + 0.7152f * panel.green + 0.0722f * panel.blue < 128.0f;
+}
+
+
 // The logo the system itself has in the Deskbar's header, kept as a file of its own in the Deskbar's settings folder: taken from
 // the Deskbar of the system's package (whatever that system puts there), as the one of this Deskbar has been replaced. It is
 // made when \a make is set and the file is not there or the package is newer. false: there is none.
+// (Haiku's Deskbar has "R_LeafLogoBitmap"; RenkuOS's has the wordmark, "RenkuOS" in letters, and the mark, three dots, each in
+// a version for light and one for dark panel colours: the wordmark is taken, and the mark where there is no wordmark.)
 inline bool
 SystemLogoPath(BPath* logo, bool make)
 {
+	const bool dark = HeaderPanelIsDark();
 	BPath folder;
-	if (!HeaderIconPath(&folder, make) || folder.GetParent(&folder) != B_OK || logo->SetTo(folder.Path(), "system_logo.hvif") != B_OK)
+	if (!HeaderIconPath(&folder, make) || folder.GetParent(&folder) != B_OK
+		|| logo->SetTo(folder.Path(), dark ? "system_logo_dark.hvif" : "system_logo.hvif") != B_OK)
 		return false;
 	struct stat have;
 	const bool there = stat(logo->Path(), &have) == 0 && have.st_size > 0;
@@ -174,7 +188,11 @@ SystemLogoPath(BPath* logo, bool make)
 		BResources resources;
 		size_t length = 0;
 		if (file.InitCheck() == B_OK && resources.SetTo(&file) == B_OK) {
-			const void* data = resources.LoadResource(B_VECTOR_ICON_TYPE, "R_LeafLogoBitmap", &length);
+			const char* const names[] = { "R_LeafLogoBitmap", dark ? "R_WordmarkLogoDarkBitmap" : "R_WordmarkLogoBitmap",
+				dark ? "R_MarkLogoDarkBitmap" : "R_MarkLogoBitmap" };
+			const void* data = NULL;
+			for (size_t i = 0; i < sizeof(names) / sizeof(names[0]) && data == NULL; i++)
+				data = resources.LoadResource(B_VECTOR_ICON_TYPE, names[i], &length);
 			BFile target(logo->Path(), B_CREATE_FILE | B_ERASE_FILE | B_WRITE_ONLY);
 			made = data != NULL && length > 0 && target.InitCheck() == B_OK && target.Write(data, length) == (ssize_t)length;
 		}
