@@ -149,7 +149,15 @@ $(OUT)/snaketracker_server: snaketracker_server.cpp snaketracker_server.rdef VER
 	rc -o $(OUT)/snaketracker_server.rsrc snaketracker_server.rdef
 	xres -o $@ $(OUT)/snaketracker_server.rsrc
 	mimeset -f $@ >/dev/null 2>&1 || true
-server: $(OUT)/snaketracker_server $(OUT)/SnakeTrackerUpdateHelper $(OUT)/SnakeTrackerIconRestore $(if $(GCC2),,$(OUT)/SnakeTrackerDecorHelper)
+server: $(OUT)/snaketracker_server $(OUT)/SnakeTrackerUpdateHelper $(OUT)/SnakeTrackerIconRestore $(if $(GCC2),,$(OUT)/SnakeTrackerDecorHelper $(OUT)/SnakeSpaceGame)
+
+# Desktop Space Game (an animated doodle, 64-bit only: C++17): a program of its own with a window as big as the screen; the
+# Animated Doodles menu starts it.
+$(OUT)/SnakeSpaceGame: snaketracker_game.cpp snaketracker_game.rdef
+	@mkdir -p $(OUT)
+	$(SERVER_CXX) -std=gnu++17 -O2 -Wall -I$(DEV)/headers/private/interface -I$(DEV)/headers/private/shared -o $@ snaketracker_game.cpp -lbe $(SERVER_LIBS)
+	rc -o $(OUT)/snaketracker_game.rsrc snaketracker_game.rdef
+	xres -o $@ $(OUT)/snaketracker_game.rsrc
 
 # The window that fetches the window frames of the shell themes (the xfwm_decorators package: download, SHA-256 check, install
 # when the user says so): hDesktop's helper (src/apps/deskbar/shell/decor_helper.cpp, one source) with a name of its own.
@@ -216,7 +224,7 @@ package: all app look server
 	mkdir -p $(PKG)/apps/SnakeTracker/lib $(PKG)/add-ons/control_look $(PKG)/data/user_launch $(PKG)/servers \
 		$(PKG)/documentation/packages/snaketracker
 	cp $(OUT)/Tracker $(OUT)/Deskbar $(OUT)/SnakeTrackerUpdateHelper $(OUT)/SnakeTrackerIconRestore $(PKG)/apps/SnakeTracker/
-	$(if $(GCC2),,cp $(OUT)/SnakeTrackerDecorHelper $(PKG)/apps/SnakeTracker/)
+	$(if $(GCC2),,cp $(OUT)/SnakeTrackerDecorHelper $(OUT)/SnakeSpaceGame $(PKG)/apps/SnakeTracker/)
 	mkdir -p $(PKG)/boot/pre-uninstall
 	cp package/icon_restore.sh $(PKG)/boot/pre-uninstall/snaketracker-icons.sh
 	chmod 755 $(PKG)/boot/pre-uninstall/snaketracker-icons.sh

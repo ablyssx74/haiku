@@ -9,6 +9,7 @@
 #include <LayoutBuilder.h>
 #include <MenuField.h>
 #include <MenuItem.h>
+#include <Entry.h>
 #include <Path.h>
 #include <Application.h>
 #include <Roster.h>
@@ -41,6 +42,7 @@ static const uint32 kCloudNumber = 'adCn';
 static const uint32 kGetMap = 'adGm';
 static const uint32 kDistort = 'adDk';
 static const uint32 kDistortOn = 'adDo';
+static const uint32 kSpaceGame = 'adSg';
 static const uint32 kCredits = 'adCr';
 static const uint32 kObjectsNone = 'adNo';
 
@@ -487,6 +489,15 @@ SnakeDoodlesView::MessageReceived(BMessage* message)
 			StartMapDownload();
 			break;
 
+		case kSpaceGame:
+		{
+			// the game takes the whole screen: Esc ends it and shows the desktop again
+			entry_ref ref;
+			if (get_ref_for_path("/boot/system/apps/SnakeTracker/SnakeSpaceGame", &ref) == B_OK)
+				be_roster->Launch(&ref);
+			break;
+		}
+
 		case kDistortOn:
 		{
 			// "Wallpaper Distort" in the menu of animated wallpapers: all the kinds, or none
@@ -560,6 +571,16 @@ SnakeDoodlesView::_FillEffects()
 	BMenuItem* distort = new BMenuItem(B_TRANSLATE("Wallpaper Distort"), new BMessage(kDistortOn));
 	distort->SetMarked(options.distortOn != 0);
 	menu->AddItem(distort);
+#if __GNUC__ >= 4
+	// the game is a program of its own (64-bit only): the item is there when it is
+	{
+		entry_ref ref;
+		if (get_ref_for_path("/boot/system/apps/SnakeTracker/SnakeSpaceGame", &ref) == B_OK) {
+			menu->AddSeparatorItem();
+			menu->AddItem(new BMenuItem(B_TRANSLATE("Desktop Space Game" B_UTF8_ELLIPSIS), new BMessage(kSpaceGame)));
+		}
+	}
+#endif
 	menu->SetTargetForItems(this);
 	// (the menu says what is chosen: the scene, and the distortion)
 	BString label(fFolder.Length() > 0 ? BPath(fFolder.String()).Leaf() : B_TRANSLATE("None"));
