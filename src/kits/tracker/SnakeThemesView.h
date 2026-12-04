@@ -29,7 +29,7 @@ public:
 	virtual void MessageReceived(BMessage* message);
 
 private:
-	enum { kThemes = 7, kWidgets = 5 };
+	enum { kThemes = 8, kWidgets = 5 };
 
 	void _Load();
 	void _Save();

@@ -48,9 +48,9 @@ static const uint32 kSelectMedia = 'thMs';
 static const uint32 kMediaChosen = 'thMf';
 
 // the themes, as the Deskbar's SnakeShell and hDesktop number them (shell/shell_types.h), and the keys they are kept under
-static const int32 kThemeCount = 7;
+static const int32 kThemeCount = 8;
 static const char* const kHideKeys[kThemeCount] = { "hide_deskbar_default", "hide_deskbar_qnx", "hide_deskbar_qnx_dark",
-	"hide_deskbar_xp", "hide_deskbar_xp_dark", "hide_deskbar_11", "hide_deskbar_11_dark" };
+	"hide_deskbar_xp", "hide_deskbar_xp_dark", "hide_deskbar_11", "hide_deskbar_11_dark", "hide_deskbar_ocean" };
 
 // the widgets: the bits of "theme_widgets" (shell/shell_types.h). The window titles are on unless their bit is set.
 enum { kWidgetCpu = 1, kWidgetEyes = 2, kWidgetWorkspaces = 4, kWidgetAppCpu = 8, kWidgetTitles = 16 };
@@ -244,7 +244,7 @@ SnakeThemesView::SnakeThemesView()
 	BPopUpMenu* menu = new BPopUpMenu("themes");
 	const char* const names[kThemes] = { B_TRANSLATE("None (the Deskbar's own look)"), B_TRANSLATE("QNX"),
 		B_TRANSLATE("QNX dark"), B_TRANSLATE("XP style"), B_TRANSLATE("XP style dark"), B_TRANSLATE("11 style"),
-		B_TRANSLATE("11 style dark") };
+		B_TRANSLATE("11 style dark"), B_TRANSLATE("Ocean pier") };
 	for (int32 i = 0; i < kThemes; i++) {
 		BMessage* message = new BMessage(kPickTheme);
 		message->AddInt32("theme", i);
@@ -600,22 +600,22 @@ SnakeThemesView::_Show()
 		const bool on = kWidgetBits[i] == kWidgetTitles ? (fWidgets[fTheme] & kWidgetBits[i]) == 0
 			: (fWidgets[fTheme] & kWidgetBits[i]) != 0;
 		fWidget[i]->SetValue(on ? B_CONTROL_ON : B_CONTROL_OFF);
-		const bool offered = fTheme > 0 && (!IsQnx(fTheme) || i == 1 || i == 3 || i == 4);
+		const bool offered = fTheme > 0 && fTheme != 7 && (!IsQnx(fTheme) || i == 1 || i == 3 || i == 4);
 		fWidget[i]->SetEnabled(offered);
 	}
 	// (the taskbars of the XP and 11 styles follow the wallpaper; the QNX ones have no such choice)
 	fFollowBar->SetValue((fWidgets[fTheme] & kThemeBarPlain) == 0 ? B_CONTROL_ON : B_CONTROL_OFF);
 	fFollowSelector->SetValue((fWidgets[fTheme] & kThemeSelectorPlain) == 0 ? B_CONTROL_ON : B_CONTROL_OFF);
-	fFollowBar->SetEnabled(fTheme > 2);
-	fFollowSelector->SetEnabled(fTheme > 2);
+	fFollowBar->SetEnabled(fTheme > 2 && fTheme != 7);
+	fFollowSelector->SetEnabled(fTheme > 2 && fTheme != 7);
 	BMenuItem* cpu = fCpuStyle->Menu()->ItemAt((fWidgets[fTheme] & kWidgetCpuOwn) != 0 ? 1 : 0);
 	if (cpu != NULL)
 		cpu->SetMarked(true);
-	fCpuStyle->SetEnabled(fTheme > 0 && !IsQnx(fTheme));
+	fCpuStyle->SetEnabled(fTheme > 0 && fTheme != 7 && !IsQnx(fTheme));
 	BMenuItem* workspaces = fWorkspaceStyle->Menu()->ItemAt((fWidgets[fTheme] & kWidgetWorkspacesOwn) != 0 ? 1 : 0);
 	if (workspaces != NULL)
 		workspaces->SetMarked(true);
-	fWorkspaceStyle->SetEnabled(fTheme > 0);
+	fWorkspaceStyle->SetEnabled(fTheme > 0 && fTheme != 7);
 	fMediaField->SetEnabled(IsQnx(fTheme));
 	fLoading = false;
 

@@ -101,6 +101,7 @@
 #include "shell/qnx_theme.h"
 #include "shell/xp_theme.h"
 #include "shell/eleven_theme.h"
+#include "shell/ocean_theme.h"
 #include "shell/shell_decorator.h"
 #include "SnakeMaximize.h"
 

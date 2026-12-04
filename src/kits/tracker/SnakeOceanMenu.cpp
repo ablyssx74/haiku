@@ -4,6 +4,10 @@
 #include <Catalog.h>
 #include <CheckBox.h>
 #include <LayoutBuilder.h>
+#include <Path.h>
+#include <Message.h>
+#include <FindDirectory.h>
+#include <File.h>
 #include <StringView.h>
 
 #undef B_TRANSLATION_CONTEXT
@@ -539,15 +543,80 @@ bool Show(BPoint, const BMessenger&, const BMessenger&) { return false; }
 namespace BPrivate {
 
 static const uint32 kMenuBox = 'soMb';
+static const uint32 kPierBox = 'soPb';
+static const int32 kOceanTheme = 7;       // (shell/shell_types.h of the Deskbar: kThemeOcean)
+
+
+static bool
+SettingsFileAt(BPath& path, const char* name)
+{
+	return find_directory(B_USER_SETTINGS_DIRECTORY, &path) == B_OK && path.Append(name) == B_OK;
+}
+
+
+// The shell themes' settings, the Deskbar's own file; before there is one, hDesktop's, which the Deskbar would take over.
+static void
+ReadThemes(BMessage& settings)
+{
+	BPath path;
+	BFile file;
+	if (SettingsFileAt(path, "snaketracker_shell") && file.SetTo(path.Path(), B_READ_ONLY) == B_OK
+		&& settings.Unflatten(&file) == B_OK)
+		return;
+	settings.MakeEmpty();
+	if (SettingsFileAt(path, "hdesktop_settings") && file.SetTo(path.Path(), B_READ_ONLY) == B_OK
+		&& settings.Unflatten(&file) != B_OK)
+		settings.MakeEmpty();
+}
+
+
+static bool
+PierChosen()
+{
+	BMessage settings;
+	ReadThemes(settings);
+	return settings.GetInt32("theme", 0) == kOceanTheme;
+}
+
+
+// Puts the pier in the Deskbar's place, or gives back the theme there was before it. The Deskbar sees the file change.
+static void
+ChoosePier(bool on)
+{
+	BMessage settings;
+	ReadThemes(settings);
+	const int32 theme = settings.GetInt32("theme", 0);
+	if (on == (theme == kOceanTheme))
+		return;
+	int32 wanted = on ? kOceanTheme : settings.GetInt32("theme_before_pier", 0);
+	if (on) {
+		settings.RemoveName("theme_before_pier");
+		settings.AddInt32("theme_before_pier", theme);
+	}
+	settings.RemoveName("theme");
+	settings.AddInt32("theme", wanted);
+	BPath path;
+	if (SettingsFileAt(path, "snaketracker_shell")) {
+		BFile file(path.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
+		if (file.InitCheck() == B_OK)
+			settings.Flatten(&file);
+	}
+}
 
 
 SnakeOceanView::SnakeOceanView()
 	:
 	BGroupView("animated desktop", B_VERTICAL)
 {
+	fPierBox = new BCheckBox("pier", B_TRANSLATE("The pier in place of the Deskbar"), new BMessage(kPierBox));
 	fMenuBox = new BCheckBox("bubble menu", B_TRANSLATE("BeZilla bubble menu on the Desktop"), new BMessage(kMenuBox));
 	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_DEFAULT_SPACING)
+		.Add(new BStringView("unfinished", B_TRANSLATE("This is in the works...")))
 		.Add(new BStringView("theme", B_TRANSLATE("Theme: Ocean")))
+		.Add(fPierBox)
+		.Add(new BStringView("pier1", B_TRANSLATE("Along the bottom of the screen: a ship's wheel for the menu, a boat for each")))
+		.Add(new BStringView("pier2", B_TRANSLATE("running program, the tray and the clock by a lighthouse. While hDesktop runs,")))
+		.Add(new BStringView("pier3", B_TRANSLATE("its own look is shown instead.")))
 		.Add(fMenuBox)
 		.Add(new BStringView("what", B_TRANSLATE("A right-click on the Desktop brings BeZilla up beside the pointer,")))
 		.Add(new BStringView("what2", B_TRANSLATE("with the choices in bubbles. \"More\xE2\x80\xA6\" opens the usual menu.")))
@@ -560,6 +629,8 @@ void
 SnakeOceanView::AttachedToWindow()
 {
 	BGroupView::AttachedToWindow();
+	fPierBox->SetTarget(this);
+	fPierBox->SetValue(PierChosen());
 	fMenuBox->SetTarget(this);
 	fMenuBox->SetValue(SnakeOceanMenu::Enabled());
 }
@@ -568,7 +639,9 @@ SnakeOceanView::AttachedToWindow()
 void
 SnakeOceanView::MessageReceived(BMessage* message)
 {
-	if (message->what == kMenuBox)
+	if (message->what == kPierBox)
+		ChoosePier(fPierBox->Value() != 0);
+	else if (message->what == kMenuBox)
 		SnakeOceanMenu::SetEnabled(fMenuBox->Value() != 0);
 	else
 		BGroupView::MessageReceived(message);
