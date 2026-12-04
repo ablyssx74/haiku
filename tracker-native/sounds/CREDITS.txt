@@ -1,0 +1,6 @@
+Sounds of "Desktop Portals (a space game)": LMMS sounds (made using LMMS, https://lmms.io).
+
+background.ogg  the music, looped
+ship_shot.ogg   the ship's lasers
+ufo_shot.ogg    the UFOs' shots
+hit.ogg         a hit on the ship, a UFO or the captive (reworked: pitched down, less hiss, with an added low thump)

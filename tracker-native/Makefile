@@ -155,7 +155,7 @@ server: $(OUT)/snaketracker_server $(OUT)/SnakeTrackerUpdateHelper $(OUT)/SnakeT
 # Animated Doodles menu starts it.
 $(OUT)/SnakeSpaceGame: snaketracker_game.cpp snaketracker_game.rdef
 	@mkdir -p $(OUT)
-	$(SERVER_CXX) -std=gnu++17 -O2 -Wall -I$(DEV)/headers/private/interface -I$(DEV)/headers/private/shared -o $@ snaketracker_game.cpp -lbe -ltranslation $(SERVER_LIBS)
+	$(SERVER_CXX) -std=gnu++17 -O2 -Wall -I$(DEV)/headers/private/interface -I$(DEV)/headers/private/shared -o $@ snaketracker_game.cpp -lbe -ltranslation -lmedia $(SERVER_LIBS)
 	rc -o $(OUT)/snaketracker_game.rsrc snaketracker_game.rdef
 	xres -o $@ $(OUT)/snaketracker_game.rsrc
 
@@ -225,7 +225,7 @@ package: all app look server
 		$(PKG)/documentation/packages/snaketracker
 	cp $(OUT)/Tracker $(OUT)/Deskbar $(OUT)/SnakeTrackerUpdateHelper $(OUT)/SnakeTrackerIconRestore $(PKG)/apps/SnakeTracker/
 	$(if $(GCC2),,cp $(OUT)/SnakeTrackerDecorHelper $(OUT)/SnakeSpaceGame $(PKG)/apps/SnakeTracker/)
-	$(if $(GCC2),,cp -r space $(PKG)/apps/SnakeTracker/)
+	$(if $(GCC2),,cp -r space sounds $(PKG)/apps/SnakeTracker/)
 	mkdir -p $(PKG)/boot/pre-uninstall
 	cp package/icon_restore.sh $(PKG)/boot/pre-uninstall/snaketracker-icons.sh
 	chmod 755 $(PKG)/boot/pre-uninstall/snaketracker-icons.sh

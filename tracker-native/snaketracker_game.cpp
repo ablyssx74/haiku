@@ -12,6 +12,8 @@
 // Phase 1: the ship, the tunnel, the walls, crashing, score. Phase 2: UFOs that come in, fire plasma at the ship (three shields)
 // and can be shot down; the lasers stop at the grid walls. (Phase 3: the recognition engine
 // shaping the walls and helping the ship, from the maps SnakeTracker makes of the wallpaper.)
+#include <AppFileInfo.h>
+#include <File.h>
 #include <Application.h>
 #include <Bitmap.h>
 #include <Cursor.h>
@@ -23,9 +25,14 @@
 #include <Font.h>
 #include <IconUtils.h>
 #include <InterfaceDefs.h>
+#include <Locker.h>
+#include <MediaDefs.h>
+#include <MediaFile.h>
+#include <MediaTrack.h>
 #include <MessageRunner.h>
 #include <OS.h>
 #include <Screen.h>
+#include <SoundPlayer.h>
 #include <String.h>
 #include <View.h>
 #include <Window.h>
@@ -81,6 +88,8 @@ struct Ufo {
 	float away = 0;             // how long it has been leaving
 	bool elusive = false;       // the big one where it cannot be hit: it slips out of the way of every laser
 	bool wing = false;          // the one that flies with it, and shoots for it
+	int escort = -1;            // in the open space: one of those that fly before the big one and shield it (its place)
+	float armor = 0;            // the big one in the open space: just hit, its field is up that long
 	float dodgeX = 0, dodgeY = 0, toX = 0, toY = 0;      // how far it has slipped aside, and wants to
 	float climb = 0;            // among the mountains: below 0, how far above its place it still is, coming in over the tops
 	int hp;
@@ -414,6 +423,11 @@ static const float kZigTime = 3.2f;
 static const float kRegenWaitTime = 7.0f;     // after a hit, before the shields begin to charge
 static const float kRegenTime = 6.0f;         // to charge one
 static const float kAuroraTime = 3.5f;
+static const float kIntroTime = 1.7f;         // the leaf that falls into the face before the game begins
+static const int kLeafSide = 768;             // ... drawn from the system's own leaf icon at this size
+static const float kAlertTime = 5.0f;         // a flashing alert
+static const int kEscorts = 3;                // the UFOs that shield the big one in the open space
+static const float kEscortWait = 4.5f;        // ... and how long until one shot down is followed by another
 
 struct Star {
 	float angle, dist;
@@ -431,6 +445,7 @@ struct Seg {
 
 struct Bolt {
 	float x, y, z;
+	float vy = 0;                // (only while attacked from behind: toward the height of the UFOs ahead)
 };
 
 static float Random()
@@ -443,6 +458,211 @@ static float Clamp(float value, float least, float most)
 	return value < least ? least : (value > most ? most : value);
 }
 
+
+
+// ---- the sounds ----
+// LMMS sounds (OGG files in the folder "sounds" beside the program), decoded whole at the start and mixed into one
+// BSoundPlayer: the music runs round, the effects are laid over it. Without the files, or without sound, the game is silent.
+enum { kSoundMusic, kSoundShot, kSoundUfo, kSoundHit, kSounds };
+
+class SoundBank {
+public:
+	SoundBank()
+		:
+		fPlayer(NULL),
+		fLock("sounds"),
+		fMusic(0)
+	{
+		memset(fVoice, 0, sizeof(fVoice));
+	}
+
+	// (the folder that holds the program's "sounds")
+	void Start(const char* folder)
+	{
+		static const char* const kName[kSounds] = { "background.ogg", "ship_shot.ogg", "ufo_shot.ogg", "hit.ogg" };
+		bool any = false;
+		for (int i = 0; i < kSounds; i++) {
+			BPath path(folder, kName[i]);
+			// (the UFOs' sound is a long warble: each shot is a piece out of its full part)
+			if (i == kSoundUfo)
+				Load(i, path.Path(), 2.2f, 0.6f);
+			else
+				Load(i, path.Path(), 0, 0);
+			any |= !fData[i].empty();
+		}
+		if (!any)
+			return;
+		media_raw_audio_format format = media_raw_audio_format::wildcard;
+		format.frame_rate = kRate;
+		format.channel_count = 2;
+		format.format = media_raw_audio_format::B_AUDIO_FLOAT;
+		format.byte_order = B_MEDIA_HOST_ENDIAN;
+		format.buffer_size = 4096;
+		fPlayer = new BSoundPlayer(&format, "Desktop Portals", &SoundBank::Fill, NULL, this);
+		if (fPlayer->InitCheck() != B_OK || fPlayer->Start() != B_OK) {
+			delete fPlayer;
+			fPlayer = NULL;
+			return;
+		}
+		fPlayer->SetHasData(true);
+	}
+
+	void Stop()
+	{
+		if (fPlayer == NULL)
+			return;
+		fPlayer->Stop(true, true);
+		delete fPlayer;
+		fPlayer = NULL;
+	}
+
+	// An effect, over whatever else is heard. A sound that is already at its most voices starts its oldest one again.
+	void Play(int which, float volume)
+	{
+		if (fPlayer == NULL || fData[which].empty() || !fLock.Lock())
+			return;
+		static const int kMost[kSounds] = { 0, 4, 2, 4 };
+		int same = 0, oldest = -1, empty = -1;
+		for (int i = 0; i < kVoices; i++) {
+			if (fVoice[i].sound == 0) {
+				empty = i;
+				continue;
+			}
+			if (fVoice[i].sound != which)
+				continue;
+			same++;
+			if (oldest < 0 || fVoice[i].at > fVoice[oldest].at)
+				oldest = i;
+		}
+		const int use = same >= kMost[which] || empty < 0 ? oldest : empty;
+		if (use >= 0) {
+			fVoice[use].sound = which;
+			fVoice[use].at = 0;
+			fVoice[use].volume = volume;
+		}
+		fLock.Unlock();
+	}
+
+private:
+	static const int kRate = 48000;
+	static const int kVoices = 16;
+
+	struct Voice {
+		int sound;       // (0: none; the music is not a voice)
+		size_t at;       // in frames
+		float volume;
+	};
+
+	// The file's sound as pairs of floats at kRate; with a length, only that piece of it, faded in and out.
+	void Load(int which, const char* path, float from, float length)
+	{
+		entry_ref ref;
+		if (get_ref_for_path(path, &ref) != B_OK)
+			return;
+		BMediaFile file(&ref);
+		if (file.InitCheck() != B_OK || file.CountTracks() < 1)
+			return;
+		BMediaTrack* track = file.TrackAt(0);
+		if (track == NULL)
+			return;
+		media_format format;
+		format.Clear();
+		format.type = B_MEDIA_RAW_AUDIO;
+		format.u.raw_audio = media_raw_audio_format::wildcard;
+		format.u.raw_audio.format = media_raw_audio_format::B_AUDIO_FLOAT;
+		format.u.raw_audio.byte_order = B_MEDIA_HOST_ENDIAN;
+		std::vector<float> in;
+		if (track->DecodedFormat(&format) == B_OK) {
+			const media_raw_audio_format& raw = format.u.raw_audio;
+			const int channels = raw.channel_count;
+			const bool floats = raw.format == media_raw_audio_format::B_AUDIO_FLOAT;
+			const bool shorts = raw.format == media_raw_audio_format::B_AUDIO_SHORT;
+			if (channels > 0 && raw.buffer_size > 0 && (floats || shorts)) {
+				std::vector<uint8> buffer(raw.buffer_size);
+				int64 frames = 0;
+				while (track->ReadFrames(&buffer[0], &frames) == B_OK && frames > 0 && in.size() < (size_t)kRate * 2 * 120) {
+					for (int64 i = 0; i < frames; i++) {
+						for (int c = 0; c < 2; c++) {
+							const size_t n = i * channels + std::min(c, channels - 1);
+							in.push_back(floats ? ((const float*)&buffer[0])[n] : ((const int16*)&buffer[0])[n] / 32768.0f);
+						}
+					}
+				}
+				const size_t count = in.size() / 2;
+				const double step = raw.frame_rate / (double)kRate;
+				size_t first = (size_t)(from * raw.frame_rate);
+				if (first >= count)
+					first = 0;
+				size_t total = count > 1 ? (size_t)((count - 1 - first) / step) : 0;
+				if (length > 0)
+					total = std::min(total, (size_t)(length * kRate));
+				std::vector<float>& out = fData[which];
+				out.resize(total * 2);
+				for (size_t i = 0; i < total; i++) {
+					const double at = first + i * step;
+					const size_t a = (size_t)at, b = std::min(a + 1, count - 1);
+					const float part = (float)(at - a);
+					float fade = 1.0f;
+					if (length > 0)
+						fade = std::min(1.0f, std::min(i / (0.02f * kRate), (total - i) / (0.25f * kRate)));
+					for (int c = 0; c < 2; c++)
+						out[i * 2 + c] = (in[a * 2 + c] + (in[b * 2 + c] - in[a * 2 + c]) * part) * fade;
+				}
+			}
+		}
+		file.ReleaseTrack(track);
+	}
+
+	// (the files are quiet in different measures: the music's loudest is -18 dB, the UFOs' -29, the ship's shot -1)
+	void Mix(float* out, size_t frames)
+	{
+		static const float kLevel[kSounds] = { 2.2f, 0.3f, 13.0f, 0.8f };
+		memset(out, 0, frames * 2 * sizeof(float));
+		if (!fLock.Lock())
+			return;
+		const std::vector<float>& music = fData[kSoundMusic];
+		for (size_t i = 0; i < frames && !music.empty(); i++) {
+			if (fMusic * 2 >= music.size())
+				fMusic = 0;
+			out[i * 2] += music[fMusic * 2] * kLevel[kSoundMusic];
+			out[i * 2 + 1] += music[fMusic * 2 + 1] * kLevel[kSoundMusic];
+			fMusic++;
+		}
+		for (int v = 0; v < kVoices; v++) {
+			Voice& voice = fVoice[v];
+			if (voice.sound == 0)
+				continue;
+			const std::vector<float>& data = fData[voice.sound];
+			const float level = kLevel[voice.sound] * voice.volume;
+			for (size_t i = 0; i < frames && voice.at * 2 < data.size(); i++, voice.at++) {
+				out[i * 2] += data[voice.at * 2] * level;
+				out[i * 2 + 1] += data[voice.at * 2 + 1] * level;
+			}
+			if (voice.at * 2 >= data.size())
+				voice.sound = 0;
+		}
+		fLock.Unlock();
+		for (size_t i = 0; i < frames * 2; i++)
+			out[i] = std::max(-1.0f, std::min(1.0f, out[i]));
+	}
+
+	static void Fill(void* cookie, void* buffer, size_t size, const media_raw_audio_format& format)
+	{
+		if (format.format != media_raw_audio_format::B_AUDIO_FLOAT || format.channel_count != 2) {
+			memset(buffer, 0, size);
+			return;
+		}
+		((SoundBank*)cookie)->Mix((float*)buffer, size / (2 * sizeof(float)));
+	}
+
+	BSoundPlayer* fPlayer;
+	BLocker fLock;
+	std::vector<float> fData[kSounds];
+	size_t fMusic;
+	Voice fVoice[kVoices];
+};
+
+static SoundBank sSounds;
 
 
 class GameView : public BView {
@@ -480,6 +700,7 @@ public:
 		}
 		fShipSX = fShipSY = fShipSize = 0;
 		LoadDoodles();
+		LoadLeaf();
 		fMouseOverResume = fMouseOverRestart = false;
 		Reset();
 	}
@@ -488,6 +709,7 @@ public:
 	{
 		delete fRunner;
 		delete fSky;
+		delete fLeaf;
 		for (int i = 0; i < kDoodles; i++) {
 			for (int f = 0; f < kDoodleFrames; f++)
 				delete fDoodle[i][f];
@@ -662,6 +884,9 @@ private:
 		fOpenSpans.clear();
 		fNovas.clear();
 		fComets.clear();
+		fIntro = fLeaf != NULL ? kIntroTime : 0;
+		fAlertTime = 0;
+		fAlert[0] = 0;
 		fCam = kCameraBack;
 		fShipZ = fVz = 0;
 		fRear = 0;
@@ -678,8 +903,8 @@ private:
 		fHeld = -1;
 		fPairTime = 0;
 		fNextPair = 3.5f;
-		fWingWait = 0;
 		fMainSeen = false;
+		fEscortWait = 0;
 		fCaptiveLost = false;
 		fEnter = 0;
 		fNextComet = 2.0f;
@@ -729,6 +954,16 @@ private:
 		float dt = (now - fLast) / 1000000.0f;
 		fLast = now;
 		dt = Clamp(dt, 0.0f, 0.06f);
+		if (fIntro > 0) {
+			// before the game: the leaf falls; the world waits for it
+			fIntro -= dt;
+			if (fIntro > 0) {
+				RenderIntro();
+				return;
+			}
+			fIntro = 0;
+			fEnter = 0.45f;       // (out of the dark behind the leaf)
+		}
 		fSinceStart += dt;
 
 		if (!fCrashed) {
@@ -838,9 +1073,22 @@ private:
 		for (size_t i = 0; i < fComets.size();) {
 			Comet& comet = fComets[i];
 			comet.t += dt;
+			const float before = comet.z;
 			comet.x += comet.vx * dt;
 			comet.y += comet.vy * dt;
 			comet.z += comet.vz * dt;
+			if (!fCrashed && before > fShipZ && comet.z <= fShipZ
+				&& hypotf(comet.x - fShipX, comet.y - fShipY) < 0.32f + 0.2f * comet.size) {
+				// it strikes the ship, and breaks up on it
+				if (fGrace <= 0) {
+					Boom boom = { (comet.x - fShipX) * 0.4f, (comet.y - fShipY) * 0.4f, 0.02f, 0.0f, 1.0f };
+					boom.onShip = true;
+					fBooms.push_back(boom);
+				}
+				Hurt();
+				fComets.erase(fComets.begin() + i);
+				continue;
+			}
 			if (comet.z < -fCam + 0.9f || comet.t > 12.0f) fComets.erase(fComets.begin() + i); else i++;
 		}
 		for (size_t i = 0; i < fNovas.size();) {
@@ -849,6 +1097,7 @@ private:
 		}
 		fOpenness += ((IsOpen(fTravelled + 8.0f) ? 1.0f : 0.0f) - fOpenness) * std::min(1.0f, dt * 0.9f);
 		if (fBannerTime > 0) fBannerTime -= dt;
+		if (fAlertTime > 0) fAlertTime -= dt;
 		for (int i = 0; i < 90; i++) {
 			Star& star = fStars[i];
 			star.dist += dt * (0.18f + fSpeed * 0.012f) * (0.25f + star.dist * 1.6f);
@@ -934,7 +1183,11 @@ private:
 					fMainSeen = false;
 					fNextNova = 2.0f;
 					fNextComet = 1.5f;
-					Say(fScene == 1 ? "The wormhole opens: mountains ahead" : "The wormhole opens: open space");
+					if (fScene == 0 && PickCaptive()) {
+						char text[96];
+						snprintf(text, sizeof(text), "Last Chance To Save %s!", kDoodleName[fHeld]);
+						Alert(text);
+					}
 				}
 				break;
 			case 2: {
@@ -950,7 +1203,7 @@ private:
 						fMainSeen = true;
 					}
 				}
-				if (fNextWave <= 0 && fUfos.size() < (fScene == 1 ? 6u : 8u) && fOpenTime < lasts - 8.0f) {
+				if (fNextWave <= 0 && fUfos.size() < (fScene == 1 ? 6u : 9u) && fOpenTime < lasts - 8.0f) {
 					Ufo ufo;
 					ufo.z = kFarPlane * 0.9f;
 					ufo.ox = (Random() * 2 - 1) * 3.0f;
@@ -998,7 +1251,6 @@ private:
 					fNextWall = 45.0f;
 					fNextUfo = 10.0f;
 					fState = 4;
-					Say("A new wormhole");
 				}
 				break;
 			case 4:
@@ -1040,8 +1292,13 @@ private:
 				comet.x = side * (4.0f + 20.0f * Random());
 				comet.y = -(14.0f + 14.0f * Random());
 				// (among the mountains it stays up in the sky, and goes by over the ship)
-				const float passX = side * (fScene == 1 ? 5.0f + 5.0f * Random() : 2.2f + 2.6f * Random()),
+				float passX = side * (fScene == 1 ? 5.0f + 5.0f * Random() : 2.2f + 2.6f * Random()),
 					passY = fScene == 1 ? -(2.2f + 2.0f * Random()) : 0.8f + 2.2f * Random();
+				if (Random() < 0.55f) {
+					// this one comes for the ship: out of its way, or be struck
+					passX = fShipX + (Random() - 0.5f) * 0.3f;
+					passY = fShipY + (Random() - 0.5f) * 0.2f;
+				}
 				comet.vz = -comet.z / time;
 				comet.vx = (passX - comet.x) / time;
 				comet.vy = (passY - comet.y) / time;
@@ -1053,6 +1310,14 @@ private:
 		}
 		while (fOpenSpans.size() > 1 && fOpenSpans.front().to < fTravelled - 20.0f)
 			fOpenSpans.erase(fOpenSpans.begin());
+	}
+
+	// A flashing red alert in a red border.
+	void Alert(const char* text)
+	{
+		snprintf(fAlert, sizeof(fAlert), "%s", text);
+		fAlertTime = kAlertTime;
+		fBannerTime = 0;
 	}
 
 	void Say(const char* text)
@@ -1165,12 +1430,28 @@ private:
 	void Shoot(float dt)
 	{
 		fFireWait -= dt;
-		if (fFire && fFireWait <= 0 && !DepthSteering()) {
+		if (fFire && fFireWait <= 0) {
 			Bolt a = { fShipX - 0.12f, fShipY, fShipZ + 0.3f };
 			Bolt b = { fShipX + 0.12f, fShipY, fShipZ + 0.3f };
+			if (DepthSteering()) {
+				// the ship cannot be steered up or down then: the lasers go for the height of what is ahead
+				const Ufo* at = NULL;
+				for (size_t i = 0; i < fUfos.size(); i++) {
+					if (!fUfos[i].leaving && (fUfos[i].wing || (fUfos[i].boss && at == NULL)))
+						at = &fUfos[i];
+				}
+				if (at != NULL && at->z > a.z + 2.0f) {
+					float x, y;
+					UfoPlace(*at, x, y);
+					if (at->boss)
+						y += kBeamDrop * at->size / 2.8f;
+					a.vy = b.vy = (y - fShipY) / ((at->z - a.z) / 70.0f);
+				}
+			}
 			fBolts.push_back(a);
 			fBolts.push_back(b);
 			fFireWait = 0.16f;
+			sSounds.Play(kSoundShot, 1.0f);
 		}
 	}
 
@@ -1180,6 +1461,7 @@ private:
 			Bolt& bolt = fBolts[i];
 			const float before = bolt.z;
 			bolt.z += 70.0f * dt;
+			bolt.y += bolt.vy * dt;
 			bool gone = bolt.z > kFarPlane;
 			// a wall stops the bolt, unless it goes through the hole
 			for (size_t w = 0; w < fWalls.size() && !gone; w++) {
@@ -1229,15 +1511,28 @@ private:
 				UfoPlace(ufo, ux, uy);
 				if (before <= ufo.z + 0.8f && bolt.z >= ufo.z - 0.8f && fState != 3 && !ufo.leaving && !ufo.rear && !ufo.elusive && hypotf(bolt.x - ux, bolt.y - uy) < (ufo.boss ? 0.55f : 0.7f) * ufo.size) {
 					gone = true;
+					if (ufo.boss && (ufo.armor > 0 || ufo.z > ufo.hold + 3.0f)) {
+						// its field turns the laser: it takes one hit at a time, and none while it is still coming in
+						Boom boom = { bolt.x, bolt.y, ufo.z - 0.5f, 0.2f, 0.3f };
+						fBooms.push_back(boom);
+						sSounds.Play(kSoundHit, 0.2f);
+						continue;
+					}
+					if (ufo.boss)
+						ufo.armor = 0.4f;
 					ufo.hp--;
 					ufo.flash = 0.15f;
+					sSounds.Play(kSoundHit, ufo.hp <= 0 ? 1.0f : 0.55f);
 					if (ufo.hp <= 0) {
 						fScore += ufo.boss ? 15 : 5;
 						if (ufo.boss)
 							SetFree(ufo, ux, uy);
 						Boom boom = { ux, uy, ufo.z, 0.0f, 1.5f };
 						fBooms.push_back(boom);
+						const bool wing = ufo.wing;
 						fUfos.erase(fUfos.begin() + k);
+						if (wing)
+							WingmanDown();
 					} else {
 						Boom boom = { ux, uy, ufo.z, 0.08f, 0.6f };
 						fBooms.push_back(boom);
@@ -1284,6 +1579,7 @@ private:
 		if (!done)
 			fShield--;
 		fHurt = kHurtTime;
+		sSounds.Play(kSoundHit, 1.0f);
 		// small bursts on the hull, here and there
 		const int bursts = 2 + rand() % 3;
 		for (int i = 0; i < bursts; i++) {
@@ -1304,9 +1600,8 @@ private:
 	// The UFOs come in, hold a place ahead of the ship and fire plasma at it.
 	void MoveEnemies(float dt)
 	{
-		// (in the tube no UFO comes alone: see MoveTubePair; among the mountains the wingman of the captive's UFO is replaced too)
-		if (fScene == 1 && fState == 2 && HasMain())
-			KeepWingman(2, dt);
+		if (fScene == 0 && fState == 2 && HasMain())
+			KeepEscorts(dt);
 		for (size_t i = 0; i < fUfos.size(); i++) {
 			Ufo& ufo = fUfos[i];
 			ufo.phase += dt;
@@ -1321,6 +1616,8 @@ private:
 			}
 			if (ufo.flash > 0)
 				ufo.flash -= dt;
+			if (ufo.armor > 0)
+				ufo.armor -= dt;
 			if (ufo.climb < 0)
 				ufo.climb = std::min(0.0f, ufo.climb + dt * (1.1f - ufo.climb * 0.55f));
 			const float hold = ufo.hold;
@@ -1344,13 +1641,52 @@ private:
 				ufo.z += (hold - ufo.z) * std::min(1.0f, dt * 2.0f);
 			if (ufo.boss) {
 				// it drifts slowly about with its captive, and never shoots
-				ufo.zig = 0;
 				const int where = !ufo.elusive ? 0 : fScene == 1 ? 2 : 1;
-				ufo.ox = sinf(ufo.phase * (where == 1 ? 0.6f : 0.35f)) * (where == 0 ? 2.6f : where == 1 ? 0.5f : 2.2f);
-				ufo.oy = (where == 0 ? -2.3f : where == 1 ? -1.1f : -3.0f) + sinf(ufo.phase * 0.55f) * (where == 1 ? 0.15f : 0.3f);
+				if (where == 2) {
+					// among the mountains it flies about: wide sweeps, up and down, nearer and farther, and zig-zags often
+					ufo.ox = sinf(ufo.phase * 0.62f) * 4.6f + sinf(ufo.phase * 1.7f) * 1.1f;
+					ufo.oy = -2.9f + sinf(ufo.phase * 0.94f + 1.0f) * 1.2f;
+					ufo.hold = 52.0f + sinf(ufo.phase * 0.47f) * 9.0f;
+					ufo.zigWait = std::min(ufo.zigWait, 1.6f);
+				} else {
+					if (where == 1)
+						ufo.zig = 0;
+					else
+						ufo.zigWait = std::min(ufo.zigWait, 5.0f);       // (in the open it darts aside now and then)
+					ufo.ox = sinf(ufo.phase * (where == 1 ? 0.6f : 0.45f)) * (where == 0 ? 3.4f : 0.5f);
+					ufo.oy = (where == 0 ? -2.3f : -1.1f) + sinf(ufo.phase * 0.55f) * (where == 1 ? 0.15f : 0.3f);
+					if (where == 1 && fRear != 0)
+						ufo.oy = -0.75f;       // (lower while attacked from behind, when the ship cannot be steered up to it)
+				}
 				if (ufo.elusive)
 					Dodge(ufo, dt);
 				continue;
+			}
+			if (ufo.escort >= 0) {
+				// before the big one, to and fro across it, each a third of the way round from the next
+				const Ufo* big = NULL;
+				for (size_t m = 0; m < fUfos.size() && big == NULL; m++) {
+					if (fUfos[m].boss && !fUfos[m].leaving)
+						big = &fUfos[m];
+				}
+				if (big == NULL) {
+					ufo.leaving = true;
+					continue;
+				}
+				float bx, by;
+				UfoPlace(*big, bx, by);
+				const float turn = ufo.phase * 0.2f + fOpenTime * 1.25f + ufo.escort * 2.094f, ease = std::min(1.0f, dt * 2.6f);
+				const float round = fOpenTime * 1.25f + ufo.escort * 2.094f;
+				if (ufo.escort == 0) {
+					// this one puts itself in the way: after the ship's line of fire, not quite as quick as the ship
+					const float wantX = fShipX - CenterX(fTravelled + ufo.z), wantY = fShipY - CenterY(fTravelled + ufo.z);
+					ufo.ox += Clamp((wantX - ufo.ox) * 3.0f, -2.4f, 2.4f) * dt;
+					ufo.oy += Clamp((wantY - ufo.oy) * 3.0f, -1.8f, 1.8f) * dt;
+				} else {
+					ufo.ox += (bx - CenterX(fTravelled + ufo.z) + sinf(round) * 2.5f - ufo.ox) * ease;
+					ufo.oy += (by - CenterY(fTravelled + ufo.z) + 0.25f + sinf(turn * 1.7f) * 0.75f - ufo.oy) * ease;
+				}
+				ufo.hold = std::max(10.0f, big->z - 4.0f - ufo.escort * 0.9f);
 			}
 			if (ufo.wing) {
 				// beside the one it flies with, on one side and then the other
@@ -1361,20 +1697,20 @@ private:
 					const float ease = std::min(1.0f, dt * 1.6f);
 					const float beside = ufo.hold > 49.0f ? 3.2f : 1.0f;       // (farther apart among the mountains)
 					ufo.ox += (big.ox + (sinf(ufo.phase * 0.45f) > 0 ? beside : -beside) - ufo.ox) * ease;
-					ufo.oy += (big.oy + (beside > 2.0f ? 0.8f : 0.5f) - ufo.oy) * ease;
+					ufo.oy += ((fRear != 0 ? 0.35f : big.oy + (beside > 2.0f ? 0.8f : 0.5f)) - ufo.oy) * ease;
 					break;
 				}
 			}
 			// the others guard the big one: they circle between it and the ship
 			for (size_t m = 0; m < fUfos.size(); m++) {
 				const Ufo& big = fUfos[m];
-				if (!big.boss || big.leaving || big.elusive || fState != 2 || ufo.wing)
+				if (!big.boss || big.leaving || big.elusive || fState != 2 || ufo.wing || ufo.escort >= 0)
 					continue;
 				// (spread evenly in a wide ring round it, so that it and its captive are seen between them)
 				const float turn = fOpenTime * 0.45f + i * 0.9f, ease = std::min(1.0f, dt * 0.9f);
 				ufo.ox += (big.ox + cosf(turn) * 5.2f - ufo.ox) * ease;
 				ufo.oy += (big.oy + 0.9f + sinf(turn) * 3.0f - ufo.oy) * ease;
-				ufo.hold = std::max(10.0f, big.z - 1.5f - (i % 3) * 1.7f);
+				ufo.hold = std::max(10.0f, big.z - 7.0f - (i % 3) * 3.0f);
 				ufo.size += (1.35f - ufo.size) * ease;
 				break;
 			}
@@ -1386,7 +1722,9 @@ private:
 				const float tx = fShipX + fVx * t * 0.5f, ty = fShipY + fVy * t * 0.5f;
 				Shot shot = { x, y, ufo.z, (tx - x) / t, (ty - y) / t };
 				fShots.push_back(shot);
-				ufo.fireWait = std::max(0.9f, 2.2f - fScore * 0.02f) + Random() * 0.8f + (fState == 2 ? 1.8f : 0.0f) + (ufo.wing ? 0.2f : 0.0f);
+				sSounds.Play(kSoundUfo, 1.0f);
+				ufo.fireWait = std::max(0.9f, 2.2f - fScore * 0.02f) + Random() * 0.8f + (fState == 2 ? 1.8f : 0.0f) + (ufo.wing ? 0.2f : 0.0f)
+					+ (ufo.escort >= 0 ? 1.6f : 0.0f);
 			}
 		}
 		for (size_t i = 0; i < fUfos.size();) {
@@ -1440,17 +1778,10 @@ private:
 
 	// The big UFO with a captive in its beam. Where: 0 the open space (it can be hit), 1 the tube, 2 among the mountains (in both
 	// of these it slips out of the way of every laser). The same captive is held until it is set free.
-	void SpawnMain(int where)
+	void SpawnMain(int where, bool quiet = false)
 	{
-		if (fHeld < 0) {
-			// another captive than the last one
-			int pick = rand() % kDoodles;
-			for (int tries = 0; tries < kDoodles && (pick == fLastDoodle || fDoodle[pick][0] == NULL); tries++)
-				pick = (pick + 1) % kDoodles;
-			if (fDoodle[pick][0] == NULL)
-				return;
-			fHeld = fLastDoodle = pick;
-		}
+		if (!PickCaptive())
+			return;
 		Ufo ufo;
 		ufo.z = kFarPlane * (where == 1 ? 0.8f : 0.9f);
 		ufo.ox = 0;
@@ -1458,64 +1789,140 @@ private:
 		ufo.phase = Random() * 6.28f;
 		ufo.fireWait = 1e9f;
 		ufo.flash = 0;
-		ufo.hp = 8;
+		ufo.hp = where == 0 ? 13 : 8;
 		ufo.zig = 0;
-		ufo.zigWait = 1e9f;
-		ufo.hold = where == 0 ? 15.0f : where == 1 ? 47.0f : 57.0f;
-		ufo.size = where == 0 ? 2.8f : where == 1 ? 1.45f : 2.2f;
+		ufo.zigWait = where == 0 ? 3.0f + Random() * 2.0f : 1e9f;
+		ufo.hold = where == 0 ? 31.0f : where == 1 ? 47.0f : 57.0f;
+		ufo.size = where == 0 ? 2.5f : where == 1 ? 1.45f : 2.2f;
 		ufo.boss = true;
 		ufo.elusive = where != 0;
 		ufo.doodle = fHeld;
 		fUfos.push_back(ufo);
-		char text[96];
-		if (where == 0)
-			snprintf(text, sizeof(text), "%s needs saving now!", kDoodleName[fHeld]);
+		if (where == 0) {
+			for (int i = 0; i < kEscorts; i++)
+				SpawnEscort(i);
+			fEscortWait = 0;
+		}
+		// (the open space has had its alert already, and the danger scene shows nothing but its own)
+		if (where == 0 || quiet)
+			return;
+		char text[160];
+		if (where == 1)
+			snprintf(text, sizeof(text), "%s is captured by UFOs!  Keep up with the UFOs but don't shoot %s!", kDoodleName[fHeld],
+				kDoodleName[fHeld]);
 		else
-			snprintf(text, sizeof(text), "%s is captured! Don't shoot %s", kDoodleName[fHeld], kDoodleName[fHeld]);
+			snprintf(text, sizeof(text), "The UFOs are on high alert, shoot them, but do not shoot %s!", kDoodleName[fHeld]);
 		text[0] = toupper(text[0]);
 		Say(text);
+		fBannerTime = 6.0f;
 	}
 
-	// In the tube, now and then: the captive's UFO ahead, and a wingman that shoots for it.
+	// One of the open space's escorts: it weaves to and fro before the big one, in the way of the lasers.
+	void SpawnEscort(int place)
+	{
+		Ufo ufo;
+		ufo.z = kFarPlane * 0.7f - place;
+		ufo.ox = (place - 1) * 3.0f;
+		ufo.oy = -1.5f;
+		ufo.phase = Random() * 6.28f;
+		ufo.fireWait = 4.0f + place * 1.3f;
+		ufo.flash = 0;
+		ufo.hp = place == 0 ? 6 : 4;
+		ufo.zig = 0;
+		ufo.zigWait = 1e9f;
+		ufo.hold = 26.0f;
+		ufo.size = 1.25f;
+		ufo.escort = place;
+		fUfos.push_back(ufo);
+	}
+
+	// An escort shot down is followed by another, as long as the big one is there.
+	void KeepEscorts(float dt)
+	{
+		bool taken[kEscorts] = {};
+		for (size_t i = 0; i < fUfos.size(); i++) {
+			if (fUfos[i].escort >= 0 && !fUfos[i].leaving)
+				taken[fUfos[i].escort] = true;
+		}
+		int empty = -1;
+		for (int i = kEscorts - 1; i >= 0; i--) {
+			if (!taken[i])
+				empty = i;
+		}
+		fEscortWait = empty < 0 ? 0 : fEscortWait + dt;
+		if (fEscortWait > kEscortWait) {
+			SpawnEscort(empty);
+			fEscortWait = 0;
+		}
+	}
+
+	// The doodle that is held: the same one until it is set free, then another than the last.
+	bool PickCaptive()
+	{
+		if (fHeld >= 0)
+			return true;
+		int pick = rand() % kDoodles;
+		for (int tries = 0; tries < kDoodles && (pick == fLastDoodle || fDoodle[pick][0] == NULL); tries++)
+			pick = (pick + 1) % kDoodles;
+		if (fDoodle[pick][0] == NULL)
+			return false;
+		fHeld = fLastDoodle = pick;
+		return true;
+	}
+
+	// In the tube, now and then: the captive's UFO ahead, and a wingman that shoots for it. They stay on through an attack
+	// from behind.
 	void MoveTubePair(float dt)
 	{
 		if (fPairTime > 0) {
-			fPairTime += dt;
-			if (fPairTime > kPairTime || fState != 0 || fRear != 0 || !HasMain()) {
-				for (size_t i = 0; i < fUfos.size(); i++) {
-					if (fUfos[i].boss || fUfos[i].wing)
-						fUfos[i].leaving = true;
-				}
+			if (fRear == 0)
+				fPairTime += dt;
+			if (fPairTime > kPairTime || fState != 0 || !HasMain()) {
+				SendPairOff();
 				fPairTime = 0;
 				fNextPair = 12.0f + Random() * 10.0f;
-			} else
-				KeepWingman(1, dt);
+			}
 			return;
 		}
-		if (fState != 0 || fRear != 0)
+		if (fState != 0)
 			return;
 		fNextPair -= dt;
 		if (fNextPair > 0 || HasMain() || fRescue.active)
 			return;
-		for (size_t i = 0; i < fUfos.size(); i++)
-			fUfos[i].leaving = true;
-		SpawnMain(1);
+		BringPair();
+	}
+
+	void BringPair()
+	{
+		for (size_t i = 0; i < fUfos.size(); i++) {
+			if (!fUfos[i].rear)
+				fUfos[i].leaving = true;
+		}
+		SpawnMain(1, fRear != 0);
 		if (!HasMain())
 			return;
 		SpawnWingman(1);
 		fPairTime = 0.01f;
 	}
 
-	// A wingman shot down is followed by another a little later.
-	void KeepWingman(int where, float dt)
+	void SendPairOff()
 	{
-		bool there = false;
-		for (size_t i = 0; i < fUfos.size(); i++)
-			there |= fUfos[i].wing && !fUfos[i].leaving;
-		fWingWait = there ? 0 : fWingWait + dt;
-		if (fWingWait > 3.5f) {
-			SpawnWingman(where);
-			fWingWait = 0;
+		for (size_t i = 0; i < fUfos.size(); i++) {
+			if (fUfos[i].boss || fUfos[i].wing)
+				fUfos[i].leaving = true;
+		}
+	}
+
+	// The wingman is shot down: the captive's UFO is off into infinity, to come back some time later.
+	void WingmanDown()
+	{
+		SendPairOff();
+		if (fState == 2 && fScene == 1) {
+			fMainSeen = false;
+			fNextMain = 9.0f + Random() * 4.0f;
+		} else {
+			fPairTime = 0;
+			fNextPair = 14.0f + Random() * 8.0f;
 		}
 	}
 
@@ -1568,6 +1975,7 @@ private:
 	{
 		Boom boom = { x, y, big.z, 0.0f, 1.4f };
 		fBooms.push_back(boom);
+		sSounds.Play(kSoundHit, 1.0f);
 		char text[96];
 		snprintf(text, sizeof(text), "%s was hurt!", kDoodleName[big.doodle]);
 		text[0] = toupper(text[0]);
@@ -1614,8 +2022,14 @@ private:
 				if (fNextRear <= 0 && RadiusAt(fTravelled) >= kTubeBase - 0.01f) {
 					fRear = 1;
 					fRearTime = 0;
-					for (size_t i = 0; i < fUfos.size(); i++)
-						fUfos[i].leaving = true;
+					fBannerTime = fAlertTime = 0;
+					for (size_t i = 0; i < fUfos.size(); i++) {
+						if (!fUfos[i].boss && !fUfos[i].wing)
+							fUfos[i].leaving = true;
+					}
+					// the captive's UFO and its wingman are ahead through it all
+					if (!HasMain() && !fRescue.active)
+						BringPair();
 				}
 				break;
 			case 1:
@@ -1654,7 +2068,6 @@ private:
 						if (fUfos[i].rear)
 							fUfos[i].leaving = true;
 					}
-					Say("UFOs are leaving, that was close!");
 				}
 				break;
 			case 3: {
@@ -1690,6 +2103,7 @@ private:
 		shot.rear = true;
 		shot.vz = speed;
 		fShots.push_back(shot);
+		sSounds.Play(kSoundUfo, 0.85f);
 		ufo.fireWait = 2.6f + Random() * 2.0f;
 	}
 
@@ -1769,6 +2183,100 @@ private:
 			fDrawer->EndLineArray();
 		}
 		segs.clear();
+	}
+
+	// The system's leaf, as hDesktop shows it on its menu button, drawn large once.
+	void LoadLeaf()
+	{
+		fLeaf = NULL;
+		BFile file("/boot/system/apps/AboutSystem", B_READ_ONLY);
+		BAppFileInfo info;
+		uint8* data = NULL;
+		size_t length = 0;
+		if (file.InitCheck() != B_OK || info.SetTo(&file) != B_OK || info.GetIcon(&data, &length) != B_OK)
+			return;
+		BBitmap* leaf = new BBitmap(BRect(0, 0, kLeafSide - 1, kLeafSide - 1), B_RGBA32);
+		if (leaf->InitCheck() == B_OK && BIconUtils::GetVectorIcon(data, length, leaf) == B_OK) {
+			// (colour times how solid it is, once, so that drawing it is quick)
+			uint8* bits = (uint8*)leaf->Bits();
+			for (int32 i = 0; i + 3 < (int32)leaf->BitsLength(); i += 4) {
+				for (int j = 0; j < 3; j++)
+					bits[i + j] = (uint8)(bits[i + j] * bits[i + 3] / 255);
+			}
+			fLeaf = leaf;
+		} else
+			delete leaf;
+		delete[] data;
+	}
+
+	// A leaf off a tree into the face: it comes from far off at the top, tumbling and swinging, ever faster nearer, and
+	// ends flat over everything.
+	void RenderIntro()
+	{
+		if (fFrame == NULL || fDrawer == NULL || fLeaf == NULL || !fFrame->Lock())
+			return;
+		fDrawer->SetDrawingMode(B_OP_COPY);
+		if (fBackdrop != NULL)
+			fDrawer->DrawBitmap(fBackdrop, B_ORIGIN);
+		else {
+			fDrawer->SetHighColor(0, 0, 0);
+			fDrawer->FillRect(fFrame->Bounds());
+		}
+		fDrawer->Sync();
+		const float u = Clamp(1.0f - fIntro / kIntroTime, 0.0f, 1.0f);
+		// (its distance: far to just before the eyes, the last of the way the quickest)
+		const float far = 40.0f, near = 0.36f;
+		const float z = near + (far - near) * powf(1.0f - powf(u, 1.45f), 1.5f);
+		const float side = fHeight * 1.15f / z;
+		const float loose = 1.0f - powf(u, 3.0f);       // (it swings and turns less as it arrives)
+		const float cx = fCenterX + sinf(u * 14.0f) * fWidth * 0.17f * loose * (1.0f - u * 0.4f);
+		const float cy = fHeight * 0.07f + (fCenterY - fHeight * 0.07f) * powf(u, 1.2f) + sinf(u * 27.0f) * fHeight * 0.035f * loose;
+		const float angle = (sinf(u * 12.0f + 0.6f) * 1.15f + u * 1.4f - 0.35f) * loose;
+		const float turn = cosf(u * 19.0f);       // (flipping over as it falls)
+		const float flat = 1.0f - loose * (1.0f - std::max(0.14f, fabsf(turn)));
+		// (at the last it darkens: it is against the eyes)
+		DrawLeaf(cx, cy, side * flat, side, angle, (0.62f + 0.38f * flat) * (1.0f - 0.85f * Clamp((u - 0.9f) / 0.1f, 0.0f, 1.0f)));
+		fDrawer->Sync();
+		fFrame->Unlock();
+		DrawBitmap(fFrame, B_ORIGIN);
+	}
+
+	// The leaf's picture, `wide` by `tall`, turned by `angle` about (cx, cy), straight into the frame.
+	void DrawLeaf(float cx, float cy, float wide, float tall, float angle, float shade)
+	{
+		if (wide < 1 || tall < 1)
+			return;
+		const float c = cosf(angle), s = sinf(angle);
+		const float reachX = (fabsf(c) * wide + fabsf(s) * tall) / 2, reachY = (fabsf(s) * wide + fabsf(c) * tall) / 2;
+		const int left = std::max(0, (int)(cx - reachX)), right = std::min(fWidth - 1, (int)(cx + reachX) + 1);
+		const int top = std::max(0, (int)(cy - reachY)), bottom = std::min(fHeight - 1, (int)(cy + reachY) + 1);
+		const uint8* from = (const uint8*)fLeaf->Bits();
+		const int32 fromRow = fLeaf->BytesPerRow(), row = fFrame->BytesPerRow();
+		const float stepU = c * kLeafSide / wide, stepV = -s * kLeafSide / tall;
+		const int light = (int)(256 * shade);
+		for (int y = top; y <= bottom; y++) {
+			const float dx = left - cx, dy = y - cy;
+			float u = (dx * c + dy * s) * kLeafSide / wide + kLeafSide / 2;
+			float v = (-dx * s + dy * c) * kLeafSide / tall + kLeafSide / 2;
+			uint8* out = (uint8*)fFrame->Bits() + y * row + left * 4;
+			for (int x = left; x <= right; x++, u += stepU, v += stepV, out += 4) {
+				if (u < 0 || v < 0 || u >= kLeafSide - 1 || v >= kLeafSide - 1)
+					continue;
+				const int iu = (int)u, iv = (int)v;
+				const int fu = (int)((u - iu) * 256), fv = (int)((v - iv) * 256);
+				const uint8* p = from + iv * fromRow + iu * 4;
+				const uint8* q = p + fromRow;
+				if ((p[3] | p[7] | q[3] | q[7]) == 0)
+					continue;
+				const int w3 = fu * fv >> 8, w1 = fu - w3, w2 = fv - w3, w0 = 256 - fu - w2;
+				const int alpha = (p[3] * w0 + p[7] * w1 + q[3] * w2 + q[7] * w3) >> 8;
+				const int keep = 256 - alpha - (alpha >> 7);
+				for (int j = 0; j < 3; j++) {
+					const int color = (p[j] * w0 + p[j + 4] * w1 + q[j] * w2 + q[j + 4] * w3) >> 8;
+					out[j] = (uint8)std::min(255, ((color * light) >> 8) + ((out[j] * keep) >> 8));
+				}
+			}
+		}
 	}
 
 	void Render()
@@ -2938,31 +3446,20 @@ private:
 		fDrawer->DrawString(text, BPoint(130, 102));
 		fDrawer->SetHighColor(255, 255, 255, 230);
 		if (fRear == 1 || fRear == 2) {
-			const bool lit = fmodf(fRearTime, 0.6f) < 0.4f;
-			if (fRear == 1) {
-				font.SetSize(38);
-				fDrawer->SetFont(&font);
-				const char* warn = "WARNING: incoming UFOs approaching from behind!";
-				fDrawer->SetHighColor(255, 50, 40, lit ? 255 : 90);
-				fDrawer->DrawString(warn, BPoint(fCenterX - font.StringWidth(warn) / 2, 165));
-				font.SetSize(20);
-				fDrawer->SetFont(&font);
-				const char* how = "Up moves you farther off, Down nearer. No shooting back: dodge!";
-				fDrawer->SetHighColor(255, 200, 190, 240);
-				fDrawer->DrawString(how, BPoint(fCenterX - font.StringWidth(how) / 2, 200));
-			} else {
-				font.SetSize(22);
-				fDrawer->SetFont(&font);
-				snprintf(text, sizeof(text), "UFOs behind you: dodge!  %d s    (Up farther, Down nearer)",
-					(int)ceilf(std::max(0.0f, kRearTime - fRearTime)));
-				fDrawer->SetHighColor(255, 70, 55, lit ? 255 : 170);
-				fDrawer->DrawString(text, BPoint(fCenterX - font.StringWidth(text) / 2, 150));
-			}
+			if (!fCrashed)
+				DrawAlert("DANGER DANGER", fRearTime, 1.0f);
+			font.SetSize(15);
+			fDrawer->SetFont(&font);
+		} else if (fAlertTime > 0 && !fCrashed) {
+			DrawAlert(fAlert, kAlertTime - fAlertTime, Clamp(fAlertTime / 0.6f, 0.0f, 1.0f));
 			font.SetSize(15);
 			fDrawer->SetFont(&font);
 		}
 		if (fBannerTime > 0 && fBanner[0] != 0) {
 			font.SetSize(30);
+			const float most = fWidth - 60.0f, wide = font.StringWidth(fBanner);
+			if (wide > most)
+				font.SetSize(30 * most / wide);
 			fDrawer->SetFont(&font);
 			// (with a shadow: the snow behind it may be as white as it is)
 			fDrawer->SetHighColor(0, 0, 0, (uint8)(200 * Clamp(fBannerTime / 1.2f, 0.0f, 1.0f)));
@@ -2985,6 +3482,29 @@ private:
 			DrawButton(ResumeButton(), "Resume from here  (Enter)", fMouseOverResume);
 			DrawButton(RestartButton(), "Start over  (R)", fMouseOverRestart);
 		}
+	}
+
+	// A flashing red message with a red border all the way round it.
+	void DrawAlert(const char* text, float age, float seen)
+	{
+		const bool lit = fmodf(age, 0.6f) < 0.4f;
+		BFont font(be_bold_font);
+		font.SetSize(42);
+		const float most = fWidth - 140.0f, full = font.StringWidth(text);
+		if (full > most)
+			font.SetSize(42 * most / full);
+		fDrawer->SetFont(&font);
+		const float wide = font.StringWidth(text);
+		const BRect box(floorf(fCenterX - wide / 2 - 34), 130, ceilf(fCenterX + wide / 2 + 34), 212);
+		fDrawer->SetDrawingMode(B_OP_ALPHA);
+		fDrawer->SetHighColor(40, 0, 0, (uint8)(150 * seen));
+		fDrawer->FillRoundRect(box, 12, 12);
+		fDrawer->SetHighColor(255, 40, 30, (uint8)((lit ? 255 : 80) * seen));
+		fDrawer->SetPenSize(5.0f);
+		fDrawer->StrokeRoundRect(box, 12, 12);
+		fDrawer->SetPenSize(1.0f);
+		fDrawer->SetHighColor(255, 70, 50, (uint8)((lit ? 255 : 110) * seen));
+		fDrawer->DrawString(text, BPoint(fCenterX - wide / 2, 186));
 	}
 
 	BRect ResumeButton() const { return BRect(fCenterX - 290, fCenterY + 50, fCenterX - 10, fCenterY + 100); }
@@ -3029,10 +3549,10 @@ private:
 	struct Night { float angle, dist, depth, bright, phase; int kind; };
 	Night fNight[kNightStars];
 	int fHeld;                         // the doodle held captive now (-1: none)
-	float fWingWait;                   // how long the captive's UFO has been without its wingman
 	float fPairTime, fNextPair;        // the captive's UFO in the tube: how long it has been there (0: not), and when it comes
 	bool fCaptiveLost;                 // the game ended because the captive was hurt
 	bool fMainSeen;                    // its one visit of this flight in the open has been made
+	float fEscortWait;                 // how long a place among its escorts has been empty
 	int fScene, fNextScene;            // what the tube opens to: 0 the desktop's open space, 1 mountains
 	float fEnter;                      // the darkness of the tunnel's mouth, just entered
 	BBitmap* fSky;                     // the sky over the mountains, made once
@@ -3052,7 +3572,10 @@ private:
 	Star fStars[90];
 	int fState;                 // 0 tube, 1 open space planned, 2 open space, 3 the UFOs leave, 4 the new tube is there
 	float fOpenTime, fFleeTime, fNextOpenU, fNextNova, fNextWave, fOpenness, fBannerTime;
-	char fBanner[128];
+	char fBanner[160];
+	char fAlert[96];
+	float fAlertTime, fIntro;
+	BBitmap* fLeaf;              // the leaf of the intro
 	BBitmap** fLevels;           // the backdrop, from the dimmed one (0) to the brightest (kLevels - 1): drawing one is cheap, blending is not
 	std::vector<Squeeze> fSqueezes;
 	std::vector<Spike> fSpikes;
@@ -3146,6 +3669,11 @@ public:
 			levels[0] = shot;
 			Dim(shot, 0.28f);
 		}
+		app_info info;
+		BPath path;
+		if (GetAppInfo(&info) == B_OK && path.SetTo(&info.ref) == B_OK && path.GetParent(&path) == B_OK
+			&& path.Append("sounds") == B_OK)
+			sSounds.Start(path.Path());
 		fWindow = new GameWindow(screen.Frame(), shot, levels);
 		fWindow->Show();
 		HideCursor();
@@ -3153,6 +3681,7 @@ public:
 
 	virtual bool QuitRequested()
 	{
+		sSounds.Stop();
 		ShowCursor();
 		BringWindowsBack();
 		return true;
