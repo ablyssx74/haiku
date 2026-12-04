@@ -16,6 +16,7 @@
 #include <Autolock.h>
 #include <Locker.h>
 #include <fs_attr.h>
+#include <fs_info.h>
 #include <Bitmap.h>
 #include <Button.h>
 #include <DataIO.h>
@@ -42,6 +43,7 @@
 #include "IconCache.h"
 #include "Model.h"
 #include "SnakeBackup.h"
+#include "SnakeIconTheme.h"
 #include "Tracker.h"
 
 
@@ -528,11 +530,50 @@ DrawUsualFolderIcon(BBitmap* bitmap)
 }
 
 
+// A drive mounted after a theme was applied is in no list of folders: it takes the theme's picture for its sort of disk, as
+// the disks that were mounted then did. (The theme's place is kept for a moment: this is asked each time a disk is drawn.)
+static bool
+VolumePicture(const node_ref& node, BString* picture)
+{
+	fs_info info;
+	if (fs_stat_dev(node.device, &info) != B_OK || info.root != node.node
+		|| (info.flags & (B_FS_IS_PERSISTENT | B_FS_IS_SHARED)) == 0)
+		return false;
+	const char* role = (info.flags & B_FS_IS_SHARED) != 0 ? "tracker/share"
+		: (info.flags & B_FS_IS_REMOVABLE) != 0 && (info.flags & B_FS_IS_READONLY) != 0 ? "tracker/cd" : "tracker/harddisk";
+
+	static BLocker lock("disk icons");
+	static IconThemes::Theme theme;
+	static int32 read = -1;
+	static bigtime_t readAt = 0;
+	BAutolock locker(lock);
+	const int32 now = Generation();
+	if (read != now || system_time() - readAt > 3000000) {
+		read = now;
+		readAt = system_time();
+		theme = IconThemes::Theme();
+		const BString name = IconThemes::Current();
+		if (name.Length() > 0 && name != IconThemes::kStock) {
+			const std::vector<IconThemes::Theme> themes = IconThemes::List();
+			for (size_t i = 0; i < themes.size(); i++) {
+				if (themes[i].name == name) {
+					theme = themes[i];
+					break;
+				}
+			}
+		}
+	}
+	return theme.path.Length() > 0 && IconThemes::Has(theme, role, picture);
+}
+
+
 bool
 HasFolderIcon(const node_ref& folder)
 {
 	BString path;
-	return FindFolder(folder, &path) && (path.Length() > 0 || HasTypeIcon(kDirectoryType));
+	if (FindFolder(folder, &path))
+		return path.Length() > 0 || HasTypeIcon(kDirectoryType);
+	return VolumePicture(folder, &path);
 }
 
 
@@ -541,7 +582,7 @@ DrawFolderIcon(const node_ref& folder, BBitmap* bitmap)
 {
 	BString path;
 	if (!FindFolder(folder, &path))
-		return false;
+		return VolumePicture(folder, &path) && DrawFile(path.String(), bitmap);
 	if (path.Length() == 0)
 		return HasTypeIcon(kDirectoryType) && DrawUsualFolderIcon(bitmap);
 	BPath file;
@@ -628,6 +669,10 @@ void
 Reload()
 {
 	atomic_add(&sGeneration, 1);
+	// the icons kept by kind of file are let go: the Deskbar hears of no kind that changed, and none is told for the kinds
+	// that take another's icon (its menu's folders are virtual directories, which take the folders' one)
+	if (IconCache::sIconCache != NULL)
+		IconCache::sIconCache->ForgetKinds();
 	thread_id thread = spawn_thread(RedrawWhenFree, "redraw icons", B_NORMAL_PRIORITY, NULL);
 	if (thread < 0 || resume_thread(thread) != B_OK)
 		RedrawWindows(NULL);

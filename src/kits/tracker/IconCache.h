@@ -65,6 +65,7 @@ namespace BPrivate {
 class Model;
 class ModelNodeLazyOpener;
 class LazyBitmapAllocator;
+class NodeIconCache;
 class SharedIconCache;
 class SharedCacheEntry;
 class GenerateThumbnailJob;
@@ -284,6 +285,7 @@ public:
 	IconCacheEntry* ResolveIfAlias(IconCacheEntry* entry) const;
 
 	void RemoveAliasesTo(SharedCacheEntry* alias);
+	void RemoveAll(NodeIconCache* nodes);
 
 private:
 	typedef BOpenHashTable<SelfHashing<SharedCacheEntry> > EntryHashTable;
@@ -399,6 +401,8 @@ public:
 	// the next draw
 	void IconChanged(Model*);
 	void IconChanged(const char* mimeType, const char* appSignature);
+	void ForgetKinds();
+		// every icon kept by kind of file is let go (after an icon theme)
 
 	bool IsIconFrom(const Model*, const char* mimeType,
 		const char* appSignature) const;

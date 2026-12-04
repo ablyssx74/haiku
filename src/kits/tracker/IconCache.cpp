@@ -1319,6 +1319,15 @@ IconCache::IconChanged(const char* mimeType, const char* appSignature)
 }
 
 
+void
+IconCache::ForgetKinds()
+{
+	AutoLock<SimpleIconCache> sharedLock(&fSharedCache);
+	AutoLock<SimpleIconCache> nodeLock(&fNodeCache);
+	fSharedCache.RemoveAll(&fNodeCache);
+}
+
+
 BBitmap*
 IconCache::MakeSelectedIcon(const BBitmap* normal, BSize size,
 	LazyBitmapAllocator* lazyBitmap)
@@ -1560,6 +1569,19 @@ SharedIconCache::RemoveAliasesTo(SharedCacheEntry* alias)
 		SharedCacheEntry* entry = it.Next();
 		if (entry->fAliasTo == alias)
 			fHashTable.RemoveUnchecked(entry);
+	}
+}
+
+
+void
+SharedIconCache::RemoveAll(NodeIconCache* nodes)
+{
+	EntryHashTable::Iterator it = fHashTable.GetIterator();
+	while (it.HasNext()) {
+		SharedCacheEntry* entry = it.Next();
+		nodes->RemoveAliasesTo(entry);
+		entry->RetireIcons(&fRetiredBitmaps);
+		fHashTable.RemoveUnchecked(entry);
 	}
 }
 
