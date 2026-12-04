@@ -4,6 +4,7 @@
 
 
 #include "SnakeDoodlesView.h"
+#include "SnakeOceanMenu.h"
 #include "SnakeThemesView.h"
 #include "SnakeSettingsWindow.h"
 
@@ -126,6 +127,9 @@ SnakeSettingsWindow::SnakeSettingsWindow()
 	fPages[5] = themes;
 	fTabs->AddTab(MakeScrollable(fPages[5]), new BTab());
 	fTabs->TabAt(5)->SetLabel(B_TRANSLATE("Themes"));
+	fPages[6] = new SnakeOceanView();
+	fTabs->AddTab(MakeScrollable(fPages[6]), new BTab());
+	fTabs->TabAt(6)->SetLabel(B_TRANSLATE("Animated Desktop"));
 #endif
 
 	// (below the tabs: a backup holds what all of them set, and the chosen icons)

@@ -19,7 +19,7 @@ class SnakeSettingsView;
 class SnakeWallpaperView;
 
 #if __GNUC__ >= 4
-static const int32 kPages = 6;
+static const int32 kPages = 7;
 #else
 static const int32 kPages = 5;
 #endif

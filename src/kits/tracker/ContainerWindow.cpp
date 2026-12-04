@@ -34,6 +34,7 @@ All rights reserved.
 
 
 #include "SnakeMenuItem.h"
+#include "SnakeOceanMenu.h"
 #include "SnakeSelector.h"
 #include "ContainerWindow.h"
 
@@ -1399,6 +1400,10 @@ BContainerWindow::ResizeToFit()
 }
 
 
+// the window whose next menu of its bare background is the usual one, asked for by "More..." (see SnakeOceanMenu.h)
+static BContainerWindow* sSnakeUsualMenuFor = NULL;
+
+
 void
 BContainerWindow::MessageReceived(BMessage* message)
 {
@@ -1461,6 +1466,18 @@ BContainerWindow::MessageReceived(BMessage* message)
 		case kNewFolder:
 			PostMessage(message, PoseView());
 			break;
+
+		case kSnakeOceanMore:
+		{
+			BPoint where;
+			if (message->FindPoint("where", &where) == B_OK && PoseView() != NULL) {
+				PoseView()->ConvertFromScreen(&where);
+				sSnakeUsualMenuFor = this;
+				Activate();
+				ShowContextMenu(where, NULL);
+			}
+			break;
+		}
 
 		case kNewTemplateSubmenu:
 		{
@@ -2529,6 +2546,14 @@ BContainerWindow::ShowContextMenu(BPoint where, const entry_ref* ref)
 	BPoint global(where);
 	PoseView()->ConvertToScreen(&global);
 	PoseView()->CommitActivePose();
+
+	// the ocean theme of "Animated Desktop": a click on the bare Desktop brings the bubble menu ("More..." there asks for this
+	// usual one, once)
+	if (ref == NULL && sSnakeUsualMenuFor != this && dynamic_cast<BDeskWindow*>(this) != NULL && !PoseView()->IsDragging()
+		&& SnakeOceanMenu::Enabled() && SnakeOceanMenu::Show(global, BMessenger(this), BMessenger(PoseView()))) {
+		return;
+	}
+	sSnakeUsualMenuFor = NULL;
 
 	if (ref != NULL) {
 		// clicked on a pose, show file or volume context menu
