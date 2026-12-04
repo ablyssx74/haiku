@@ -1,8 +1,16 @@
-# snaketracker 1.0.91
+# snaketracker 1.0.92
 
 Tracker, Deskbar and menus with the hDesktop "snake trail" look.
 
 ## What's new
+**Icon themes** (64-bit and 32-bit)
+- **The Deskbar menu's folders follow the theme.** Applications, Demos, Preferences and the others kept their old icons after you changed the icon theme, until the Deskbar was restarted.
+- **Drives you mount later get the theme's icon.** Only the drives mounted when you chose a theme got it; others showed Haiku's own.
+
+**Desktop Portals (a space game)** (64-bit)
+- **The background music is gone.** The lasers, the UFOs' shots and the hits still sound.
+
+Since 1.0.91 (if you skipped it):
 **Desktop Portals (a space game)** (64-bit, in the Animated Doodles menu)
 - **Sound:** music, your ship's lasers, the UFOs' shots and hits. The sounds are LMMS sounds (made using [LMMS](https://lmms.io)); the hit was reworked, pitched down with an added low thump.
 - **A falling leaf** before the game starts: the Haiku leaf tumbles down from the top of the screen into your face.
@@ -434,9 +442,9 @@ Since 1.0.17 (if you skipped it):
 - **Flat selector.** The selector is a single flat colour inside the outline. The light top edge and dark bottom edge are still available: turn off **Tracker preferences > Windows > Flat menu selector** to bring them back. The setting applies to Tracker and Deskbar menus, to every program's menus when SnakeControlLook is the control look, to menu bar titles and to the seam between submenu windows. hDesktop can override it with its `nav_snake_flat` setting while it runs.
 
 ## Tested
-On old Haiku (hrev60531), 64-bit, with test builds of the same source: the game played with its sounds. The new scenes, messages and the harder rescue were also checked with off-screen test runs. Not run on RenkuOS or on 32-bit Haiku (the game is 64-bit only).
+On old Haiku (hrev60531), 64-bit, with test builds of the same source: the Deskbar menu's folders changed with the icon theme, and a drive mounted afterwards showed the theme's disk icon. USB drives, CDs and network shares were not tried. Not run on RenkuOS or on 32-bit Haiku.
 
-The release packages were built on old Haiku (64-bit, against RenkuOS's headers and libraries) and on the 32-bit machine, and checked for missing symbols (none) and file lists (1.0.90's plus the game's sounds). The 64-bit release package was then installed on old Haiku and ran well. The 32-bit package was not installed or run.
+The release packages were built on old Haiku (64-bit, against RenkuOS's headers and libraries) and on the 32-bit machine, and checked for missing symbols (none) and file lists (1.0.91's without the music). The 64-bit release package was then installed on old Haiku and checked there. The 32-bit package was not installed or run.
 
 ## Install
 Two SnakeTracker packages are attached: `snaketracker-1.0.89-1-x86_64.hpkg` for 64-bit Haiku and RenkuOS and `snaketracker-1.0.89-1-x86_gcc2.hpkg` for 32-bit Haiku (gcc 2 / hybrid). Download the one for your system and install it **for the whole system**, not for "home". A home install is silently ignored, because the file that tells Haiku to start the new Tracker and Deskbar is only read from the system location.

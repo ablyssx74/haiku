@@ -462,16 +462,15 @@ static float Clamp(float value, float least, float most)
 
 // ---- the sounds ----
 // LMMS sounds (OGG files in the folder "sounds" beside the program), decoded whole at the start and mixed into one
-// BSoundPlayer: the music runs round, the effects are laid over it. Without the files, or without sound, the game is silent.
-enum { kSoundMusic, kSoundShot, kSoundUfo, kSoundHit, kSounds };
+// BSoundPlayer. Without the files, or without sound, the game is silent.
+enum { kSoundNone, kSoundShot, kSoundUfo, kSoundHit, kSounds };
 
 class SoundBank {
 public:
 	SoundBank()
 		:
 		fPlayer(NULL),
-		fLock("sounds"),
-		fMusic(0)
+		fLock("sounds")
 	{
 		memset(fVoice, 0, sizeof(fVoice));
 	}
@@ -479,9 +478,9 @@ public:
 	// (the folder that holds the program's "sounds")
 	void Start(const char* folder)
 	{
-		static const char* const kName[kSounds] = { "background.ogg", "ship_shot.ogg", "ufo_shot.ogg", "hit.ogg" };
+		static const char* const kName[kSounds] = { NULL, "ship_shot.ogg", "ufo_shot.ogg", "hit.ogg" };
 		bool any = false;
-		for (int i = 0; i < kSounds; i++) {
+		for (int i = kSoundShot; i < kSounds; i++) {
 			BPath path(folder, kName[i]);
 			// (the UFOs' sound is a long warble: each shot is a piece out of its full part)
 			if (i == kSoundUfo)
@@ -548,7 +547,7 @@ private:
 	static const int kVoices = 16;
 
 	struct Voice {
-		int sound;       // (0: none; the music is not a voice)
+		int sound;       // (kSoundNone: free)
 		size_t at;       // in frames
 		float volume;
 	};
@@ -613,21 +612,13 @@ private:
 		file.ReleaseTrack(track);
 	}
 
-	// (the files are quiet in different measures: the music's loudest is -18 dB, the UFOs' -29, the ship's shot -1)
+	// (the files are quiet in different measures: the UFOs' loudest is -29 dB, the ship's shot -1)
 	void Mix(float* out, size_t frames)
 	{
-		static const float kLevel[kSounds] = { 2.2f, 0.3f, 13.0f, 0.8f };
+		static const float kLevel[kSounds] = { 0, 0.3f, 13.0f, 0.8f };
 		memset(out, 0, frames * 2 * sizeof(float));
 		if (!fLock.Lock())
 			return;
-		const std::vector<float>& music = fData[kSoundMusic];
-		for (size_t i = 0; i < frames && !music.empty(); i++) {
-			if (fMusic * 2 >= music.size())
-				fMusic = 0;
-			out[i * 2] += music[fMusic * 2] * kLevel[kSoundMusic];
-			out[i * 2 + 1] += music[fMusic * 2 + 1] * kLevel[kSoundMusic];
-			fMusic++;
-		}
 		for (int v = 0; v < kVoices; v++) {
 			Voice& voice = fVoice[v];
 			if (voice.sound == 0)
@@ -658,7 +649,6 @@ private:
 	BSoundPlayer* fPlayer;
 	BLocker fLock;
 	std::vector<float> fData[kSounds];
-	size_t fMusic;
 	Voice fVoice[kVoices];
 };
 
