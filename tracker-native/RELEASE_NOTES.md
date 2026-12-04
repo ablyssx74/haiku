@@ -1,8 +1,26 @@
-# snaketracker 1.0.89
+# snaketracker 1.0.90
 
 Tracker, Deskbar and menus with the hDesktop "snake trail" look.
 
 ## What's new
+**Desktop Portals (a space game)** (64-bit, in the Animated Doodles menu)
+- Fly a ship through a winding wormhole of grid, with walls, squeeze passages and spikes, shooting UFOs that fire back. Arrow keys steer, the left mouse button fires, the right one brakes. Shields come back in time, and damage shows as scorching, smoke and flame.
+- The wormhole opens by turns onto your desktop in open space and onto a flight among low-polygon mountains that ends at a new wormhole in one of them. Supernovas, comets, and attacks from behind that you dodge nearer and farther.
+- A big UFO holds one of the doodles captive: do not hit the doodle, or the game ends. It dodges everything until the open desktop, where you can shoot it down and set the doodle free.
+- The settings window closes and your other windows are minimized while you play, and come back when you quit (Esc).
+
+**Animated Doodles**
+- **BeZilla,** a water monster: the water bubbles before its head comes up on a long neck, it swims with a wake, shows only its head now and then, and dives under to hide.
+
+**Animated Desktop** (a new tab, 64-bit; it is in the works)
+- A **BeZilla bubble menu** for a right-click on the bare Desktop, and an **ocean pier** in place of the Deskbar. Both are off unless you tick them. While hDesktop runs, the pier is not shown.
+
+**The rest**
+- **Themed taskbars give way to full screen:** the QNX, XP and 11 style bars hide while a program fills the screen.
+- **Use System Logo finds RenkuOS's logo.**
+- The supernova remnants pictured in the game are by NASA/JPL-Caltech; Icon Credits shows them.
+
+Since 1.0.89 (if you skipped it):
 **The rest**
 - **The update window shows what changed.** When a newer version is out, the window that offers it now has a box with the release's notes (the newest section of what is on its GitHub page), the size of the download and a **Show on GitHub** button, before it asks whether to download; the checksum check and the install are as before. It works for updates **from** this version on: 1.0.88 still shows the plain question.
 
@@ -406,7 +424,7 @@ Since 1.0.17 (if you skipped it):
 - **Flat selector.** The selector is a single flat colour inside the outline. The light top edge and dark bottom edge are still available: turn off **Tracker preferences > Windows > Flat menu selector** to bring them back. The setting applies to Tracker and Deskbar menus, to every program's menus when SnakeControlLook is the control look, to menu bar titles and to the seam between submenu windows. hDesktop can override it with its `nav_snake_flat` setting while it runs.
 
 ## Tested
-On old Haiku (hrev60531), with a test build of the same source: the update window with the box of notes, run for 1.0.88 on its real GitHub release (the notes, the size, the buttons). The packages were checked, not run on RenkuOS or on 32-bit Haiku.
+On old Haiku (hrev60531), 64-bit, with test builds of the same source: the game played, BeZilla on the wallpaper, the bubble menu, themed taskbars giving way to a full-screen program. The ocean pier was only drawn offscreen, not used as a taskbar. Not run on RenkuOS or on 32-bit Haiku.
 
 ## Install
 Two SnakeTracker packages are attached: `snaketracker-1.0.89-1-x86_64.hpkg` for 64-bit Haiku and RenkuOS and `snaketracker-1.0.89-1-x86_gcc2.hpkg` for 32-bit Haiku (gcc 2 / hybrid). Download the one for your system and install it **for the whole system**, not for "home". A home install is silently ignored, because the file that tells Haiku to start the new Tracker and Deskbar is only read from the system location.
