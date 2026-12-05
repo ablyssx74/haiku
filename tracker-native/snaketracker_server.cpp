@@ -142,6 +142,22 @@ OtherInstanceRunning(const Program& program)
 }
 
 
+// Asks a program with this signature that is not ours to quit, and ends it if it has not three seconds later.
+static void
+QuitOtherInstance(const Program& program)
+{
+	app_info info;
+	if (!OtherInstanceRunning(program) || be_roster->GetAppInfo(program.signature, &info) != B_OK)
+		return;
+	BMessenger(NULL, info.team).SendMessage(B_QUIT_REQUESTED);
+	for (int n = 0; n < 30 && !sStop && OtherInstanceRunning(program); n++)
+		snooze(100000);
+	app_info still;
+	if (!sStop && be_roster->GetRunningAppInfo(info.team, &still) == B_OK)
+		kill_team(info.team);
+}
+
+
 // Runs one of our programs, and again when it quits or dies (the launch daemon would, for the system's own; this server
 // stopped that job). It waits a few seconds first: a restart right away would run into the copy that is still shutting
 // down, and when the system itself is shutting down this server is asked to quit within that time, which ends this.
@@ -354,13 +370,18 @@ HandoffThread(void*)
 	BLaunchRoster roster;
 	for (int i = 0; i < kProgramCount && !sStop; i++) {
 		const Program& program = kPrograms[i];
-		if (UsesOurs(program.job))
+		if (UsesOurs(program.job) && !OtherInstanceRunning(program))
 			continue;
 
 		const BString saved = IsTracker(program) ? ReadTrackerSettings() : BString();
 		roster.Stop(program.job);
-		// wait (up to ~15 s) until the system's copy is gone
-		for (int n = 0; n < 30 && !sStop && OtherInstanceRunning(program); n++)
+		// wait (up to ~5 s) until the system's copy is gone
+		for (int n = 0; n < 10 && !sStop && OtherInstanceRunning(program); n++)
+			snooze(500000);
+		// One that is not the launch daemon's stays: the server before this one started it, because ours could not run then
+		// (an update that fixes that is what starts this server). It is asked to quit by name.
+		QuitOtherInstance(program);
+		for (int n = 0; n < 20 && !sStop && OtherInstanceRunning(program); n++)
 			snooze(500000);
 		if (IsTracker(program))
 			RestoreTrackerSettings(saved);

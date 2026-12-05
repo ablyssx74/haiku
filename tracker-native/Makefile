@@ -65,8 +65,14 @@ $(OUT)/libtracker.rsrc: $(KIT)/libtracker.rdef $(KIT)/TrackerIcons.rdef
 	cpp -P $(KIT)/libtracker.rdef > $(OUT)/libtracker.pp.rdef
 	rc -o $@ $(OUT)/TrackerIcons.pp.rdef $(OUT)/libtracker.pp.rdef
 
-$(OUT)/libtracker.so: $(OBJS) $(SCOBJS) $(OUT)/libtracker.rsrc
-	$(CXX) -shared -Xlinker -soname=libtracker.so -o $@ $(OBJS) $(SCOBJS) $(LIBS) -L$(DEV)/lib
+# see snaketracker_cxxabi.cpp: lets what a newer gcc builds load with the gcc_syslibs of a Haiku that has 13.3.0
+CXXABI_OBJ := $(if $(GCC2),,$(OUT)/snaketracker_cxxabi.o)
+$(OUT)/snaketracker_cxxabi.o: snaketracker_cxxabi.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+$(OUT)/libtracker.so: $(OBJS) $(SCOBJS) $(CXXABI_OBJ) $(OUT)/libtracker.rsrc
+	$(CXX) -shared -Xlinker -soname=libtracker.so -o $@ $(OBJS) $(SCOBJS) $(CXXABI_OBJ) $(LIBS) -L$(DEV)/lib
 	xres -o $@ $(OUT)/libtracker.rsrc
 	setversion $@ -system 1 -short "custom" 2>/dev/null || true
 
@@ -112,8 +118,8 @@ $(OUT)/Deskbar.rsrc: $(DESK)/Deskbar.rdef $(DESK)/icons.rdef
 	cpp -P $(DESK)/icons.rdef > $(OUT)/icons.pp.rdef
 	rc -o $@ $(OUT)/Deskbar.pp.rdef $(OUT)/icons.pp.rdef
 
-$(OUT)/Deskbar: $(DESK_OBJS) $(OUT)/Deskbar.rsrc $(OUT)/libtracker.so
-	$(CXX) -o $@ $(DESK_OBJS) -L$(OUT) -ltracker -lbe -llocalestub -lshared $(if $(GCC2),,-ltranslation) $(CXXLIBS) -L$(DEV)/lib
+$(OUT)/Deskbar: $(DESK_OBJS) $(CXXABI_OBJ) $(OUT)/Deskbar.rsrc $(OUT)/libtracker.so
+	$(CXX) -o $@ $(DESK_OBJS) $(CXXABI_OBJ) -L$(OUT) -ltracker -lbe -llocalestub -lshared $(if $(GCC2),,-ltranslation) $(CXXLIBS) -L$(DEV)/lib
 	xres -o $@ $(OUT)/Deskbar.rsrc
 	mimeset -f $@ >/dev/null 2>&1 || true
 
@@ -238,6 +244,7 @@ package: all app look server
 	cp package/README.md $(PKG)/documentation/packages/snaketracker/
 	mkdir -p $(PKG)/data/AnimatedWallpapers
 	cp -r animated/* $(PKG)/data/AnimatedWallpapers/
+	$(if $(GCC2),,sh package/check_runtime.sh $(PKG))
 	sed 's/@VERSION@/$(PKG_VERSION)/; s/@ARCH@/$(ARCH)/; s/@CURL@/$(CURL_PKG)/' package/PackageInfo.in > $(PKG)/.PackageInfo
 	rm -f $(OUT)/snaketracker-$(PKG_VERSION)-1-$(ARCH).hpkg
 	package create -C $(PKG) $(OUT)/snaketracker-$(PKG_VERSION)-1-$(ARCH).hpkg
