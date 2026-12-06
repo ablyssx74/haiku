@@ -330,7 +330,8 @@ SelectionColors(const rgb_color& low, bool active, rgb_color* pill, rgb_color* t
 
 
 rgb_color
-DrawSelectionPill(BView* view, BRect frame, bool active, bool erase, const rgb_color* backdrop)
+DrawSelectionPill(BView* view, BRect frame, bool active, bool erase, const rgb_color* backdrop,
+	float radius)
 {
 	const rgb_color low = backdrop != NULL ? *backdrop : view->LowColor();
 	rgb_color pill, text;
@@ -345,7 +346,9 @@ DrawSelectionPill(BView* view, BRect frame, bool active, bool erase, const rgb_c
 	view->SetDrawingMode(B_OP_ALPHA);
 	view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
 	view->SetHighColor(pill);
-	view->FillRoundRect(frame, frame.Height() / 2, frame.Height() / 2);
+	if (radius < 0)
+		radius = frame.Height() / 2;
+	view->FillRoundRect(frame, radius, radius);
 	view->PopState();
 
 	return text;

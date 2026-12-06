@@ -228,6 +228,7 @@ DesktopPoseView::MessageReceived(BMessage* message)
 			if (!IsFilePanel()) {
 				SnakeDeskFont::Reload();
 				SetIconPoseHeight();
+				UpdateLayoutInfo();
 				SavePoseLocations();
 				Refresh();
 			}

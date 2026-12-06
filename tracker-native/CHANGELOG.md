@@ -2,6 +2,13 @@
 
 The newest version is also in [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
+## 1.0.94
+
+**Long names wrap under their icons** (icon view and the Desktop, 64-bit and 32-bit)
+- **Up to three centred lines.** A long file or folder name now wraps under its icon, as in Dolphin; if it is longer still, the last line is shortened in the middle, so the end of the name and its extension stay visible. List and mini-icon views are not changed.
+- **Renaming wraps too.** The box shows the whole name and grows as you type.
+- With icons smaller than 64 pixels, the spacing of newly placed icons is roomier to make space for the lines. Icons already saved close together can be overlapped by a wrapped name: **Clean up** moves them apart.
+
 ## 1.0.93
 
 **Fixes**

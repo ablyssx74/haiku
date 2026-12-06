@@ -59,8 +59,9 @@ void		SelectionColors(const rgb_color& low, bool active, rgb_color* pill, rgb_co
 
 // On the Desktop there is no background to erase (it is the wallpaper): \a erase is false, and \a backdrop says
 // whether the wallpaper is dark or light.
+// \a radius rounds the corners; less than 0 rounds the whole of both ends.
 rgb_color	DrawSelectionPill(BView* view, BRect frame, bool active, bool erase = true,
-				const rgb_color* backdrop = NULL);
+				const rgb_color* backdrop = NULL, float radius = -1);
 bool		MenuPaintsSelector(BMenu* menu);
 
 // The pill look of Tracker's popup menus (SnakeControlLook draws it): call CaptureMenuBackdrop() just before a popup

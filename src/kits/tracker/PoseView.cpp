@@ -1049,6 +1049,40 @@ BPoseView::IconSize() const
 }
 
 
+float
+BPoseView::LabelWrapWidth() const
+{
+	if (ViewMode() != kIconMode)
+		return 0.0f;
+
+	// the room between one icon and the next, less what the selection pills reach past the names; no narrower than
+	// a handful of letters, under small icons
+	const float cell = IconSizeInt() + ceilf(IconSizeInt() * 0.875f);
+	return std::max(cell - 16, ceilf(LabelFont()->Size() * 7));
+}
+
+
+float
+BPoseView::MaxIconPoseHeight() const
+{
+	if (ViewMode() != kIconMode)
+		return IconPoseHeight() + 3;
+
+	return IconPoseHeight() + (kMaxLabelLines - 1) * LabelLineStep() + 3;
+}
+
+
+void
+BPoseView::LabelChanged(const BRect& rect)
+{
+	if (ViewMode() == kListMode)
+		return;
+
+	AddToExtent(rect);
+	UpdateScrollRange();
+}
+
+
 void
 BPoseView::SetIconPoseHeight()
 {
@@ -1085,7 +1119,11 @@ BPoseView::GetLayoutInfo(uint32 mode, BPoint* grid, BPoint* offset) const
 		{
 			const float gridOffset = ceilf(IconSizeInt() * 0.875f),
 				offsetValue = ceilf(IconSizeInt() * 0.625f);
-			grid->Set(IconSizeInt() + gridOffset, IconSizeInt() + gridOffset);
+			// (under small icons the cells grow to hold a wrapped name)
+			const float labelWidth = std::max(IconSizeInt() + gridOffset - 16, ceilf(be_plain_font->Size() * 7));
+			const float labelHeight = FontHeight() + (kMaxLabelLines - 1) * LabelLineStep();
+			grid->Set(std::max(IconSizeInt() + gridOffset, labelWidth + 16),
+				std::max(IconSizeInt() + gridOffset, IconSizeInt() + labelHeight + 4));
 			offset->Set(offsetValue, offsetValue);
 			break;
 		}
@@ -4025,7 +4063,7 @@ BPoseView::SlotOccupied(BRect poseRect, BRect viewBounds) const
 	}
 
 	// search only nearby poses (vertically)
-	int32 index = FirstIndexAtOrBelow((int32)(poseRect.top - IconPoseHeight()));
+	int32 index = FirstIndexAtOrBelow((int32)(poseRect.top - MaxIconPoseHeight()));
 	int32 numPoses = fVSPoseList->CountItems();
 
 	while (index < numPoses && fVSPoseList->ItemAt(index)->Location(this).y
@@ -7928,7 +7966,7 @@ BPoseView::MakeDragBitmap(BRect dragRect, BPoint where, int32 poseIndex, BPoint&
 	if (ViewMode() == kListMode)
 		startIndex = (int32)(bounds.top / fListElemHeight);
 	else
-		startIndex = FirstIndexAtOrBelow((int32)(bounds.top - IconPoseHeight()));
+		startIndex = FirstIndexAtOrBelow((int32)(bounds.top - MaxIconPoseHeight()));
 
 	const PoseList* poseList = CurrentPoseList();
 	if (poseList == NULL)
@@ -8106,7 +8144,7 @@ BPoseView::GetDragRect(int32 poseIndex)
 	} else {
 		// get starting rect of clicked pose
 		dragRect = pose->CalcRect(this);
-		const int32 startIndex = FirstIndexAtOrBelow((int32)(bounds.top - IconPoseHeight()));
+		const int32 startIndex = FirstIndexAtOrBelow((int32)(bounds.top - MaxIconPoseHeight()));
 
 		for (int32 index = startIndex; index < poseCount; index++) {
 			pose = poseList->ItemAt(index);
@@ -8142,7 +8180,7 @@ BPoseView::SelectPoses(BRect selectionRect, BList** oldList)
 	if (inListMode)
 		startIndex = (int32)(selectionRect.top / fListElemHeight);
 	else
-		startIndex = FirstIndexAtOrBelow((int32)(selectionRect.top - IconPoseHeight()), true);
+		startIndex = FirstIndexAtOrBelow((int32)(selectionRect.top - MaxIconPoseHeight()), true);
 
 	if (startIndex < 0)
 		startIndex = 0;
@@ -9032,7 +9070,7 @@ BPoseView::ClearSelection()
 			}
 		} else {
 			const int32 startIndex
-				= FirstIndexAtOrBelow((int32)(bounds.top - IconPoseHeight()), true);
+				= FirstIndexAtOrBelow((int32)(bounds.top - MaxIconPoseHeight()), true);
 
 			for (int32 index = startIndex; index < poseCount; index++) {
 				BPose* pose = poseList->ItemAt(index);
@@ -9101,7 +9139,7 @@ BPoseView::ShowSelection(bool show)
 		}
 	} else {
 		const int32 startIndex
-			= FirstIndexAtOrBelow((int32)(bounds.top - IconPoseHeight()), true);
+			= FirstIndexAtOrBelow((int32)(bounds.top - MaxIconPoseHeight()), true);
 		for (int32 index = startIndex; index < poseCount; index++) {
 			BPose* pose = poseList->ItemAt(index);
 			if (pose == NULL)
@@ -10157,7 +10195,7 @@ BPoseView::FrameForPose(BPose* targetPose, bool convert, BRect* poseRect)
 				frameIsValid = false;
 		}
 	} else {
-		int32 startIndex = FirstIndexAtOrBelow((int32)(bounds.top - IconPoseHeight()), true);
+		int32 startIndex = FirstIndexAtOrBelow((int32)(bounds.top - MaxIconPoseHeight()), true);
 
 		for (int32 index = startIndex; index < poseCount; index++) {
 			BPose* pose = poseList->ItemAt(index);
@@ -10298,7 +10336,7 @@ BPoseView::HiliteDropTarget(bool hiliteState)
 				break;
 		}
 	} else {
-		int32 startIndex = FirstIndexAtOrBelow((int32)(bounds.top - IconPoseHeight()), true);
+		int32 startIndex = FirstIndexAtOrBelow((int32)(bounds.top - MaxIconPoseHeight()), true);
 
 		for (int32 index = startIndex; index < poseCount; index++) {
 			pose = poseList->ItemAt(index);
