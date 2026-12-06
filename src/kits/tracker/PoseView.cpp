@@ -1120,11 +1120,12 @@ BPoseView::GetLayoutInfo(uint32 mode, BPoint* grid, BPoint* offset) const
 			const float gridOffset = ceilf(IconSizeInt() * 0.875f),
 				offsetValue = ceilf(IconSizeInt() * 0.625f);
 			// (under small icons the cells grow to hold a wrapped name)
-			const float labelWidth = std::max(IconSizeInt() + gridOffset - 16, ceilf(be_plain_font->Size() * 7));
+			const float labelWidth = std::max(IconSizeInt() + gridOffset - 16, ceilf(LabelFont()->Size() * 7));
 			const float labelHeight = FontHeight() + (kMaxLabelLines - 1) * LabelLineStep();
 			grid->Set(std::max(IconSizeInt() + gridOffset, labelWidth + 16),
 				std::max(IconSizeInt() + gridOffset, IconSizeInt() + labelHeight + 4));
-			offset->Set(offsetValue, offsetValue);
+			// (far enough in that a name in the first column, and its selection pill, are not cut off)
+			offset->Set(std::max(offsetValue, ceilf((labelWidth - IconSizeInt()) / 2) + 6), offsetValue);
 			break;
 		}
 
