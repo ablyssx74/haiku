@@ -1,12 +1,12 @@
-# xfwm_decorators 1.0.19
+# xfwm_decorators 1.0.20
 
 Window decorators for Haiku made from xfwm4 themes. One decorator draws any xfwm4 theme, and the package carries 102 of them. Pick one in **Appearance > Decorator** (entries named "xfwm4: <theme>"), for example `xfwm4: b6`.
 
 ## Install
-Two packages are attached: `xfwm_decorators-1.0.19-1-x86_64.hpkg` for 64-bit Haiku and `xfwm_decorators-1.0.19-1-x86_gcc2.hpkg` for 32-bit Haiku (gcc 2 / hybrid). Download the one for your system and install it **for the whole system**, not for "home". A home install is silently ignored, because app_server only loads decorators from the system location.
+Two packages are attached: `xfwm_decorators-1.0.20-1-x86_64.hpkg` for 64-bit Haiku and `xfwm_decorators-1.0.20-1-x86_gcc2.hpkg` for 32-bit Haiku (gcc 2 / hybrid). Download the one for your system and install it **for the whole system**, not for "home". A home install is silently ignored, because app_server only loads decorators from the system location.
 
 ## Tested
-On RenkuOS (hrev60072+1418), a test build of the same source with the `b6+r` theme: SnakeTracker's birds sat on the bar beside the window tabs as the decorator reported. The 64-bit package was built on RenkuOS, from the same server headers as the earlier releases (its list of system functions it needs is the same as 1.0.18's, plus one of libbe's) and was not tried on old Haiku. The 32-bit package was built and not run. The attached packages were built and checked, but not installed or used.
+The decorator is the one of 1.0.19, byte for byte, and only the pictures of the `piranha` theme are new. Both packages were made from the 1.0.19 packages by replacing the `piranha` pictures, so the 64-bit one carries the add-on built on RenkuOS and the 32-bit one the add-on built on 32-bit Haiku. On old Haiku (hrev60531) the new `piranha` pictures were tried in the live window: the hover and click highlights of the buttons are round. The packages themselves were not installed or run.
 
 ## Hover effect (on by default)
 The close, zoom and minimize buttons light up under the pointer. app_server tells a decorator nothing while the pointer only moves over it, so the effect is done from outside and is still young: fast pointer movement over the buttons has occasionally been seen to misdraw on real hardware, and in one or two themes the minimize button stopped answering after its window had been minimized and brought back. If you see either, turn it off:
@@ -18,6 +18,10 @@ xfwm-hover status
 ```
 
 It takes effect within a second, with no restart. Themes that ship hover pictures (`default-4.6`, `default-4.8`) use them; for the others the button's own picture is tinted, and the tint follows the button's shape: a round button gets a round highlight and a square one a square highlight, while a button that is only a symbol on the title bar gets the whole box. A dark button gets lighter and a light one darker; the symbol keeps its colors. (`galaxy`'s round buttons still get a square highlight: their pictures have a shadow behind them that can't be told from the button.)
+
+## Changes since 1.0.19
+- **`piranha`: the highlights of its round buttons are round.** The click picture was a white disc larger than the button, cut off by the edge of its picture, so it looked square, and the theme had no hover pictures, so the decorator tinted the button's whole rectangle. The click pictures are now cut to the button's own disc, and the theme ships hover pictures (`*-prelight` and `*-prelight-inactive`) that brighten the same disc. All six buttons of the theme are done. No other theme has changed (all the others were checked: their highlights already match the shape of their buttons).
+- **The decorator itself is unchanged.**
 
 ## Changes since 1.0.18
 - **The decorator tells programs how far the bar beside a window's tabs shows above the window.** The themes' pictures leave different amounts of the bar clear, and SnakeTracker 1.0.84's animated wallpaper (Animated Doodles) asks for it, so that birds can sit on the bar and not only on the tab. The windows look as they did; with an older SnakeTracker, or without the animated wallpaper, nothing changes. It applies to all of the package's themes.
