@@ -369,6 +369,10 @@ public:
                 bitmap = new BBitmap(BRect(0, 0, dims[0] - 1, dims[1] - 1), B_RGBA32);
                 for (int32 y = 0; y < dims[1]; ++y)
                     in.read(static_cast<char*>(bitmap->Bits()) + y * bitmap->BytesPerRow(), dims[0] * 4);
+                if (!in || IsStockWineIcon(dims[0], dims[1], bitmap->Bits())) {   // Wine's stock icon: the program's own is sharper
+                    delete bitmap;
+                    bitmap = nullptr;
+                }
             }
         }
         if (bitmap == nullptr) return OfFile(path);

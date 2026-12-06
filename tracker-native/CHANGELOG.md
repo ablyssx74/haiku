@@ -2,6 +2,11 @@
 
 The newest version is also in [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
+## 1.0.96
+
+**A Windows program with no icon of its own shows the Wine program's icon in the Deskbar** (64-bit and 32-bit)
+- **Wine's small stock wine glass is no longer used.** A Windows program that has no icon of its own gets that picture from Wine, which looked rough and pixelated when enlarged. The Deskbar now recognises it and shows the icon of the Wine program instead, which is sharp at any size. A program with an icon of its own, docked or running, keeps it.
+
 ## 1.0.95
 
 **Wide names no longer skip the first column** (icon view and the Desktop, 64-bit and 32-bit)
