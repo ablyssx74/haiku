@@ -2,6 +2,12 @@
 
 The newest version is also in [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
+## 1.0.95
+
+**Wide names no longer skip the first column** (icon view and the Desktop, 64-bit and 32-bit)
+- **The first column of icons starts far enough in for a wide name.** With icons of 32 or 40 pixels, a name that wraps wider than its icon could not be placed in the first column of the Desktop, so newly arranged icons skipped it. They now use it.
+- **The Desktop's grid follows the Desktop font**, not the default one, so the spacing fits the names you actually see.
+
 ## 1.0.94
 
 **Long names wrap under their icons** (icon view and the Desktop, 64-bit and 32-bit)
