@@ -497,4 +497,96 @@ SnakeShellStop()
 	ShellHostHideDeskbar(false);
 }
 
+
+
+// The icons the user gave programs in hDesktop ("Edit Icon"): its settings file keeps them under the program's signature or
+// path (the keys of DockedApp::Key()). The Deskbar shows them too, and looks at the file now and then.
+static BLocker sHdesktopIconLock("hdesktop app icons");
+static std::map<std::string, std::vector<uint8> > sHdesktopIcons;
+static BString sHdesktopIconStamp;
+static int32 sHdesktopIconGeneration = 0;
+
+static bool
+HdesktopIconsStamp(BString* stamp)
+{
+	BPath path;
+	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK || path.Append("hdesktop_settings") != B_OK)
+		return false;
+	struct stat info;
+	if (stat(path.Path(), &info) != 0) {
+		*stamp = "none";
+		return true;
+	}
+	stamp->SetToFormat("%lld.%lld", (long long)info.st_mtime, (long long)info.st_size);
+	return true;
+}
+
+
+// Reads the file again when it has changed; true when what it gives is different now.
+bool
+HdesktopAppIconsChanged()
+{
+	BAutolock lock(sHdesktopIconLock);
+	BString stamp;
+	if (!HdesktopIconsStamp(&stamp) || stamp == sHdesktopIconStamp)
+		return false;
+	const bool first = sHdesktopIconStamp.Length() == 0;
+	sHdesktopIconStamp = stamp;
+	std::map<std::string, std::vector<uint8> > now;
+	BPath path;
+	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) == B_OK && path.Append("hdesktop_settings") == B_OK) {
+		BFile file(path.Path(), B_READ_ONLY);
+		BMessage settings;
+		if (file.InitCheck() == B_OK && settings.Unflatten(&file) == B_OK) {
+			BMessage entry;
+			for (int32 i = 0; settings.FindMessage("app_icon", i, &entry) == B_OK; i++) {
+				const char* app = NULL;
+				const void* data = NULL;
+				ssize_t size = 0;
+				if (entry.FindString("app", &app) != B_OK || entry.FindData("picture", B_RAW_TYPE, &data, &size) != B_OK
+					|| size <= 0)
+					continue;
+				const uint8* bytes = (const uint8*)data;
+				now[app] = std::vector<uint8>(bytes, bytes + size);
+			}
+		}
+	}
+	const bool different = now != sHdesktopIcons;
+	sHdesktopIcons.swap(now);
+	if (different)
+		sHdesktopIconGeneration++;
+	return different && !first;
+}
+
+
+// Draws the icon hDesktop gave the program into the bitmap (B_RGBA32, square); false: it gave none.
+bool
+HdesktopAppIcon(const char* signature, const char* path, BBitmap* icon)
+{
+	if (icon == NULL)
+		return false;
+	HdesktopAppIconsChanged();
+	std::vector<uint8> data;
+	{
+		BAutolock lock(sHdesktopIconLock);
+		if (sHdesktopIcons.empty())
+			return false;
+		std::map<std::string, std::vector<uint8> >::const_iterator found = sHdesktopIcons.end();
+		if (signature != NULL && signature[0] != '\0')
+			found = sHdesktopIcons.find(std::string("sig:") + signature);
+		if (found == sHdesktopIcons.end() && path != NULL && path[0] != '\0')
+			found = sHdesktopIcons.find("path:" + StableAppPath(path));
+		if (found == sHdesktopIcons.end())
+			return false;
+		data = found->second;
+	}
+	const int size = icon->Bounds().IntegerWidth() + 1;
+	BBitmap* picture = BitmapFromIconData(data, size);
+	if (picture == NULL)
+		return false;
+	memcpy(icon->Bits(), picture->Bits(), std::min(icon->BitsLength(), picture->BitsLength()));
+	delete picture;
+	return true;
+}
+
 #endif	// __GNUC__ >= 4

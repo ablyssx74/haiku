@@ -2,6 +2,11 @@
 
 The newest version is also in [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
+## 1.0.97
+
+**The Deskbar shows the icons you gave programs in hDesktop** (64-bit)
+- **A program's tab has the icon you chose for it in hDesktop** ("Edit Icon" in its dock), not only the one of its file. The Deskbar reads hDesktop's settings and looks again every second, so setting an icon, or going back to the original one, shows on the tab within about a second without restarting the Deskbar.
+
 ## 1.0.96
 
 **A Windows program with no icon of its own shows the Wine program's icon in the Deskbar** (64-bit and 32-bit)

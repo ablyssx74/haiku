@@ -35,6 +35,8 @@ All rights reserved.
 #ifndef BAR_APP_H
 #define BAR_APP_H
 
+#include <MessageRunner.h>
+
 
 #include <Server.h>
 
@@ -159,6 +161,8 @@ public:
 			BBitmap*				FetchTeamIcon(team_id team, int32 size);
 			// Tracker's tab has the icon the user chose (or the one of its file again)
 			void					RefreshTrackerIcon();
+			// the icons hDesktop's settings give programs have changed: the tabs show them
+			void					RefreshChosenIcons();
 			BBitmap*				FetchWindowIcon(bool local = true,
 										bool minimized = false);
 
@@ -189,6 +193,7 @@ private:
 			desk_settings			fDefaultSettings;
 			clock_settings			fClockSettings;
 			PreferencesWindow*		fPreferencesWindow;
+			BMessageRunner*			fChosenIconRunner;
 
 	static	BLocker					sSubscriberLock;
 	static	BList					sBarTeamInfoList;

@@ -102,6 +102,8 @@ public:
 			void			StartMonitoringWindows();
 			// Tracker's tab shows this icon (a copy of it is kept)
 			void				UpdateTrackerIcon(const BBitmap* icon);
+			// a program's tab shows this icon (a copy of it is kept)
+			void				UpdateTeamIcon(const char* signature, const BBitmap* icon);
 			void			StopMonitoringWindows();
 
 private:

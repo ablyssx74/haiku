@@ -37,6 +37,8 @@ All rights reserved.
 #include "BarApp.h"
 
 #include <locale.h>
+#include <string>
+#include <vector>
 #include <strings.h>
 
 #include <AppFileInfo.h>
@@ -126,7 +128,8 @@ TBarApp::TBarApp()
 	BServer(kDeskbarSignature, true, NULL),
 	fSettingsFile(NULL),
 	fClockSettingsFile(NULL),
-	fPreferencesWindow(NULL)
+	fPreferencesWindow(NULL),
+	fChosenIconRunner(NULL)
 {
 	SnakeSelector::InstallSnakeLook();
 	InitSettings();
@@ -139,6 +142,13 @@ TBarApp::TBarApp()
 
 	// the shell themes (QNX, XP style, 11 style), when one is chosen and hDesktop is not running
 	SnakeShellStart();
+
+	// the icons hDesktop gave programs: looked at every second
+	HdesktopAppIconsChanged();
+	{
+		BMessage tick('HdIc');
+		fChosenIconRunner = new BMessageRunner(BMessenger(this), &tick, 1000000);
+	}
 
 	gLocalizedNamePreferred
 		= BLocaleRoster::Default()->IsFilesystemTranslationPreferred();
@@ -477,6 +487,11 @@ TBarApp::MessageReceived(BMessage* message)
 		case kMsgRemoveItem:
 		case kMsgAddAddOn:
 			fBarWindow->PostMessage(message);
+			break;
+
+		case 'HdIc':
+			if (HdesktopAppIconsChanged())
+				RefreshChosenIcons();
 			break;
 
 		case kConfigShow:
@@ -900,6 +915,39 @@ TBarApp::RefreshTrackerIcon()
 }
 
 
+// The icons hDesktop's settings give programs have changed: the tabs are given what is chosen now (or the programs' own).
+// (the pictures made before are left as they are: a tab may still hold one, and the tab frees it when it gets the new one)
+void
+TBarApp::RefreshChosenIcons()
+{
+	std::vector<std::pair<std::string, BBitmap*> > fresh;
+	{
+		BAutolock autolock(sSubscriberLock);
+		if (!autolock.IsLocked())
+			return;
+		const int32 teamCount = sBarTeamInfoList.CountItems();
+		for (int32 i = 0; i < teamCount; i++) {
+			BarTeamInfo* barInfo = (BarTeamInfo*)sBarTeamInfoList.ItemAt(i);
+			for (int32 n = 0; n < kIconCacheCount; n++)
+				barInfo->iconCache[n] = NULL;
+			barInfo->icon = NULL;
+			_CacheTeamIcon(barInfo, fSettings.iconSize);
+			if (barInfo->icon != NULL)
+				fresh.push_back(std::make_pair(std::string(barInfo->sig), new BBitmap(barInfo->icon)));
+		}
+	}
+	if (fBarWindow->Lock()) {
+		if (fBarWindow->BarView()->ExpandoMenuBar() != NULL) {
+			for (size_t i = 0; i < fresh.size(); i++)
+				fBarWindow->BarView()->ExpandoMenuBar()->UpdateTeamIcon(fresh[i].first.c_str(), fresh[i].second);
+		}
+		fBarWindow->Unlock();
+	}
+	for (size_t i = 0; i < fresh.size(); i++)
+		delete fresh[i].second;
+}
+
+
 BBitmap*
 TBarApp::FetchTeamIcon(team_id team, int32 size)
 {
@@ -1224,6 +1272,12 @@ TBarApp::_CacheTeamIcon(BarTeamInfo* barInfo, int32 size)
 	// icon wasn't in cache, get it from be_roster and cache it
 	app_info appInfo;
 	if (be_roster->GetAppInfo(barInfo->sig, &appInfo) == B_OK) {
+		// the icon the user gave the program in hDesktop
+		BPath programPath(&appInfo.ref);
+		if (programPath.InitCheck() == B_OK && HdesktopAppIcon(barInfo->sig, programPath.Path(), icon)) {
+			barInfo->iconCache[index] = barInfo->icon = icon;
+			return B_OK;
+		}
 		// fetch the app icon
 		BFile file(&appInfo.ref, B_READ_ONLY);
 		BAppFileInfo appMime(&file);
