@@ -2,6 +2,11 @@
 
 The newest version is also in [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
+## 1.0.99
+
+**The Deskbar's rounded corners are real on Looncraz's Haiku** (64-bit and 32-bit)
+- **On a Haiku with Looncraz's compositor the corners are cut out of the window, not painted over it.** Until now each corner was a small picture of the wallpaper behind the Deskbar, so it looked wrong over a window or anything else that was not the wallpaper. Now the Deskbar's window is see-through at the corners, and whatever is behind shows. Old Haiku and RenkuOS draw the corners as before. If you switch the compositor on or off in Appearance, restart the Deskbar.
+
 ## 1.0.98
 
 **The shell themes (QNX, XP style, 11 style) show the icons you gave programs** (64-bit)

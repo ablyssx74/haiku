@@ -25,6 +25,12 @@ class SnakeEdgeView;
 class SnakeCorners {
 public:
 								SnakeCorners(BWindow* deskbar);
+
+			// Looncraz's compositor is on: the Deskbar's window is made see-through where the corners are cut (no pictures of
+			// the screen are taken). CompositeWindowFlag() is what the window needs for it, or 0.
+	static	bool				WindowIsComposited();
+	static	uint32				CompositeWindowFlag();
+
 								~SnakeCorners();
 
 			// Called from the Deskbar window's own thread, once its frame has settled. Takes the screen behind the

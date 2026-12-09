@@ -102,7 +102,7 @@ TBarWindow::TBarWindow()
 			// (SnakeCorners draws the outline: see there)
 		B_WILL_ACCEPT_FIRST_CLICK | B_NOT_ZOOMABLE | B_NOT_CLOSABLE
 			| B_NOT_MINIMIZABLE | B_NOT_MOVABLE | B_NOT_V_RESIZABLE
-			| B_AVOID_FRONT | B_ASYNCHRONOUS_CONTROLS,
+			| B_AVOID_FRONT | B_ASYNCHRONOUS_CONTROLS | SnakeCorners::CompositeWindowFlag(),
 		B_ALL_WORKSPACES),
 	fBarApp(static_cast<TBarApp*>(be_app)),
 	fBarView(NULL),

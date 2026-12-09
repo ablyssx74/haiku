@@ -19,6 +19,7 @@
 
 #include <unistd.h>
 
+#include <dlfcn.h>
 #include <math.h>
 #include <algorithm>
 #include <stdio.h>
@@ -28,6 +29,57 @@
 static const uint32 kSnakeCornerPixels = 'SnkP';		// (the same code Tracker answers to)
 
 static const int kRadius = 7;
+
+// Looncraz's Haiku has a compositor of its own: a window with the flag below gets a picture with a real alpha channel (drawn
+// with B_OP_COPY, not blended), so the corners can simply be cut away and the screen behind shows. Elsewhere (old Haiku,
+// RenkuOS) the corners are pictures of the screen behind. RenkuOS has is_composited_desktop and a flag of its own, and is left
+// alone.
+static const uint32 kCompositeWindowFlag = 0x01000000;
+
+bool
+SnakeCorners::WindowIsComposited()
+{
+	static int sAnswer = -1;
+	if (sAnswer < 0) {
+		sAnswer = 0;
+		if (dlsym(RTLD_DEFAULT, "is_composited_desktop") == NULL) {
+			typedef bool (*EnabledFunction)();
+			EnabledFunction enabled = (EnabledFunction)dlsym(RTLD_DEFAULT, "_ZN8BPrivate22is_compositing_enabledEv");
+			if (enabled != NULL && enabled())
+				sAnswer = 1;
+		}
+	}
+	return sAnswer == 1;
+}
+
+
+uint32
+SnakeCorners::CompositeWindowFlag()
+{
+	return WindowIsComposited() ? kCompositeWindowFlag : 0;
+}
+
+
+// The pixel of a corner picture (x, y: from the picture's own corner of the window) as a fraction: how far inside the arc it
+// is, and how much of the outline it holds.
+static void
+ArcAt(bool left, bool top, int x, int y, float& inside, float& edge)
+{
+	const float cx = left ? x + 0.5f : (kRadius - x) - 0.5f;
+	const float cy = top ? y + 0.5f : (kRadius - y) - 0.5f;
+	const float d = hypotf(kRadius - cx, kRadius - cy);
+	inside = std::max(0.0f, std::min(1.0f, kRadius - d + 0.5f));
+	edge = std::max(0.0f, std::min(1.0f, d - (kRadius - 1) + 0.5f));
+}
+
+// Composited: pixels wholly inside the arc, away from the outline, are left to the Deskbar's own panel.
+static bool
+LeftToPanel(bool left, bool top, int x, int y)
+{
+	float inside, edge;
+	ArcAt(left, top, x, y, inside, edge);
+	return inside >= 0.999f && edge <= 0.001f;
+}
 
 
 // When ~/config/settings/snaketracker_wallpaper_debug exists, what the corners do is written to snaketracker_wallpaper.log.
@@ -82,10 +134,12 @@ Enabled()
 // and nothing inside, where the Deskbar's own panel shows.
 class SnakeCornerView : public BView {
 public:
-	SnakeCornerView(const BRect& frame, uint32 resizing)
+	SnakeCornerView(const BRect& frame, uint32 resizing, bool left, bool top)
 		:
 		BView(frame, "snake corner", resizing, B_WILL_DRAW),
-		fPicture(NULL)
+		fPicture(NULL),
+		fLeft(left),
+		fTop(top)
 	{
 		SetViewColor(B_TRANSPARENT_COLOR);
 	}
@@ -106,6 +160,26 @@ public:
 	{
 		if (fPicture == NULL)
 			return;
+		if (SnakeCorners::WindowIsComposited()) {
+			// Written as they are, alpha included; row by row, the runs of pixels that are not the panel's.
+			SetDrawingMode(B_OP_COPY);
+			for (int y = 0; y < kRadius; y++) {
+				int x = 0;
+				while (x < kRadius) {
+					if (LeftToPanel(fLeft, fTop, x, y)) {
+						x++;
+						continue;
+					}
+					int end = x;
+					while (end + 1 < kRadius && !LeftToPanel(fLeft, fTop, end + 1, y))
+						end++;
+					const BRect part(x, y, end, y);
+					DrawBitmap(fPicture, part, part);
+					x = end + 1;
+				}
+			}
+			return;
+		}
 		SetDrawingMode(B_OP_ALPHA);
 		SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
 		DrawBitmap(fPicture, BPoint(0, 0));
@@ -113,6 +187,8 @@ public:
 
 private:
 	BBitmap*	fPicture;
+	bool		fLeft;
+	bool		fTop;
 };
 
 
@@ -471,6 +547,21 @@ SnakeCorners::_Picture(int corner, const BRect& rect, BBitmap* behind, const BRe
 		return NULL;
 	}
 	uint8* bits = (uint8*)picture->Bits();
+	if (WindowIsComposited()) {
+		// outside the arc nothing (the screen behind shows), on it the outline's color with the arc's coverage as alpha
+		for (int y = 0; y < kRadius; y++) {
+			for (int x = 0; x < kRadius; x++) {
+				float inside, edge;
+				ArcAt(left, top, x, y, inside, edge);
+				uint8* pixel = bits + y * picture->BytesPerRow() + x * 4;
+				pixel[0] = border.blue;
+				pixel[1] = border.green;
+				pixel[2] = border.red;
+				pixel[3] = (uint8)(inside * 255 + 0.5f);
+			}
+		}
+		return picture;
+	}
 	for (int y = 0; y < kRadius; y++) {
 		for (int x = 0; x < kRadius; x++) {
 			// the arc's centre is kRadius pixels in from the corner, on both axes
@@ -634,13 +725,14 @@ SnakeCorners::Update(bool hidden)
 		if (want[i] && !(sameWorkspace && fWanted[i] && fRects[i] == rects[i] && fCorners[i] != NULL))
 			redo[i] = true;
 	}
-	fTrackerAnswers = _FromTracker(redo, rects, workspace, tracked);
+	const bool composited = WindowIsComposited();
+	fTrackerAnswers = composited ? true : _FromTracker(redo, rects, workspace, tracked);
 	DebugLog(fTrackerAnswers ? "corners from Tracker's wallpaper" : "Tracker could not tell");
 
-	Backdrop* backdrop = _Backdrop(workspace, screenFrame);
+	Backdrop* backdrop = composited ? NULL : _Backdrop(workspace, screenFrame);
 	bool needHide = false;
 	for (int i = 0; i < kCornerCount; i++) {
-		if (!redo[i] || tracked[i] != NULL)
+		if (composited || !redo[i] || tracked[i] != NULL)
 			continue;
 		if (aheadOk && fAhead[i] != NULL && fAheadRects[i] == rects[i])
 			fromAhead[i] = true;
@@ -681,7 +773,9 @@ SnakeCorners::Update(bool hidden)
 			continue;
 		}
 		BBitmap* picture = NULL;
-		if (tracked[i] != NULL)
+		if (composited)
+			picture = _Picture(i, rects[i], NULL, rects[i], line);
+		else if (tracked[i] != NULL)
 			picture = _Picture(i, rects[i], tracked[i], rects[i], line);
 		else if (fromAhead[i])
 			picture = _Picture(i, rects[i], fAhead[i], fAheadRects[i], line);
@@ -695,7 +789,7 @@ SnakeCorners::Update(bool hidden)
 		if (picture == NULL)
 			continue;
 		if (fCorners[i] == NULL) {
-			fCorners[i] = new SnakeCornerView(place, resizing);
+			fCorners[i] = new SnakeCornerView(place, resizing, left, top);
 			fDeskbar->AddChild(fCorners[i]);
 		} else {
 			fCorners[i]->MoveTo(place.LeftTop());
