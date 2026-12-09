@@ -378,6 +378,14 @@ TBarWindow::WorkspaceActivated(int32 workspace, bool active)
 	BWindow::WorkspaceActivated(workspace, active);
 	_ScheduleCorners();
 
+	// the other workspace has its own wallpaper: the panel is made from it once the desktop shows it, and again a little
+	// later (the first look may be at a desktop that is still being drawn)
+	if (active) {
+		delete fWallpaperRunner;
+		BMessage wallpaper(kMsgSnakeWallpaper);
+		fWallpaperRunner = new BMessageRunner(BMessenger(this), &wallpaper, 800000, 2);
+	}
+
 	if (active && !(fBarView->ExpandoState() && fBarView->Vertical()))
 		fBarView->UpdatePlacement();
 	else {

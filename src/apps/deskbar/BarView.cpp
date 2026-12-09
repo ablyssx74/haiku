@@ -262,6 +262,10 @@ TBarView::UpdateWallpaperPanel(bool force)
 		fLookFill = 0xffffffff;		// (CheckLook() paints everything again)
 		fPanelChanged = true;
 	}
+	// (a forced update, when the wallpaper or the workspace changed, paints everything again even when the picture is the
+	// same: the header and the rest were seen out of step after a switch of workspace until a click painted them)
+	if (force)
+		fPanelChanged = true;
 	if (fPanelChanged) {
 		fPanelChanged = false;
 		CheckLook();

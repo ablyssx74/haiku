@@ -1,0 +1,29 @@
+name			snaketracker_scenemap
+version			@VERSION@-1
+architecture	x86_64
+summary			"Lets SnakeTracker's animated doodles see what is in the wallpaper"
+description		"An optional part of SnakeTracker: a small program that looks over each
+Desktop picture once with a neural network (PP-MobileSeg, from PaddleSeg),
+run with OpenCV, and notes where its sky, mountains, buildings and trees are,
+for the animated doodles."
+packager		"ablyssx74 <ablyssx74@users.noreply.github.com>"
+vendor			"ablyssx74"
+copyrights {
+	"2026 ablyssx74"
+	"PP-MobileSeg: PaddlePaddle authors"
+}
+licenses {
+	"MIT"
+	"Apache v2"
+}
+provides {
+	snaketracker_scenemap = @VERSION@
+}
+requires {
+	haiku
+	snaketracker
+	lib:libopencv_dnn >= 4.8
+}
+urls {
+	"https://github.com/ablyssx74/haiku"
+}

@@ -2,6 +2,14 @@
 
 The newest version is also in [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
+## 1.0.98
+
+**The shell themes (QNX, XP style, 11 style) show the icons you gave programs** (64-bit)
+- **The lists and menus use the icon you chose in hDesktop** ("Edit Icon"): the pinned programs and the programs of the Applications menus, including programs that live in a folder of their own, such as Firefox. One lookup serves every theme and the app drawer.
+
+**The Deskbar follows a change of workspace to the end** (64-bit and 32-bit)
+- **With "follow the wallpaper" on, the header no longer stays out of step.** After a switch to a workspace with another wallpaper the Deskbar makes its panel again twice, a little after the switch, and paints everything, so the header and the rest have the same colors without a click.
+
 ## 1.0.97
 
 **The Deskbar shows the icons you gave programs in hDesktop** (64-bit)
