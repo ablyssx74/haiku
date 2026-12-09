@@ -1,6 +1,7 @@
 #include "XfwmDecorator.h"
 
 #include <algorithm>
+#include <dlfcn.h>
 #include <new>
 #include <string.h>
 
@@ -168,12 +169,12 @@ private:
 		if (decorator == NULL)
 			return;
 
-		BRegion* dirty = window->RegionPool()->GetRegion();
+		BRegion* dirty = new(std::nothrow) BRegion;
 		if (dirty == NULL)
 			return;
 		decorator->SetHover(tab, button, dirty);
 		_DrawBorder(window, decorator, dirty);
-		window->RegionPool()->Recycle(dirty);
+		delete dirty;
 	}
 
 	// A window that has just been moved after its tabs or its focus changed: its bar was moved as pictures of the old
@@ -184,24 +185,24 @@ private:
 		if (decorator == NULL || !decorator->TakeRedrawAfterMove())
 			return;
 
-		BRegion* dirty = window->RegionPool()->GetRegion();
+		BRegion* dirty = new(std::nothrow) BRegion;
 		if (dirty == NULL)
 			return;
 		window->GetBorderRegion(dirty);
 		_DrawBorder(window, decorator, dirty);
-		window->RegionPool()->Recycle(dirty);
+		delete dirty;
 	}
 
 	// draws the decorator in \a dirty, clipped to what is visible of the window's border, and shows it
 	void _DrawBorder(Window* window, XfwmDecorator* decorator, BRegion* dirty)
 	{
 		if (dirty->CountRects() > 0) {
-			BRegion* border = window->RegionPool()->GetRegion();
+			BRegion* border = new(std::nothrow) BRegion;
 			if (border != NULL) {
 				window->GetBorderRegion(border);
 				border->IntersectWith(&window->VisibleRegion());
 				dirty->IntersectWith(border);
-				window->RegionPool()->Recycle(border);
+				delete border;
 			}
 
 			DrawingEngine* engine = decorator->GetDrawingEngine();
@@ -240,7 +241,12 @@ XfwmDecorAddOn::XfwmDecorAddOn(image_id id, const char* name)
 		themeName.Remove(0, 5);
 	fTheme.Load(themeName.String());
 
-	fDesktopListeners.AddItem(new(std::nothrow) XfwmHoverListener());
+	// The hover listener reads app_server's Window and ServerWindow objects through the inline functions of the headers
+	// this add-on was built with. An app_server with its own compositor (Looncraz's, which has
+	// BPrivate::is_compositing_enabled() in libbe) lays those objects out differently, and the listener crashed it
+	// when a window moved. There the buttons do not light up under the pointer, but nothing crashes.
+	if (dlsym(RTLD_DEFAULT, "_ZN8BPrivate22is_compositing_enabledEv") == NULL)
+		fDesktopListeners.AddItem(new(std::nothrow) XfwmHoverListener());
 
 }
 
