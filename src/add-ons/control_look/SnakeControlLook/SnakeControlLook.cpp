@@ -1545,6 +1545,14 @@ LitBoxes()
 // shading is strong) for the menus that fill part of their rows themselves (ProcessController's columns of numbers),
 // which paint over it; it is laid over them again once the row's content is drawn.
 struct ShadeLayer {
+	// (std::map::operator[] default-inserts one of these; under gcc2 a struct without a constructor is left
+	// uninitialised, and the first draw of a menu then deleted a random pointer)
+	ShadeLayer() : bitmap(NULL), restore(NULL), origin(0, 0), scheduled(false)
+	{
+		fill.red = fill.green = fill.blue = 0;
+		fill.alpha = 255;
+	}
+
 	BBitmap*	bitmap;
 	BBitmap*	restore;	// the menu's own color, as opaque as the row's pill is not (the column is a full row high, the pill is not)
 	BPoint		origin;
@@ -3295,6 +3303,8 @@ ShadeSoon(BMenu* menu, const BRect& drawn)
 // would be copied along with the items and then drawn again elsewhere, bouncing where the two menus meet: it is left out
 // until the menu has been still for a moment.
 struct SnakeScroll {
+	SnakeScroll() : top(0), at(0), waiting(false) {}
+
 	float		top;
 	bigtime_t	at;			// when it last moved; 0: not yet
 	bool		waiting;	// a thread is waiting for it to be still
