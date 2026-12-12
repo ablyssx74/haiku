@@ -2,6 +2,11 @@
 
 The newest version is also in [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
+## 1.0.100
+
+**hDesktop on 32-bit Haiku can use the Snake look** (32-bit only; the 64-bit package is the 1.0.99 one, unchanged)
+- **The 32-bit package carries a second build of SnakeControlLook, made with the newer compiler.** Programs built with the 32-bit Haiku's secondary compiler, hDesktop among them, cannot load the gcc 2 build the system's control look setting points at (`Could not resolve symbol __tiQ28BPrivate16HaikuControlLook`), so their menus kept the stock look. The new build is in `add-ons/x86/control_look/`, where such programs look for add-ons, and hDesktop loads it from there. Tracker, the Deskbar and every other program keep the gcc 2 one.
+
 ## 1.0.99
 
 **The Deskbar's rounded corners are real on Looncraz's Haiku** (64-bit and 32-bit)
