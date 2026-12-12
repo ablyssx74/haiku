@@ -184,6 +184,28 @@ SetTVStandard(BScreen *screen, uint32 standard)
 }
 
 
+// is the right monitor the primary one?
+status_t
+GetPrimaryRight(BScreen *screen, bool *right)
+{
+	uint32 tmp;
+	status_t result = GetSetting(screen, 'pm', &tmp);
+	if (result != B_OK)
+		return result;
+
+	*right = tmp != 0;
+	return B_OK;
+}
+
+
+// choose the primary monitor
+status_t
+SetPrimaryRight(BScreen *screen, bool right)
+{
+	return SetSetting(screen, 'pm', right);
+}
+
+
 // Verify existence of Multi-Monitor Settings Tunnel
 status_t
 TestMultiMonSupport(BScreen *screen)

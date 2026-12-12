@@ -25,6 +25,7 @@ struct screen_mode {
 	float			refresh;
 	combine_mode	combine;
 	bool			swap_displays;
+	bool			primary_right;
 	bool			use_laptop_panel;
 	uint32			tv_standard;
 

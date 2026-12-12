@@ -8,6 +8,7 @@
 
 
 #include "ScreenMode.h"
+#include "primary.h"
 
 #include <stdlib.h>
 #include <stdio.h>
@@ -155,6 +156,7 @@ screen_mode::operator!=(const screen_mode &other) const
 		|| space != other.space || refresh != other.refresh
 		|| combine != other.combine
 		|| swap_displays != other.swap_displays
+		|| primary_right != other.primary_right
 		|| use_laptop_panel != other.use_laptop_panel
 		|| tv_standard != other.tv_standard;
 }
@@ -175,6 +177,7 @@ screen_mode::SetTo(const display_mode& mode)
 		height /= 2;
 
 	swap_displays = false;
+	primary_right = false;
 	use_laptop_panel = false;
 	tv_standard = 0;
 }
@@ -219,6 +222,7 @@ ScreenMode::Set(const screen_mode& mode, int32 workspace)
 
 	// TODO: our app_server doesn't fully support workspaces, yet
 	SetSwapDisplays(&screen, mode.swap_displays);
+	SetPrimaryRight(&screen, mode.primary_right);
 	SetUseLaptopPanel(&screen, mode.use_laptop_panel);
 	SetTVStandard(&screen, mode.tv_standard);
 
@@ -247,6 +251,8 @@ ScreenMode::Get(screen_mode& mode, int32 workspace) const
 	// TODO: our app_server doesn't fully support workspaces, yet
 	if (GetSwapDisplays(&screen, &mode.swap_displays) != B_OK)
 		mode.swap_displays = false;
+	if (GetPrimaryRight(&screen, &mode.primary_right) != B_OK)
+		mode.primary_right = false;
 	if (GetUseLaptopPanel(&screen, &mode.use_laptop_panel) != B_OK)
 		mode.use_laptop_panel = false;
 	if (GetTVStandard(&screen, &mode.tv_standard) != B_OK)
@@ -321,6 +327,7 @@ ScreenMode::Revert()
 		// TODO: our app_server doesn't fully support workspaces, yet
 		if (workspace == current_workspace()) {
 			SetSwapDisplays(&screen, fOriginal[workspace].swap_displays);
+			SetPrimaryRight(&screen, fOriginal[workspace].primary_right);
 			SetUseLaptopPanel(&screen, fOriginal[workspace].use_laptop_panel);
 			SetTVStandard(&screen, fOriginal[workspace].tv_standard);
 		}

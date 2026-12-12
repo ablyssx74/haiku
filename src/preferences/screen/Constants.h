@@ -29,6 +29,7 @@ static const uint32 POP_REFRESH_MSG = 'prfr';
 static const uint32 POP_OTHER_REFRESH_MSG = 'porf';
 static const uint32 POP_COMBINE_DISPLAYS_MSG = 'pcdi';
 static const uint32 POP_SWAP_DISPLAYS_MSG = 'psdi';
+static const uint32 POP_PRIMARY_MONITOR_MSG = 'ppmn';
 static const uint32 POP_USE_LAPTOP_PANEL_MSG = 'pulp';
 static const uint32 POP_TV_STANDARD_MSG = 'ptvs';
 //static const uint32 UPDATE_DESKTOP_COLOR_MSG = 'udsc';
