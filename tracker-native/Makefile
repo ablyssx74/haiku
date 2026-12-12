@@ -142,7 +142,17 @@ $(OUT)/SnakeControlLook: $(CL)/SnakeControlLook.cpp
 	$(CXX) $(CXXFLAGS) -I$(DEV)/headers/private/interface -shared -Xlinker -soname=SnakeControlLook \
 		-o $@ $< -lbe $(CXXLIBS) -L$(DEV)/lib
 
-look: $(OUT)/SnakeControlLook
+# On a 32-bit Haiku the program above is built with gcc 2, which gcc 13 programs (hDesktop, and any other made with the
+# secondary architecture's compiler) cannot load: the system keeps one control look path, which is loaded as it is by every
+# program. So a gcc 13 build goes in the secondary architecture's folder, add-ons/x86/control_look/, for hDesktop to load
+# itself (it asks for it there).
+$(OUT)/SnakeControlLook.x86: $(CL)/SnakeControlLook.cpp
+	@mkdir -p $(OUT)
+	g++-x86 -O2 -fPIC -Wno-multichar -Wno-deprecated-declarations -I$(DEV)/headers/private/interface \
+		-I$(DEV)/headers/private/shared -I$(DEV)/headers/private -shared -Xlinker -soname=SnakeControlLook \
+		-o $@ $< -L$(DEV)/lib/x86 -lbe -lsupc++ -lstdc++
+
+look: $(OUT)/SnakeControlLook $(if $(GCC2),$(OUT)/SnakeControlLook.x86)
 
 # The background server that makes sure these Tracker and Deskbar are the ones running (see snaketracker_server.cpp)
 # (on 32-bit Haiku it is built with the secondary architecture's gcc, like hDesktop: the libcurl that is there is curl_x86's, and gcc 2
@@ -240,6 +250,7 @@ package: all app look server
 	cp $(OUT)/snaketracker_server $(PKG)/servers/
 	cp $(OUT)/libtracker.so $(PKG)/apps/SnakeTracker/lib/
 	cp $(OUT)/SnakeControlLook $(PKG)/add-ons/control_look/
+	$(if $(GCC2),mkdir -p $(PKG)/add-ons/x86/control_look && cp $(OUT)/SnakeControlLook.x86 $(PKG)/add-ons/x86/control_look/SnakeControlLook)
 	cp package/x-snake-tracker $(PKG)/data/user_launch/
 	cp package/README.md $(PKG)/documentation/packages/snaketracker/
 	mkdir -p $(PKG)/data/AnimatedWallpapers
