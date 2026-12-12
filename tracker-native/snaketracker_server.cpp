@@ -59,6 +59,14 @@
 #include "SnakeWallpaper.h"
 
 
+// Whether the text has the prefix at a place. (Not std::string::compare(pos, n, "prefix"): with gcc 2's library, which the 32-bit
+// programs are built with, that is not a comparison of n characters from pos, and gives a difference for a text that does match.)
+static bool
+HasPrefixAt(const std::string& text, size_t pos, const char* prefix)
+{
+	return pos <= text.size() && strncmp(text.c_str() + pos, prefix, strlen(prefix)) == 0;
+}
+
 static const char* kServerSignature = "application/x-vnd.snaketracker-server";
 static const char* kAppFolder = "/boot/system/apps/SnakeTracker";
 
@@ -909,7 +917,7 @@ ListWikimedia(std::vector<Picture>* pictures)
 		else
 			picture.url = thumb;
 		picture.fallback = original;
-		picture.title = title.compare(0, 5, "File:") == 0 ? title.substr(5) : title;
+		picture.title = HasPrefixAt(title, 0, "File:") ? title.substr(5) : title;
 		picture.copyright = "Wikimedia Commons, Picture of the Day";
 		pictures->push_back(picture);
 	}

@@ -2,6 +2,11 @@
 
 The newest version is also in [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
+## 1.0.101
+
+**The update window and the Wikimedia picture titles come out right on 32-bit Haiku** (32-bit only; the 64-bit package is the 1.0.99 one, unchanged)
+- **The notes in the update window have their bullets, headings and bold text formatted.** The programs are built with gcc 2 on 32-bit Haiku, whose `std::string::compare(pos, n, "text")` is not a comparison of n characters from `pos`: "- " bullets, the "##" heading check and the `**bold**` marks were never found, so the notes showed raw marks. The same call stripped the "File:" from a Wikimedia Commons picture's title only on 64-bit. They compare with `strncmp` now.
+
 ## 1.0.100
 
 **hDesktop on 32-bit Haiku can use the Snake look** (32-bit only; the 64-bit package is the 1.0.99 one, unchanged)

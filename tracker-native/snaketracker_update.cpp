@@ -46,6 +46,14 @@
 #define SNAKE_UPDATE_PKGMAN "pkgman install -y"
 #endif
 
+// Whether the text has the prefix at a place. (Not std::string::compare(pos, n, "prefix"): with gcc 2's library, which the 32-bit
+// programs are built with, that is not a comparison of n characters from pos, and gives a difference for a text that does match.)
+static bool
+HasPrefixAt(const std::string& text, size_t pos, const char* prefix)
+{
+	return pos <= text.size() && strncmp(text.c_str() + pos, prefix, strlen(prefix)) == 0;
+}
+
 static const char* const kHelperSignature = "application/x-vnd.snaketracker-updatehelper";
 static const char* const kServerSignature = "application/x-vnd.snaketracker-server";
 // What the server is told (snaketracker_server.cpp): that this window looks after the restart, so that it does not ask about
@@ -128,7 +136,7 @@ static std::string NotesFromBody(const std::string& body) {
     std::string out;
     for (size_t i = first; i < lines.size(); ++i) {
         const std::string& line = lines[i];
-        if (i == first && first == 0 && !line.empty() && line[0] == '#' && line.compare(0, 2, "##") != 0) continue;   // (the title)
+        if (i == first && first == 0 && !line.empty() && line[0] == '#' && !HasPrefixAt(line, 0, "##")) continue;   // (the title)
         if (strncmp(line.c_str(), "Since ", 6) == 0) break;
         if (strncmp(line.c_str(), "## ", 3) == 0) {
             const char* name = line.c_str() + 3;
@@ -138,11 +146,11 @@ static std::string NotesFromBody(const std::string& body) {
         std::string text = line;
         while (!text.empty() && text[0] == '#') text.erase(0, 1);
         if (!text.empty() && text[0] == ' ' && line[0] == '#') text.erase(0, 1);
-        if (text.compare(0, 2, "- ") == 0 || text.compare(0, 2, "* ") == 0) text = std::string("\xE2\x80\xA2 ") + text.substr(2);
+        if (HasPrefixAt(text, 0, "- ") || HasPrefixAt(text, 0, "* ")) text = std::string("\xE2\x80\xA2 ") + text.substr(2);
         // (plain text: no **bold**, `code` or [text](address))
         std::string plain;
         for (size_t k = 0; k < text.size(); ++k) {
-            if (text.compare(k, 2, "**") == 0) { ++k; continue; }
+            if (HasPrefixAt(text, k, "**")) { ++k; continue; }
             if (text[k] == '`') continue;
             if (text[k] == '[') {
                 const size_t close = text.find("](", k);
@@ -155,7 +163,7 @@ static std::string NotesFromBody(const std::string& body) {
             }
             plain += text[k];
         }
-        if (plain.empty() && (out.empty() || out.compare(out.size() - 2, 2, "\n\n") == 0)) continue;   // (no blank run)
+        if (plain.empty() && (out.size() < 2 || HasPrefixAt(out, out.size() - 2, "\n\n"))) continue;   // (no blank run)
         out += plain;
         out += '\n';
     }
