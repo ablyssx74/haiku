@@ -1,12 +1,15 @@
-# xfwm_decorators 1.0.21
+# xfwm_decorators 1.0.22
 
 Window decorators for Haiku made from xfwm4 themes. One decorator draws any xfwm4 theme, and the package carries 102 of them. Pick one in **Appearance > Decorator** (entries named "xfwm4: <theme>"), for example `xfwm4: b6`.
 
+## What's new in 1.0.22 (32-bit Haiku)
+- **On a dark desktop the frames of themes with fixed border colors are dark on 32-bit Haiku too.** Such a theme's side and bottom pictures name their color after the desktop's ("s active_color_2"), and on a dark desktop that color is the panel's, so the frame follows it. The 32-bit decorators were built with gcc 2, whose `std::string::compare(0, n, "text")` is not a comparison of the first n characters, so no such name was ever recognised and the theme's own fixed color, often a light cream or white, was drawn around a dark window. 64-bit Haiku was not affected. The names are compared with `strncmp` now. No theme has changed.
+
 ## Install
-Two packages are attached: `xfwm_decorators-1.0.21-1-x86_64.hpkg` for 64-bit Haiku and `xfwm_decorators-1.0.21-1-x86_gcc2.hpkg` for 32-bit Haiku (gcc 2 / hybrid). Download the one for your system and install it **for the whole system**, not for "home". A home install is silently ignored, because app_server only loads decorators from the system location.
+`xfwm_decorators-1.0.22-1-x86_gcc2.hpkg` for 32-bit Haiku (gcc 2 / hybrid). The 64-bit package is the `xfwm_decorators-1.0.21-1-x86_64.hpkg` of 1.0.21, which has nothing to fix. Install it **for the whole system**, not for "home". A home install is silently ignored, because app_server only loads decorators from the system location.
 
 ## Tested
-On a Haiku VM with Looncraz's compositor (hrev60337+345, 64-bit), where the decorator of 1.0.20 crashed app_server into the debugger as soon as a window was dragged, a build of the same source ran: windows were dragged, with no crash. On old Haiku (hrev60531) and RenkuOS the new decorator was not tried; there it differs from 1.0.20 only in how it takes a region for the redraw after a move, and it starts the hover listener as before. The packages themselves were not installed or run.
+On a 32-bit Haiku (hrev60609, Atom) with a dark panel color (47, 47, 47) and `b6+r`: before, the frame around the window was cream; with a build of this source it is dark and follows the panel. A debug build showed the desktop's colors were read right (dark) and the border colors were the part that was missed. The package was built on a second 32-bit machine (hrev60419) and not installed from the package.
 
 ## Hover effect (on by default)
 The close, zoom and minimize buttons light up under the pointer. app_server tells a decorator nothing while the pointer only moves over it, so the effect is done from outside and is still young: fast pointer movement over the buttons has occasionally been seen to misdraw on real hardware, and in one or two themes the minimize button stopped answering after its window had been minimized and brought back. If you see either, turn it off:
@@ -18,6 +21,9 @@ xfwm-hover status
 ```
 
 It takes effect within a second, with no restart. Themes that ship hover pictures (`default-4.6`, `default-4.8`) use them; for the others the button's own picture is tinted, and the tint follows the button's shape: a round button gets a round highlight and a square one a square highlight, while a button that is only a symbol on the title bar gets the whole box. A dark button gets lighter and a light one darker; the symbol keeps its colors. (`galaxy`'s round buttons still get a square highlight: their pictures have a shadow behind them that can't be told from the button.)
+
+## Changes since 1.0.21
+- **32-bit: the frames of themes with fixed border colors follow a dark desktop** (see above). **No theme has changed.**
 
 ## Changes since 1.0.20
 - **No more crash in an app_server with its own compositor.** The hover effect works from inside app_server and reads its window objects through inline functions, which have to be laid out as they were when the decorator was built. Looncraz's app_server (the one with the compositor, `BPrivate::is_compositing_enabled` in libbe) lays them out differently, and moving a window crashed it. There the decorator no longer starts the hover listener: the buttons do not light up under the pointer, and nothing crashes. Everywhere else the hover effect works as before.

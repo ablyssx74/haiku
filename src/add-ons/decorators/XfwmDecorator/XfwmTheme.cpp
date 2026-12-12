@@ -145,16 +145,27 @@ ReadTitleColor(const char* path, const char* symbol, rgb_color& color)
 }
 
 
+// Whether a string starts with a prefix. (Not std::string::compare(0, n, "prefix"): with gcc 2's library, which the 32-bit
+// decorators are built with, that call is not a comparison of the first n characters, and gives a difference for a string that
+// does start so. Every symbolic colour of the borders was missed on 32-bit Haiku, which left the frames of the themes light on a
+// dark desktop.)
+static bool
+HasPrefix(const std::string& text, const char* prefix)
+{
+	return strncmp(text.c_str(), prefix, strlen(prefix)) == 0;
+}
+
+
 // "active_color_2", "inactive_shadow_1" ...: a colour out of the palette, when the name is one of those
 static bool
 SymbolicColor(const std::string& name, uint8& red, uint8& green, uint8& blue)
 {
 	bool active;
 	std::string rest;
-	if (name.compare(0, 7, "active_") == 0) {
+	if (HasPrefix(name, "active_")) {
 		active = true;
 		rest = name.substr(7);
-	} else if (name.compare(0, 9, "inactive_") == 0) {
+	} else if (HasPrefix(name, "inactive_")) {
 		active = false;
 		rest = name.substr(9);
 	} else
@@ -385,7 +396,7 @@ NamedColor(const std::string& name, uint8& red, uint8& green, uint8& blue)
 		}
 	}
 	// "grayNN" / "greyNN"
-	if ((lower.compare(0, 4, "gray") == 0 || lower.compare(0, 4, "grey") == 0) && lower.size() > 4) {
+	if ((HasPrefix(lower, "gray") || HasPrefix(lower, "grey")) && lower.size() > 4) {
 		int level = atoi(lower.c_str() + 4);
 		red = green = blue = (uint8)(level * 255 / 100);
 		return;
