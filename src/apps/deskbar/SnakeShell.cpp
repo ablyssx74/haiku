@@ -113,6 +113,7 @@ static volatile bool sQuit = false;
 static thread_id sThread = -1;
 static bool sShowing = false;       // this Deskbar has a theme's taskbar up
 static int32 sShownTheme = -1;
+static BRect sShownScreen;		// the monitor its bars were made for
 static time_t sSettingsChange = 0;
 static int32 sRound = 0;
 static BString sWallpaperSeen;
@@ -409,6 +410,7 @@ ShowTheme(bool show)
 		QnxThemeStart();
 		sShowing = qnx::gTaskbar != NULL;
 		sShownTheme = gTheme;
+		sShownScreen = PrimaryFrame();
 	} else if (!show && sShowing) {
 		QnxThemeStop();
 		sShowing = false;
@@ -437,7 +439,7 @@ ShellThread(void*)
 			FollowDecorator();
 		const bool wanted = gTheme != kThemeDefault && !other;
 		// (a theme that was changed: the old one comes down first)
-		if (sShowing && (!wanted || sShownTheme != gTheme))
+		if (sShowing && (!wanted || sShownTheme != gTheme || sShownScreen != PrimaryFrame()))
 			ShowTheme(false);
 		if (wanted && !sShowing)
 			ShowTheme(true);

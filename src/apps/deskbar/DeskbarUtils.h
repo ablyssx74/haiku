@@ -37,6 +37,7 @@ All rights reserved.
 
 
 #include <Path.h>
+#include <Rect.h>
 
 #include "tracker_private.h"
 
@@ -51,6 +52,10 @@ void AddRefsToDeskbarMenu(const BMessage* m, entry_ref* subdirectory);
 
 status_t GetDeskbarSettingsDirectory(BPath& _path, bool create = false);
 status_t GetDeskbarDataDirectory(BPath& _path);
+
+// The monitor the Deskbar, the theme's bars and the window switcher go on: the "Primary monitor" of Screen preferences when
+// two monitors are combined into one wide desktop, else the whole screen. In coordinates of the whole desktop.
+BRect PrimaryScreenFrame();
 
 
 #endif	/* DB_UTILS_H */

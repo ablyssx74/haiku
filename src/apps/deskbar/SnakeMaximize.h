@@ -51,7 +51,7 @@ static int32 ClearWindowThread(void* data) {
 // The part of the screen the theme's bars leave free for a maximized window: all of it, but for the theme's taskbar (and the
 // QNX themes' shelf).
 static BRect FreeScreenArea() {
-    BRect area = BScreen(B_MAIN_SCREEN_ID).Frame();
+    BRect area = PrimaryFrame();
     if (IsQnxTheme(gTheme)) {
         area.bottom -= kQnxBarHeight;
         area.right -= kQnxShelfWidth;
@@ -95,7 +95,7 @@ static void KeepMaximizedWindowsClear(uint32 mouseButtons) {
     // (often, so that a maximized window shows at its full height for as short a moment as can be)
     if (mouseButtons != 0 || system_time() - last < 30000) return;
     last = system_time();
-    const BRect screen = BScreen(B_MAIN_SCREEN_ID).Frame();
+    const BRect screen = PrimaryFrame();
     // the dock at rest, with its margin, and a little room; the QNX theme: its taskbar, and its shelf on the right
     const float taken = neutrino ? kQnxBarHeight + 2.0f : (IsXpTheme(gTheme) ? kXpBarHeight : kElevenBarHeight) + 2.0f;
     const float rightEdge = neutrino ? screen.right - kQnxShelfWidth - 1.0f : screen.right;
@@ -111,6 +111,13 @@ static void KeepMaximizedWindowsClear(uint32 mouseButtons) {
         if (info->team != own && info->feel == B_NORMAL_WINDOW_FEEL && !info->is_mini && info->show_hide_level <= 0
             && (info->flags & (B_NOT_RESIZABLE | B_NOT_V_RESIZABLE)) == 0) {
             const BRect frame(info->window_left, info->window_top, info->window_right, info->window_bottom);
+            // (a window on the other monitor is not under the bars; one that spans both is only shortened, not moved)
+            const bool spans = frame.Width() > screen.Width() + 8.0f;
+            const float middle = (frame.left + frame.right) / 2.0f;
+            if (!spans && (middle < screen.left || middle > screen.right)) {
+                free(info);
+                continue;
+            }
             ClearedWindow& window = known[tokens[i]];
             const bool moved = frame != window.seen;
             if (moved) {
@@ -125,7 +132,7 @@ static void KeepMaximizedWindowsClear(uint32 mouseButtons) {
                 const float above = info->tab_height + border;
                 // as tall as the screen allows, and over the dock (but not a full-screen window, which has no border or tab
                 // and covers all of it)
-                const bool fullScreen = frame.left <= 0.0f && frame.top <= 0.0f && frame.right >= screen.right
+                const bool fullScreen = frame.left <= screen.left && frame.top <= screen.top && frame.right >= screen.right
                     && frame.bottom >= screen.bottom;
                 const bool overDock = atTop
                     ? frame.top - above < taken : frame.bottom + border > screen.bottom - taken;
@@ -147,14 +154,14 @@ static void KeepMaximizedWindowsClear(uint32 mouseButtons) {
                         float left = 0, top = 0, right = 0, bottom = 0;
                         // a maximized window beside a theme's bars fills the room they leave, without a gap round it
                         // (a window with a title: titled and document windows are framed alike)
-                        if ((neutrino || bottomBar) && frame.Width() >= screen.Width() * 0.8f && info->tab_height > 0
+                        if ((neutrino || bottomBar) && !spans && frame.Width() >= screen.Width() * 0.8f && info->tab_height > 0
                             && DecoratorMargins(B_TITLED_WINDOW_LOOK, info->tab_height, left, top, right, bottom)) {
                             const BRect area = FreeScreenArea();
                             to.Set(area.left + left, area.top + top, area.right - right, area.bottom - bottom);
                         } else {
                             if (atTop) to.top = std::ceil(taken + above);
                             else to.bottom = std::floor(std::min(to.bottom, screen.bottom - taken - border));
-                            to.right = std::min(to.right, std::floor(rightEdge - border));
+                            if (!spans) to.right = std::min(to.right, std::floor(rightEdge - border));
                         }
                         if (to.Height() > 100.0f && to != frame) {
                             window.full = frame;

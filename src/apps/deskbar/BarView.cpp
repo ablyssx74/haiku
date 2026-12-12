@@ -562,7 +562,7 @@ TBarView::MouseMoved(BPoint where, uint32 transit, const BMessage* dragMessage)
 
 	BPoint whereScreen = currentMessage->GetPoint("screen_where",
 		ConvertToScreen(where));
-	BRect screenFrame = (BScreen(Window())).Frame();
+	BRect screenFrame = PrimaryScreenFrame();
 	bool onScreenEdge = whereScreen.x == screenFrame.left
 		|| whereScreen.x == screenFrame.right
 		|| whereScreen.y == screenFrame.top
@@ -724,8 +724,8 @@ TBarView::PlaceTray(bool vertSwap, bool leftSwap)
 			// move tray right and down to not cover border, resize by same
 			fReplicantTray->MoveTo(2, 0);
 			fReplicantTray->ResizeBy(-2, 0);
-			BRect screenFrame = (BScreen(Window())).Frame();
-			statusLoc.x = screenFrame.right - fDragRegion->Bounds().Width();
+			BRect screenFrame = PrimaryScreenFrame();
+			statusLoc.x = screenFrame.Width() - fDragRegion->Bounds().Width();
 			statusLoc.y = 0;
 		}
 	}
@@ -754,7 +754,7 @@ TBarView::PlaceTray(bool vertSwap, bool leftSwap)
 void
 TBarView::PlaceApplicationBar()
 {
-	BRect screenFrame = (BScreen(Window())).Frame();
+	BRect screenFrame = PrimaryScreenFrame();
 	if (State() == kMiniState) {
 		if (!fInlineScrollView->IsHidden())
 			fInlineScrollView->Hide();
@@ -870,7 +870,7 @@ TBarView::SizeWindow(BRect screenFrame)
 	GetPreferredWindowSize(screenFrame, &windowWidth, &windowHeight);
 	TBarWindow* barWindow = dynamic_cast<TBarWindow*>(Window());
 	if (barWindow != NULL && (windowWidth != Window()->Frame().Width() || windowHeight != Window()->Frame().Height())) {
-		BPoint at(0, 0);
+		BPoint at(screenFrame.LeftTop());
 		if (!Left() && (Vertical() || State() == kMiniState))
 			at.x = screenFrame.right - windowWidth;
 		if (!Top())
@@ -889,14 +889,14 @@ TBarView::PositionWindow(BRect screenFrame)
 	// Deskbar"). It stays there when the Deskbar lays itself out again, as for a program that starts or quits: put back in
 	// its corner it showed there as a white dot until it was moved away once more.
 	if (fBarApp->Settings()->autoHide && IsHidden() && !fDragRegion->IsDragging()
-		&& !screenFrame.Intersects(Window()->Frame()))
+		&& !BScreen(Window()).Frame().Intersects(Window()->Frame()))
 		return;
 
 	float windowWidth;
 	float windowHeight;
 	GetPreferredWindowSize(screenFrame, &windowWidth, &windowHeight);
 
-	BPoint moveLoc(0, 0);
+	BPoint moveLoc(screenFrame.LeftTop());
 	// right, expanded, mini, or full
 	if (!Left() && (Vertical() || State() == kMiniState))
 		moveLoc.x = screenFrame.right - windowWidth;
@@ -982,8 +982,8 @@ TBarView::_ChangeState(BMessage* message)
 
 	// (asked for another place: a hidden window that was off the screen comes back, to be put there)
 	if ((vertSwap || leftSwap || topSwap || stateChanged)
-		&& !(BScreen(Window())).Frame().Intersects(Window()->Frame()))
-		Window()->MoveTo(B_ORIGIN);
+		&& !PrimaryScreenFrame().Intersects(Window()->Frame()))
+		Window()->MoveTo(PrimaryScreenFrame().LeftTop());
 
 	if (vertSwap && fExpandoMenuBar != NULL) {
 		if (Vertical()) {
@@ -1020,7 +1020,7 @@ TBarView::RaiseDeskbar(bool raise)
 void
 TBarView::HideDeskbar(bool hide)
 {
-	BRect screenFrame = (BScreen(Window())).Frame();
+	BRect screenFrame = PrimaryScreenFrame();
 
 	if (hide) {
 		Hide();

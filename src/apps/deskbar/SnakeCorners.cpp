@@ -4,6 +4,7 @@
 
 
 #include "SnakeCorners.h"
+#include "DeskbarUtils.h"
 
 #include <Bitmap.h>
 #include <FindDirectory.h>
@@ -652,7 +653,7 @@ SnakeCorners::Update(bool hidden)
 	BScreen screen(fDeskbar);
 	if (!screen.IsValid())
 		return;
-	const BRect screenFrame = screen.Frame();
+	const BRect screenFrame = PrimaryScreenFrame();
 	const BRect frame = fDeskbar->Frame();
 
 	bool want[kCornerCount];

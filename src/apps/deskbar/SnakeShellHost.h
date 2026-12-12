@@ -31,6 +31,11 @@
 #include "shell/shell_apps.h"
 #include "shell/shell_settings.h"
 
+#include "DeskbarUtils.h"
+// what hDesktop's primary_monitor.h gives the themes' headers
+static inline BRect PrimaryFrame() { return PrimaryScreenFrame(); }
+static inline float PrimaryLeft() { return PrimaryScreenFrame().left; }
+
 // where the bar is (the Deskbar's own location is read by the host when it starts the theme)
 enum { kDockLocationBottom = 0, kDockLocationTop = 1 };
 static int32 gDockLocation = kDockLocationBottom;

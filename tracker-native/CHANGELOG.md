@@ -2,6 +2,12 @@
 
 The newest version is also in [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
+## 1.0.102
+
+**The Deskbar follows the primary monitor** (64-bit and 32-bit)
+- **With two monitors combined into one wide desktop, the Deskbar, the shell themes' bars, the window switcher and the calendar go on the primary monitor.** Until now the Deskbar took the two for one screen, so its right corner was on the right monitor and its full-width row ran across both. Which one is primary comes from "Primary monitor" in Screen preferences (the Screen of the screen_primary or screen_primary_renku package) as the Nebula driver 0.0.2-25 keeps it; without that menu the left one is used. A change is followed within a couple of seconds. With one monitor nothing changes.
+- **The shell themes leave windows on the other monitor alone** when they keep maximized windows clear of their bars.
+
 ## 1.0.101
 
 **The update window and the Wikimedia picture titles come out right on 32-bit Haiku** (32-bit only; the 64-bit package is the 1.0.99 one, unchanged)

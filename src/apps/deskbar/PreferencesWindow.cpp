@@ -249,7 +249,7 @@ PreferencesWindow::PreferencesWindow(BRect frame)
 		&& BScreen(this).Frame().Contains(where)) {
 		MoveTo(where);
 	} else
-		CenterOnScreen();
+		CenterIn(PrimaryScreenFrame());
 }
 
 

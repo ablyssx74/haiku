@@ -58,6 +58,7 @@ All rights reserved.
 #include "WindowMenuItem.h"
 #include "icons.h"
 #include "tracker_private.h"
+#include "DeskbarUtils.h"
 
 
 #define _ALLOW_STICKY_ 0
@@ -752,7 +753,7 @@ TSwitchManager::Process(bool forward, bool byWindow)
 		fBlock = true;
 
 		if (fWindow->Lock()) {
-			BRect screenFrame = BScreen(B_MAIN_SCREEN_ID).Frame();
+			BRect screenFrame = PrimaryScreenFrame();
 			BRect windowFrame = fWindow->Frame();
 
 			if (!screenFrame.Contains(windowFrame)) {
@@ -1657,7 +1658,7 @@ TSwitcherWindow::TSwitcherWindow(BRect frame, TSwitchManager* manager)
 		ResizeBy(0, sizeDelta);
 	}
 
-	CenterWindow(BScreen(B_MAIN_SCREEN_ID).Frame(), frame.Size());
+	CenterWindow(PrimaryScreenFrame(), frame.Size());
 }
 
 
@@ -1696,10 +1697,9 @@ TSwitcherWindow::MessageReceived(BMessage* message)
 
 
 void
-TSwitcherWindow::ScreenChanged(BRect screenFrame, color_space)
+TSwitcherWindow::ScreenChanged(BRect, color_space)
 {
-	CenterWindow(screenFrame | BScreen(B_MAIN_SCREEN_ID).Frame(),
-		Frame().Size());
+	CenterWindow(PrimaryScreenFrame(), Frame().Size());
 }
 
 
@@ -1707,7 +1707,7 @@ void
 TSwitcherWindow::WorkspaceActivated(int32, bool active)
 {
 	if (active)
-		CenterWindow(BScreen(B_MAIN_SCREEN_ID).Frame(), Frame().Size());
+		CenterWindow(PrimaryScreenFrame(), Frame().Size());
 }
 
 

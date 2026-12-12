@@ -490,9 +490,22 @@ TBarApp::MessageReceived(BMessage* message)
 			break;
 
 		case 'HdIc':
+		{
 			if (HdesktopAppIconsChanged())
 				RefreshChosenIcons();
+
+			// "Primary monitor" changed in Screen preferences changes no mode, so nothing tells the Deskbar
+			static BRect sPrimary;
+			const BRect primary = PrimaryScreenFrame();
+			if (sPrimary.IsValid() && sPrimary != primary && fBarWindow->Lock()) {
+				fBarWindow->SetSizeLimits();
+				fBarView->DragRegion()->CalculateRegions();
+				fBarView->UpdatePlacement();
+				fBarWindow->Unlock();
+			}
+			sPrimary = primary;
 			break;
+		}
 
 		case kConfigShow:
 			ShowPreferencesWindow();

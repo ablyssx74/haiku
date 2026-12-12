@@ -5,6 +5,7 @@
 
 
 #include "CalendarMenuWindow.h"
+#include "DeskbarUtils.h"
 
 #include <Button.h>
 #include <CalendarView.h>
@@ -136,14 +137,16 @@ CalendarMenuWindow::~CalendarMenuWindow()
 void
 CalendarMenuWindow::Show()
 {
-	BRect screen(BScreen().Frame());
+	BRect screen(PrimaryScreenFrame());
 
 	float right = screen.right;
 	float bottom = screen.bottom;
+	float midX = (screen.left + right) / 2.0;
+	float midY = (screen.top + bottom) / 2.0;
 
-	BRect rightTop(right / 2.0, screen.top, right, bottom / 2.0);
-	BRect rightBottom(right / 2.0, bottom / 2.0, right + 1.0, bottom + 1.0);
-	BRect leftBottom(screen.left, bottom / 2.0, right / 2.0, bottom + 1.0);
+	BRect rightTop(midX, screen.top, right, midY);
+	BRect rightBottom(midX, midY, right + 1.0, bottom + 1.0);
+	BRect leftBottom(screen.left, midY, midX, bottom + 1.0);
 
 	BPoint where = Frame().LeftTop();
 	BSize size = GetLayout()->PreferredSize();

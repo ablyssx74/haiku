@@ -36,6 +36,13 @@ All rights reserved.
 
 #include "DeskbarUtils.h"
 
+#include <Autolock.h>
+#include <Locker.h>
+#include <OS.h>
+#include <Screen.h>
+
+#include <string.h>
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -131,4 +138,53 @@ GetDeskbarDataDirectory(BPath& _path)
 		return error;
 
 	return _path.Append(kDeskbarDirectoryName);
+}
+
+
+BRect
+PrimaryScreenFrame()
+{
+	// Asked for on every layout and mouse move, so the driver is asked at most once a second (and at once when the screen or
+	// the workspace is another one).
+	static BLocker lock("primary monitor");
+	static BRect sWhole;
+	static BRect sPrimary;
+	static int32 sWorkspace = -1;
+	static bigtime_t sAsked = 0;
+
+	BAutolock locker(lock);
+	BScreen screen(B_MAIN_SCREEN_ID);
+	const BRect whole = screen.Frame();
+	const int32 workspace = current_workspace();
+	const bigtime_t now = system_time();
+	if (sPrimary.IsValid() && whole == sWhole && workspace == sWorkspace && now - sAsked < 1000000)
+		return sPrimary;
+
+	sWhole = whole;
+	sPrimary = whole;
+	sWorkspace = workspace;
+	sAsked = now;
+
+	display_mode mode;
+	if (screen.GetMode(&mode) != B_OK || mode.virtual_width != 2 * mode.timing.h_display)
+		return sPrimary;
+
+	// asked of the driver the way Screen preferences asks for "Swap displays"; a driver that does not know it says no
+	display_mode target, low, high;
+	memset(&target, 0, sizeof(target));
+	memset(&low, 0, sizeof(low));
+	memset(&high, 0, sizeof(high));
+	low.virtual_width = 0xffff;
+	low.virtual_height = 0xffff;
+	low.timing.pixel_clock = 'TKTK';
+	high.timing.pixel_clock = 'KTKT';
+	target.h_display_start = 'pm';
+	const bool right = screen.ProposeMode(&target, &low, &high) == B_OK && target.timing.flags != 0;
+
+	const float half = (float)mode.timing.h_display;
+	if (right)
+		sPrimary.left = whole.left + half;
+	else
+		sPrimary.right = whole.left + half - 1;
+	return sPrimary;
 }
