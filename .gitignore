@@ -1,0 +1,11 @@
+# Only the Vitruvian SnakeTracker tree and the xfwm decorator are kept here (the ablyssx74/haiku "vitruvian" branch).
+/*
+!/.gitignore
+!/snaketracker/
+!/xfwm/
+/snaketracker/out/
+/snaketracker/tmp/
+/xfwm/out/
+*.deb
+*.o
+__pycache__/
