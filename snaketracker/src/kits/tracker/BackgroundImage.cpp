@@ -225,6 +225,26 @@ BackgroundImage::ShowOnEveryScreen(BackgroundImageInfo* info, BView* view)
 	canvas->SetHighColor(view->ViewColor());
 	canvas->FillRect(bounds);
 
+	DrawOnScreens(canvas, info, frames, count, desktop);
+	canvas->Sync();
+	composite->Unlock();
+	composite->RemoveChild(canvas);
+	delete canvas;
+
+	view->SetViewBitmap(composite, bounds, bounds,
+		B_FOLLOW_TOP | B_FOLLOW_LEFT, 0);
+	view->Invalidate();
+
+	ClearComposite();
+	fComposite = composite;
+	fShowingBitmap = info;
+	return true;
+}
+
+
+void
+BackgroundImage::DrawOnScreens(BView* canvas, BackgroundImageInfo* info, const BRect* frames, int32 count, BRect desktop)
+{
 	const BRect bitmapBounds(info->fBitmap->Bounds());
 	const float bitmapWidth = bitmapBounds.Width() + 1;
 	const float bitmapHeight = bitmapBounds.Height() + 1;
@@ -300,19 +320,37 @@ BackgroundImage::ShowOnEveryScreen(BackgroundImageInfo* info, BView* view)
 	}
 
 	canvas->ConstrainClippingRegion(NULL);
+}
+
+
+BBitmap*
+BackgroundImage::Picture(BackgroundImageInfo* info, BView* view, BRect region, int32 workspace)
+{
+	BRect frames[kMaxScreens];
+	BRect desktop;
+	const int32 count = fIsDesktop ? screen_frames(frames, &desktop) : 1;
+	if (count < 2 || info == NULL || info->fBitmap == NULL)
+		return Render(info, view, region, workspace);
+
+	BRect size(0, 0, region.IntegerWidth(), region.IntegerHeight());
+	BBitmap* result = new(std::nothrow) BBitmap(size, B_RGB32, true);
+	if (result == NULL || result->InitCheck() != B_OK) {
+		delete result;
+		return NULL;
+	}
+	BView* canvas = new BView(size, "picture canvas", B_FOLLOW_NONE, B_WILL_DRAW);
+	result->AddChild(canvas);
+	if (!result->Lock()) {
+		delete result;
+		return NULL;
+	}
+	canvas->SetOrigin(-region.left, -region.top);
+	canvas->SetHighColor(BScreen().DesktopColor(workspace));
+	canvas->FillRect(region);
+	DrawOnScreens(canvas, info, frames, count, desktop);
 	canvas->Sync();
-	composite->Unlock();
-	composite->RemoveChild(canvas);
-	delete canvas;
-
-	view->SetViewBitmap(composite, bounds, bounds,
-		B_FOLLOW_TOP | B_FOLLOW_LEFT, 0);
-	view->Invalidate();
-
-	ClearComposite();
-	fComposite = composite;
-	fShowingBitmap = info;
-	return true;
+	result->Unlock();
+	return result;
 }
 
 
@@ -504,7 +542,12 @@ BackgroundImage::Render(BackgroundImageInfo* info, BView* view)
 BBitmap*
 BackgroundImage::Pixels(BView* view, int32 workspace, BRect region)
 {
-	return Render(ImageInfoForWorkspace(workspace), view, region, workspace);
+	// (asked for in screen coordinates; on several screens the view starts at the Desktop's corner)
+	BRect frames[kMaxScreens];
+	BRect desktop;
+	if (fIsDesktop && screen_frames(frames, &desktop) > 1)
+		region.OffsetBy(-desktop.left, -desktop.top);
+	return Picture(ImageInfoForWorkspace(workspace), view, region, workspace);
 }
 
 
@@ -523,7 +566,7 @@ BackgroundImage::LightUnder(BView* view, BRect area, bool* _light)
 	if (info != fBrightnessInfo || workspace != fBrightnessWorkspace
 		|| bounds != fBrightnessBounds || fBrightness.empty()) {
 		// the picture as the view shows it, once for each picture
-		BBitmap* picture = Render(info, view, bounds, workspace);
+		BBitmap* picture = Picture(info, view, bounds, workspace);
 		if (picture == NULL)
 			return false;
 		fBrightness.assign(columns * rows, 0);

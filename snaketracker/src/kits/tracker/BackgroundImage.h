@@ -115,6 +115,10 @@ private:
 	BackgroundImageInfo* ImageInfoForWorkspace(int32) const;
 	void Show(BackgroundImageInfo*, BView* view);
 	bool ShowOnEveryScreen(BackgroundImageInfo*, BView* view);
+			// The picture as it lies across several screens, drawn into canvas (its coordinates are the Desktop's).
+			void DrawOnScreens(BView* canvas, BackgroundImageInfo* info, const BRect* frames, int32 count, BRect desktop);
+			// Like Render(), and on more than one screen as well: what the Desktop shows in a part of its view.
+			BBitmap* Picture(BackgroundImageInfo* info, BView* view, BRect region, int32 workspace);
 		// the desktop spanning several screens: each gets the image the
 		// way it would on its own
 	void ClearComposite();
