@@ -15,6 +15,8 @@ install -m 755 $OUT/snaketracker_server "$root/system/servers/snaketracker_serve
 mkdir -p "$root/system/add-ons/control_look"
 install -m 755 $OUT/SnakeControlLook "$root/system/add-ons/control_look/SnakeControlLook"
 install -m 755 $OUT/Tracker "$root/system/Tracker"
+# what "Get themes" runs
+install -m 755 $OUT/SnakeTrackerUpdateHelper "$root/usr/lib/snaketracker/SnakeTrackerUpdateHelper"
 install -m 755 $OUT/Deskbar "$root/system/Deskbar"
 # the scenes of the Animated Doodles
 mkdir -p "$root/system/data/AnimatedWallpapers"
@@ -23,9 +25,9 @@ cp -a $OUT/lib/libtracker.so "$root/usr/lib/snaketracker/"
 # (the resources added to a binary are also kept in its attributes on Vitruvian: the file itself carries them)
 cat > "$root/DEBIAN/control" <<END
 Package: snaketracker
-Version: $ver-12
+Version: $ver-13
 Architecture: $arch
-Depends: vos (= $vos), libcurl4t64
+Depends: vos (= $vos), libcurl4t64, pkexec
 Maintainer: ablyssx74
 Section: x11
 Priority: optional
@@ -51,10 +53,11 @@ END
 cat > "$root/DEBIAN/postinst" <<'END'
 #!/bin/sh
 # a .deb carries no file attributes, and icons and signatures are looked up in them: copied from the resources
-for f in /system/Tracker /system/Deskbar /system/servers/snaketracker_server; do
+for f in /system/Tracker /system/Deskbar /system/servers/snaketracker_server \
+	/usr/lib/snaketracker/SnakeTrackerUpdateHelper; do
 	resattr -O -o "$f" "$f" 2>/dev/null || true
 done
 END
 chmod 755 "$root/DEBIAN/preinst" "$root/DEBIAN/postrm" "$root/DEBIAN/postinst"
 chmod -R u=rwX,go=rX "$root"
-dpkg-deb --root-owner-group --build "$root" "snaketracker_${ver}-12_${arch}.deb"
+dpkg-deb --root-owner-group --build "$root" "snaketracker_${ver}-13_${arch}.deb"

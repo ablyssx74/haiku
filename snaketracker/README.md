@@ -4,7 +4,7 @@ Vitruvian's Tracker and Deskbar with SnakeTracker merged in. Build on Vitruvian:
 
     make -C tracker-native -j6
     ./package.sh                                  # snaketracker_<version>_amd64.deb
-    ./package-themes.sh snake_icon_themes-1.tar.gz   # snaketracker-icon-themes_1_all.deb
+    ./package-themes.sh snake_icon_themes-1.tar.gz   # snaketracker-icon-themes_2_all.deb
 
 The packages install only on the `vos` version they were built on. Remove with `sudo apt remove snaketracker` (choose
 "My icons" first).

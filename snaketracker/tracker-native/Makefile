@@ -26,7 +26,15 @@ LIBS := -L/system/lib -lbe -lroot -llocalestub -ltranslation -lshared -lgame -lc
 # resources are preprocessed without the compatibility header that vos.pc force-includes
 RFLAGS := $(subst -include LinuxBuildCompatibility.h,,$(VOS)) $(PRIVATE)
 
-all: $(OUT)/lib/libtracker.so $(OUT)/Tracker $(OUT)/snaketracker_server $(OUT)/SnakeControlLook $(OUT)/Deskbar
+all: $(OUT)/lib/libtracker.so $(OUT)/Tracker $(OUT)/snaketracker_server $(OUT)/SnakeControlLook $(OUT)/Deskbar $(OUT)/SnakeTrackerUpdateHelper
+
+# "Get themes" runs this: it downloads the icon themes' package and has apt install it
+$(OUT)/SnakeTrackerUpdateHelper: snaketracker_update.cpp snaketracker_update.rdef
+	@mkdir -p $(OUT)
+	$(CXX) $(filter-out -MMD -MP -fPIC -D_BUILDING_tracker=1,$(CXXFLAGS)) -o $@ snaketracker_update.cpp $(LIBS) -lcurl
+	cpp -P -x c++ $(RFLAGS) snaketracker_update.rdef > $(OUT)/snaketracker_update.pp.rdef
+	rc -o $(OUT)/snaketracker_update.rsrc $(OUT)/snaketracker_update.pp.rdef
+	xres -o $@ $(OUT)/snaketracker_update.rsrc
 
 # (the settings window and the server must carry the same build id, or the window takes the server for an old one)
 $(OUT)/kit/SnakeWallpaperView.o: snaketracker_server.cpp $(KIT)/SnakeWallpaper.h VERSION

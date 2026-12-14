@@ -983,12 +983,19 @@ static const uint32 kSnakeGetThemes = 'ssGt';
 static bool
 StartThemeDownload()
 {
+#ifdef __VOS__
+	// (Tracker's own folder there is the system's: the package keeps its files here)
+	BPath tracker("/usr/lib/snaketracker/SnakeTrackerUpdateHelper");
+	if (!BEntry(tracker.Path()).Exists())
+		return false;
+#else
 	app_info info;
 	BPath tracker;
 	if (be_app == NULL || be_app->GetAppInfo(&info) != B_OK || tracker.SetTo(&info.ref) != B_OK
 		|| tracker.GetParent(&tracker) != B_OK || tracker.Append("SnakeTrackerUpdateHelper") != B_OK
 		|| !BEntry(tracker.Path()).Exists())
 		return false;
+#endif
 	const char* arguments[] = { tracker.Path(), "--themes", NULL };
 	const thread_id thread = load_image(2, arguments, const_cast<const char**>(environ));
 	return thread >= 0 && resume_thread(thread) == B_OK;
