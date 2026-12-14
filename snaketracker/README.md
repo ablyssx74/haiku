@@ -10,7 +10,6 @@ The packages install only on the `vos` version they were built on. Remove with `
 "My icons" first).
 
 Not ported: the space game (Media Kit), wallpaper recognition, the built-in updater (use Ablyss Package Manager).
-Known faults: a renamed file can show a blank name, and the sidebar can go blank, until the window is reopened.
 
 `headers/` holds Vitruvian's private headers. hDesktop's Vitruvian build (hDesktop repository, branch `vitruvian`) uses
 this folder as its `PRIVATE_ROOT`.
