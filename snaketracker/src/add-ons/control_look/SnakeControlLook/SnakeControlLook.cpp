@@ -2333,8 +2333,11 @@ PlaceFrame(BMenu* menu)
 	for (int i = 0; i < 4 * kFramePieces; i++)
 		used[i] = false;
 	{
+		// (the desktop spans every monitor: a menu on the second one is on the screen too)
 		BScreen screen(B_MAIN_SCREEN_ID);
-		const BRect onScreen = screen.Frame();
+		BRect onScreen = screen.Frame();
+		for (int32 i = 0; i < 16 && screen.SetToNext() == B_OK; i++)
+			onScreen = onScreen | screen.Frame();
 		BAutolock lock(BackdropLock());
 		BackdropState& state = Backdrop();
 		for (int i = 0; i < 4; i++) {

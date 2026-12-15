@@ -1696,6 +1696,35 @@ EraseCursor(BBitmap* bitmap, const BRect& rect)
 }
 
 
+// The desktop spans every monitor: the first screen's frame is only the first monitor, and a menu on the second one has
+// nothing of it to be captured from. (Screens are walked as the Workspaces app does.)
+static BRect
+DesktopFrame()
+{
+	BScreen screen(B_MAIN_SCREEN_ID);
+	BRect frame = screen.Frame();
+	for (int32 i = 0; i < 16 && screen.SetToNext() == B_OK; i++)
+		frame = frame | screen.Frame();
+	return frame;
+}
+
+
+// The monitor a point is on (the first one when it is on none).
+static BRect
+MonitorFrameAt(BPoint where)
+{
+	BScreen screen(B_MAIN_SCREEN_ID);
+	const BRect first = screen.Frame();
+	if (first.Contains(where))
+		return first;
+	for (int32 i = 0; i < 16 && screen.SetToNext() == B_OK; i++) {
+		if (screen.Frame().Contains(where))
+			return screen.Frame();
+	}
+	return first;
+}
+
+
 void
 CaptureMenuTile(BRect region)
 {
@@ -1705,9 +1734,9 @@ CaptureMenuTile(BRect region)
 	BScreen screen(B_MAIN_SCREEN_ID);
 	if (!screen.IsValid())
 		return;
-	// (whole pixels, inside the screen)
+	// (whole pixels, inside the desktop)
 	BRect rect(floorf(region.left), floorf(region.top), ceilf(region.right), ceilf(region.bottom));
-	rect = rect & screen.Frame();
+	rect = rect & DesktopFrame();
 	if (!rect.IsValid())
 		return;
 	BBitmap* bitmap = NULL;
@@ -1727,8 +1756,7 @@ PredictRootRect(BMenu* menu, BPoint where)
 	float width = 250, height = 300;
 	if (menu != NULL)
 		menu->GetPreferredSize(&width, &height);
-	BScreen screen(B_MAIN_SCREEN_ID);
-	BRect frame = screen.Frame();
+	BRect frame = MonitorFrameAt(where);
 	float left = std::min(where.x, frame.right + 1 - width);
 	float top = std::min(where.y, frame.bottom + 1 - height);
 	left = std::max(left, frame.left);
@@ -1778,17 +1806,15 @@ CaptureSubmenuTile(BMenu* submenu)
 		// round (the Deskbar's own bar has its menus captured as they open)
 		if (strstr(typeid(*parent).name(), "TBarMenuBar") != NULL)
 			return;
-		BScreen screen(B_MAIN_SCREEN_ID);
 		const BRect title = parent->ConvertToScreen(item->Frame());
 		const BRect barFrame = parent->ConvertToScreen(parent->Bounds());
 		const BRect area(title.left - 8, barFrame.bottom - 8, title.left + width + 48, barFrame.bottom + height + 48);
-		CaptureMenuTile(area & screen.Frame());
+		CaptureMenuTile(area & MonitorFrameAt(title.LeftTop()));
 		return;
 	}
 	const BRect parentFrame = parent->Window()->Frame();
 	const BRect row = parent->ConvertToScreen(item->Frame());
-	BScreen screen(B_MAIN_SCREEN_ID);
-	const BRect frame = screen.Frame();
+	const BRect frame = MonitorFrameAt(BPoint(parentFrame.left, row.top));
 	// BMenu puts a submenu to the right of its parent's row, but to the left when it would not fit, and when the parent itself
 	// was put to the left (a chain of menus that once turned left goes on to the left: BMenu::_CalcFrame); a menu that would
 	// then run off the screen's left edge is moved back to 6 pixels from it, over its parent.
@@ -1807,8 +1833,8 @@ CaptureSubmenuTile(BMenu* submenu)
 		right = parentFrame.right + 1 + width + 8;
 	} else {
 		float menuLeft = parentFrame.left - width - 1;
-		if (menuLeft < 0)
-			menuLeft = 6;
+		if (menuLeft < frame.left)
+			menuLeft = frame.left + 6;
 		left = menuLeft - 8;
 		right = std::max(parentFrame.left + 40, menuLeft + width + 8);
 	}
