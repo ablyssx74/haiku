@@ -1096,6 +1096,11 @@ IsHiddenApp(const char* sig)
 	if (sig == NULL || sig[0] == '\0')
 		return false;
 
+	// Wine's own helper (explorer.exe /desktop, which holds the notification area): the X server lists every X client as
+	// a program, and this one never has a window of its own.
+	if (strcasecmp(sig, "application/x-vnd.vos-x-wine-preloader") == 0)
+		return true;
+
 	BPath path;
 	if (GetDeskbarSettingsDirectory(path, false) != B_OK
 		|| path.Append("hidden_apps") != B_OK) {
