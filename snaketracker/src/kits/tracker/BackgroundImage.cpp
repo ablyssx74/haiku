@@ -486,11 +486,11 @@ BackgroundImage::Render(BackgroundImageInfo* info, BView* view, BRect region, in
 	if (info == NULL || info->fBitmap == NULL)
 		return NULL;
 	{
-		// spanning several screens each has the image to itself (see ShowOnEveryScreen): no fade there
+		// spanning several screens each has the image to itself (see ShowOnEveryScreen)
 		BRect frames[kMaxScreens];
 		BRect desktop;
 		if (fIsDesktop && screen_frames(frames, &desktop) > 1)
-			return NULL;
+			return Picture(info, view, region, workspace);
 	}
 	BRect viewBounds(view->Bounds());
 	BRect size(0, 0, region.IntegerWidth(), region.IntegerHeight());
