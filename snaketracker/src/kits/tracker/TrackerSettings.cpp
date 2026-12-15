@@ -100,6 +100,7 @@ private:
 	BooleanValueSetting* fSnakeDeskbarRoundCorners;
 	BooleanValueSetting* fSnakeWallpaperDeskbar;
 	BooleanValueSetting* fSnakeWallpaperTracker;
+	BooleanValueSetting* fSnakeWallpaperSpan;
 	BooleanValueSetting* fSnakeAutoDeskText;
 	ScalarValueSetting* fSnakeDeskArrange;
 	BooleanValueSetting* fSnakeDeskAutoArrange;
@@ -188,6 +189,7 @@ TTrackerState::TTrackerState()
 	fSnakeDeskbarRoundCorners(NULL),
 	fSnakeWallpaperDeskbar(NULL),
 	fSnakeWallpaperTracker(NULL),
+	fSnakeWallpaperSpan(NULL),
 	fSnakeAutoDeskText(NULL),
 	fSnakeDeskArrange(NULL),
 	fSnakeDeskAutoArrange(NULL),
@@ -244,6 +246,7 @@ TTrackerState::TTrackerState(const TTrackerState&)
 	fSnakeDeskbarRoundCorners(NULL),
 	fSnakeWallpaperDeskbar(NULL),
 	fSnakeWallpaperTracker(NULL),
+	fSnakeWallpaperSpan(NULL),
 	fSnakeAutoDeskText(NULL),
 	fSnakeDeskArrange(NULL),
 	fSnakeDeskAutoArrange(NULL),
@@ -341,6 +344,8 @@ TTrackerState::LoadSettingsIfNeeded()
 		= new BooleanValueSetting("SnakeWallpaperDeskbar", kDefaultSnakeWallpaperDeskbar));
 	fSnake.Add(fSnakeWallpaperTracker
 		= new BooleanValueSetting("SnakeWallpaperTracker", kDefaultSnakeWallpaperTracker));
+	fSnake.Add(fSnakeWallpaperSpan
+		= new BooleanValueSetting("SnakeWallpaperSpan", kDefaultSnakeWallpaperSpan));
 	fSnake.Add(fSnakeAutoDeskText
 		= new BooleanValueSetting("SnakeAutoDeskText", kDefaultSnakeAutoDeskText));
 	fSnake.Add(fSnakeDeskBold = new BooleanValueSetting("SnakeDeskBold", false));
@@ -912,6 +917,20 @@ void
 TrackerSettings::SetSnakeWallpaperTracker(bool value)
 {
 	gTrackerState.fSnakeWallpaperTracker->SetValue(value);
+}
+
+
+bool
+TrackerSettings::SnakeWallpaperSpan()
+{
+	return gTrackerState.fSnakeWallpaperSpan->Value();
+}
+
+
+void
+TrackerSettings::SetSnakeWallpaperSpan(bool value)
+{
+	gTrackerState.fSnakeWallpaperSpan->SetValue(value);
 }
 
 

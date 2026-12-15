@@ -32,7 +32,7 @@ public:
 	virtual void			MessageReceived(BMessage* message);
 
 	// the window was brought forward, or went to another workspace: the picture shown is the current one again
-	void					Refresh() { _ShowCurrent(); }
+	void					Refresh() { _ShowCurrent(); _ShowSpan(); }
 	// the window is closing: what was typed is kept (and the server, if it is running, reads it again; one of another build is
 	// left alone: starting that over is not for a window that is closing, which may be a Tracker that is quitting)
 	void					Save();
@@ -46,6 +46,7 @@ private:
 			void			_ShowCurrent();
 			void			_MarkSvg(const char* file);
 			bool			_ServerReady();
+			void			_ShowSpan();
 
 			BCheckBox*		fEnable;
 			BPopUpMenu*		fFolderMenu;
@@ -64,6 +65,7 @@ private:
 			bool			fKeyShown[4];	// (a key field is shown for a source that is switched on)
 			BStringView*	fCurrent;
 			BCheckBox*		fSvg;
+			BCheckBox*		fSpan;			// one picture over all monitors (shown when there are two or more)
 			BPopUpMenu*		fSvgMenu;
 			BString			fSvgFile;		// the template that was chosen with "Other file"
 			BFilePanel*		fSvgPanel;

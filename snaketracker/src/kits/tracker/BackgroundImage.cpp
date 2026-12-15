@@ -54,6 +54,7 @@ All rights reserved.
 #include "PoseView.h"
 #include "SnakeFade.h"
 #include "SnakeWorkspaces.h"
+#include "TrackerSettings.h"
 #include "SnakeWallpaper.h"
 
 
@@ -86,6 +87,11 @@ screen_frames(BRect* frames, BRect* _desktop)
 	} while (count < kMaxScreens && screen.SetToNext() == B_OK);
 
 	*_desktop = desktop;
+	// "One picture across all monitors": the Desktop is one wide screen, as in Haiku
+	if (count > 1 && TrackerSettings().SnakeWallpaperSpan()) {
+		frames[0] = desktop;
+		return 1;
+	}
 	return count;
 }
 

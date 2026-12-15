@@ -34,6 +34,7 @@ static const bool kDefaultSnakeRoundCorners = true;
 static const bool kDefaultSnakeDeskbarRoundCorners = true;
 static const bool kDefaultSnakeWallpaperDeskbar = true;
 static const bool kDefaultSnakeWallpaperTracker = true;
+static const bool kDefaultSnakeWallpaperSpan = false;
 // (on for everyone who has not switched it off; it was off by default in 1.0.81 for those who had SnakeTracker before)
 static const bool kDefaultSnakeAutoDeskText = true;
 // pixels the Deskbar's header is made taller for someone new to SnakeTracker (without a settings file it is not taller)

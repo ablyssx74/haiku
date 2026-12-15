@@ -39,6 +39,11 @@
 #include <stdio.h>
 
 #include "SnakeWallpaper.h"
+#include "Background.h"
+#include "Tracker.h"
+#include "TrackerSettings.h"
+
+#include <Screen.h>
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -56,6 +61,7 @@ static const uint32 kMsgSelection = 'wpSl';
 static const uint32 kMsgKeyEdited = 'wpKy';
 static const uint32 kMsgPickSvg = 'wpSv';
 static const uint32 kMsgSvgPicked = 'wpSp';
+static const uint32 kMsgSpan = 'wpSn';
 
 static const char* const kKeyNames[4] = { "flickrkey", "unsplashkey", "pexelskey", "pixabaykey" };
 
@@ -207,6 +213,8 @@ SnakeWallpaperView::SnakeWallpaperView()
 	}
 
 	fNext = new BButton("next", B_TRANSLATE("Next wallpaper"), new BMessage(kMsgNextNow));
+	fSpan = new BCheckBox("span", B_TRANSLATE("One picture across all monitors (otherwise each monitor has it to itself)"),
+		new BMessage(kMsgSpan));
 
 	BMenuField* interval = new BMenuField(B_TRANSLATE("Change every:"), fIntervalMenu);
 	BMenuField* order = new BMenuField(B_TRANSLATE("Order:"), fOrderMenu);
@@ -262,6 +270,7 @@ SnakeWallpaperView::SnakeWallpaperView()
 			.Add(effect->CreateLabelLayoutItem(), 4, 1)
 			.Add(effect->CreateMenuBarLayoutItem(), 5, 1)
 			.End()
+		.Add(fSpan)
 		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING)
 			.Add(fNext)
 			.Add(fCurrent)
@@ -273,6 +282,7 @@ SnakeWallpaperView::SnakeWallpaperView()
 
 	_Load();
 	_ShowCurrent();
+	_ShowSpan();
 }
 
 
@@ -280,6 +290,20 @@ SnakeWallpaperView::~SnakeWallpaperView()
 {
 	delete fPanel;
 	delete fSvgPanel;
+}
+
+
+// The choice is for a Desktop of two or more monitors only.
+void
+SnakeWallpaperView::_ShowSpan()
+{
+	BScreen screen(B_MAIN_SCREEN_ID);
+	const bool several = screen.IsValid() && screen.SetToNext() == B_OK;
+	fSpan->SetValue(TrackerSettings().SnakeWallpaperSpan() ? B_CONTROL_ON : B_CONTROL_OFF);
+	if (several && fSpan->IsHidden())
+		fSpan->Show();
+	else if (!several && !fSpan->IsHidden())
+		fSpan->Hide();
 }
 
 
@@ -593,6 +617,20 @@ SnakeWallpaperView::MessageReceived(BMessage* message)
 			_UpdateControls();
 			// (a new picture at once when it is switched on; a change of the timer or the order can wait for the next one)
 			_Save(!message->HasInt32("value"));
+			break;
+		}
+
+		case kMsgSpan:
+		{
+			// (a setting of Tracker's own, which draws the Desktop: it draws the picture again at once)
+			TrackerSettings settings;
+			settings.SetSnakeWallpaperSpan(fSpan->Value() == B_CONTROL_ON);
+			settings.SaveSettings(false);
+			TTracker* tracker = dynamic_cast<TTracker*>(be_app);
+			if (tracker != NULL) {
+				BMessage restore(B_RESTORE_BACKGROUND_IMAGE);
+				tracker->PostMessageToAllContainerWindows(restore);
+			}
 			break;
 		}
 

@@ -117,6 +117,9 @@ public:
 	void SetSnakeWallpaperDeskbar(bool value);
 	bool SnakeWallpaperTracker();
 	void SetSnakeWallpaperTracker(bool value);
+	// one picture over all monitors (false: each monitor has the picture to itself)
+	bool SnakeWallpaperSpan();
+	void SetSnakeWallpaperSpan(bool value);
 	bool SnakeAutoDeskText();
 	void SetSnakeAutoDeskText(bool value);
 	int32 SnakeDeskArrange();
