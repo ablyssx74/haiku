@@ -2316,6 +2316,11 @@ BPoseView::CreatePoses(Model** models, PoseInfo* poseInfoArray, int32 count,
 	if (clipboardLocked)
 		be_clipboard->Unlock();
 
+	// icons came to the Desktop (made, copied or moved there): they take their place in the order, if the icons are
+	// arranged automatically. As in DeletePose(), asked for where every way of getting one ends up.
+	if (count > 0 && IsDesktopView())
+		ScheduleArrange();
+
 	FinishPendingScroll(listViewScrollBy, viewBounds);
 
 	if (lastPoseIndexPointer != NULL)
@@ -8787,6 +8792,11 @@ BPoseView::DeletePose(const node_ref* itemNode, BPose* pose, int32 index)
 		}
 
 		delete pose;
+
+		// an icon left the Desktop (deleted, or moved away): the gap is closed, if the icons are arranged automatically.
+		// Asked for here, where every way of losing one ends up; the node monitor's messages do not all name the folder.
+		if (IsDesktopView())
+			ScheduleArrange();
 	} else {
 		// we might be getting a delete for an item in the zombie list
 		Model* zombie = FindZombie(itemNode, &index);

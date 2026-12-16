@@ -7,6 +7,7 @@
 #include "SnakeOceanMenu.h"
 #include "SnakeThemesView.h"
 #include "SnakeSettingsWindow.h"
+#include "SnakeMenuFieldFix.h"
 
 #include <Alert.h>
 #include <Button.h>
@@ -87,6 +88,10 @@ SnakeSettingsWindow::SnakeSettingsWindow()
 	fSavePanel(NULL),
 	fOpenPanel(NULL)
 {
+#ifdef __VOS__
+	// (first of the window's filters, so that it sees a click before a menu field's leftover filter swallows it)
+	AddCommonFilter(new SnakeMenuFieldFix::ClickGuard());
+#endif
 	// the core tab: the settings that were the SnakeTracker pane of Tracker's preferences (it is no longer there)
 	fCore = new SnakeSettingsView();
 	BButton* defaults = new BButton("defaults", B_TRANSLATE("Defaults"), new BMessage(kMsgDefaults));
@@ -176,6 +181,10 @@ SnakeSettingsWindow::SnakeSettingsWindow()
 
 SnakeSettingsWindow::~SnakeSettingsWindow()
 {
+#ifdef __VOS__
+	// (before ~BWindow() deletes the menu fields, and with them their filters)
+	SnakeMenuFieldFix::Release(this);
+#endif
 	delete fSavePanel;
 	delete fOpenPanel;
 }

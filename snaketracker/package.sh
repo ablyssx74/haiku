@@ -25,7 +25,7 @@ cp -a $OUT/lib/libtracker.so "$root/usr/lib/snaketracker/"
 # (the resources added to a binary are also kept in its attributes on Vitruvian: the file itself carries them)
 cat > "$root/DEBIAN/control" <<END
 Package: snaketracker
-Version: $ver-19
+Version: $ver-20
 Architecture: $arch
 Depends: vos (>= 0.7.0+git250), vos (<< 0.8~), libcurl4t64, pkexec
 Maintainer: ablyssx74
@@ -60,4 +60,4 @@ done
 END
 chmod 755 "$root/DEBIAN/preinst" "$root/DEBIAN/postrm" "$root/DEBIAN/postinst"
 chmod -R u=rwX,go=rX "$root"
-dpkg-deb --root-owner-group --build "$root" "snaketracker_${ver}-19_${arch}.deb"
+dpkg-deb --root-owner-group --build "$root" "snaketracker_${ver}-20_${arch}.deb"
