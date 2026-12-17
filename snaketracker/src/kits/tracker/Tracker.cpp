@@ -1992,6 +1992,8 @@ TTracker::_UnmountVolume(BMessage* message)
 	BVolume boot;
 	BVolumeRoster().GetBootVolume(&boot);
 	int32 asked = 0;
+	bool closing = false;
+	fUnmountRetries = 0;
 	if (request.FindInt64("device_id", &rawDevice) == B_OK
 		&& (dev_t)rawDevice != boot.Device()) {
 		BMessage release('sRlv');
@@ -2001,20 +2003,51 @@ TTracker::_UnmountVolume(BMessage* message)
 		for (int32 index = fWindowList.CountItems() - 1; index >= 0; index--) {
 			BContainerWindow* window
 				= dynamic_cast<BContainerWindow*>(fWindowList.ItemAt(index));
-			if (window != NULL && window->PostMessage(&release) == B_OK)
+			if (window == NULL)
+				continue;
+
+			// a window that doesn't give up its lock is taken for one that
+			// shows the volume
+			if (dynamic_cast<BDeskWindow*>(window) == NULL) {
+				if (window->LockWithTimeout(100000) == B_OK) {
+					if (window->TargetModel() != NULL
+						&& window->TargetModel()->NodeRef()->device()
+							== (dev_t)rawDevice) {
+						closing = true;
+					}
+					window->Unlock();
+				} else
+					closing = true;
+			}
+
+			if (window->PostMessage(&release) == B_OK)
 				asked++;
 		}
 	}
 
-	if (asked > 0) {
-		BMessage later(kSendUnmountRequest);
-		later.AddMessage("request", &request);
-		if (BMessageRunner::StartSending(be_app_messenger, &later, 500000, 1)
-				== B_OK)
-			return;
+	// closing a window on a large folder takes a while
+	if (closing && !request.HasBool("force")) {
+		fUnmountRetryRequest = request;
+		fUnmountRetries = 8;
 	}
 
-	MountServer().SendMessage(&request, BMessenger(be_app));
+	if (asked > 0)
+		_SendUnmountRequestLater(request);
+	else
+		MountServer().SendMessage(&request, BMessenger(be_app));
+}
+
+
+void
+TTracker::_SendUnmountRequestLater(const BMessage& request)
+{
+	BMessage later(kSendUnmountRequest);
+	later.AddMessage("request", &request);
+	if (BMessageRunner::StartSending(be_app_messenger, &later, 500000, 1)
+			!= B_OK) {
+		MountServer().SendMessage(const_cast<BMessage*>(&request),
+			BMessenger(be_app));
+	}
 }
 
 
@@ -2041,6 +2074,18 @@ TTracker::_HandleUnmountVolumeReply(const BMessage* message)
 {
 	int32 error = B_OK;
 	message->FindInt32("error", &error);
+	if (error == B_BUSY && fUnmountRetries > 0) {
+		int64 device, wanted;
+		if (message->FindInt64("device_id", &device) == B_OK
+			&& fUnmountRetryRequest.FindInt64("device_id", &wanted) == B_OK
+			&& device == wanted) {
+			fUnmountRetries--;
+			_SendUnmountRequestLater(fUnmountRetryRequest);
+			return;
+		}
+	}
+	fUnmountRetries = 0;
+
 	if (error == B_OK) {
 		// Don't count on the mount watcher for this: after a forced
 		// unmount the icon stayed behind, and took the place of the
