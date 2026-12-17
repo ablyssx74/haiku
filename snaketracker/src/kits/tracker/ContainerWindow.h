@@ -151,6 +151,7 @@ public:
 	// remember: windows opened later follow the choice
 	void ToggleSidePanel(bool remember = true);
 	void LeaveUnmountedVolume();
+	void ReleaseVolume(dev_t device);
 
 	virtual void SelectionChanged();
 	virtual void ViewModeChanged(uint32 oldMode, uint32 newMode);

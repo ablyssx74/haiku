@@ -54,6 +54,7 @@ All rights reserved.
 #include <DiskDevice.h>
 #include <DiskDeviceRoster.h>
 #include <Partition.h>
+#include <MessageRunner.h>
 #include <FindDirectory.h>
 #include <Locale.h>
 #include <MenuItem.h>
@@ -124,6 +125,7 @@ const int8 kOpenWindowHasState = 2;
 
 const uint32 PSV_MAKE_PRINTER_ACTIVE_QUIETLY = 'pmaq';
 const uint32 kForceUnmountChoice = 'fumc';
+const uint32 kSendUnmountRequest = 'sumr';
 	// from pr_server.h
 
 const int32 kNodeMonitorBumpValue = 512;
@@ -598,6 +600,14 @@ TTracker::MessageReceived(BMessage* message)
 			break;
 		}
 
+		case kSendUnmountRequest:
+		{
+			BMessage request;
+			if (message->FindMessage("request", &request) == B_OK)
+				MountServer().SendMessage(&request, BMessenger(be_app));
+			break;
+		}
+
 		case kMountVolume:
 		case kMountAllNow:
 			MountServer().SendMessage(message);
@@ -1019,6 +1029,33 @@ TTracker::OpenRef(const entry_ref* ref, const node_ref* nodeToClose,
 		SelectChildInParentSoon(ref, nodeToSelect);
 
 	return B_OK;
+}
+
+
+void
+TTracker::DispatchMessage(BMessage* message, BHandler* handler)
+{
+	if (handler == this && message->what == B_REFS_RECEIVED) {
+		// BApplication adds what it is asked to open to the recent folders
+		// and documents, and the registrar keeps a reference to each of
+		// those, which holds the volume. What is on a volume that can be
+		// unmounted is opened without being added.
+		entry_ref ref;
+		for (int32 i = 0; message->FindRef("refs", i, &ref) == B_OK; i++) {
+			BEntry entry(&ref, true);
+			BPath path;
+			if (entry.GetPath(&path) == B_OK
+				&& (strncmp(path.Path(), "/media/", 7) == 0
+					|| strncmp(path.Path(), "/mnt/", 5) == 0)) {
+				entry.Unset();
+				ref = entry_ref();
+				RefsReceived(message);
+				return;
+			}
+		}
+	}
+
+	BApplication::DispatchMessage(message, handler);
 }
 
 
@@ -1947,6 +1984,34 @@ TTracker::_UnmountVolume(BMessage* message)
 			&& partition->GetVolume(&volume) == B_OK) {
 			request.AddInt64("device_id", (int64)volume.Device());
 		}
+	}
+
+	// A volume stays busy while a program has anything of it open or watched.
+	// Ask the windows to let go first, and give them a moment to do it.
+	int64 rawDevice;
+	BVolume boot;
+	BVolumeRoster().GetBootVolume(&boot);
+	int32 asked = 0;
+	if (request.FindInt64("device_id", &rawDevice) == B_OK
+		&& (dev_t)rawDevice != boot.Device()) {
+		BMessage release('sRlv');
+		release.AddInt64("device", rawDevice);
+
+		AutoLock<WindowList> lock(&fWindowList);
+		for (int32 index = fWindowList.CountItems() - 1; index >= 0; index--) {
+			BContainerWindow* window
+				= dynamic_cast<BContainerWindow*>(fWindowList.ItemAt(index));
+			if (window != NULL && window->PostMessage(&release) == B_OK)
+				asked++;
+		}
+	}
+
+	if (asked > 0) {
+		BMessage later(kSendUnmountRequest);
+		later.AddMessage("request", &request);
+		if (BMessageRunner::StartSending(be_app_messenger, &later, 500000, 1)
+				== B_OK)
+			return;
 	}
 
 	MountServer().SendMessage(&request, BMessenger(be_app));

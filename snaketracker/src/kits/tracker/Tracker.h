@@ -88,6 +88,7 @@ public:
 	virtual void MessageReceived(BMessage* message);
 	virtual void Pulse();
 	virtual void RefsReceived(BMessage* message);
+	virtual void DispatchMessage(BMessage* message, BHandler* handler);
 	virtual void ArgvReceived(int32 argc, char** argv);
 
 	// opens a window for a folder even where a window already shows it (the side panel's "Open in new window")

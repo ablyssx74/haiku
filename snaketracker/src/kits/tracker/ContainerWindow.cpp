@@ -984,6 +984,34 @@ BContainerWindow::LeaveUnmountedVolume()
 
 
 void
+BContainerWindow::ReleaseVolume(dev_t device)
+{
+	// before a volume is unmounted: whatever this window has of it holds it
+	MenusEnded();
+
+	if (dynamic_cast<BDeskWindow*>(this) != NULL || PoseView()->IsFilePanel())
+		return;
+
+	if (TargetModel() != NULL && TargetModel()->NodeRef()->device() == device) {
+		if (fSidePanel == NULL) {
+			PoseView()->DisableSaveLocation();
+			Close();
+			return;
+		}
+		BPath homePath;
+		entry_ref home;
+		if (find_directory(B_USER_DIRECTORY, &homePath) == B_OK
+			&& get_ref_for_path(homePath.Path(), &home) == B_OK) {
+			NavigateTo(&home);
+		}
+	}
+
+	if (fSidePanel != NULL)
+		fSidePanel->ReleaseVolume(device);
+}
+
+
+void
 BContainerWindow::ToggleSidePanel(bool remember)
 {
 	if (fSplitView == NULL)
@@ -1046,8 +1074,12 @@ BContainerWindow::SwitchDirectory(const entry_ref* ref)
 	RebuildAddOnMenus(fMenuBar);
 
 	TrackerSettings settings;
-	if (settings.ShowNavigator() || settings.ShowFullPathInTitleBar())
+	// (also when the folder left behind had its parents watched: the
+	// watches follow, or they hold that folder's volume)
+	if (settings.ShowNavigator() || settings.ShowFullPathInTitleBar()
+		|| IsPathWatchingEnabled()) {
 		SetPathWatchingEnabled(true);
+	}
 
 	SetSingleWindowBrowseShortcuts(settings.SingleWindowBrowse());
 
@@ -1605,6 +1637,14 @@ BContainerWindow::MessageReceived(BMessage* message)
 			ToggleSidePanel(true);
 			break;
 
+		case 'sRlv':
+		{
+			int64 device;
+			if (message->FindInt64("device", &device) == B_OK)
+				ReleaseVolume((dev_t)device);
+			break;
+		}
+
 		case 'sLuv':
 		{
 			BPath homePath;
@@ -2120,6 +2160,19 @@ BContainerWindow::SetupNavigationMenu(BMenu* parent, const entry_ref* ref)
 			new BNavMenu(model.Name(), B_REFS_RECEIVED, be_app, this));
 	} catch (...) {
 		return;
+	}
+
+	// The item stays until the next menu is built. For a disk that can be
+	// unmounted it must not hold the disk, or choosing Unmount here finds
+	// the disk busy.
+	if (model.IsVolume()) {
+		BPath mountPath(&entry);
+		if (mountPath.InitCheck() == B_OK
+			&& (strncmp(mountPath.Path(), "/media/", 7) == 0
+				|| strncmp(mountPath.Path(), "/mnt/", 5) == 0)) {
+			fNavigationItem->TargetModel()->Unpin();
+			model.Unpin();
+		}
 	}
 
 	// setup a navigation menu item which will dynamically load items
@@ -4380,7 +4433,9 @@ BContainerWindow::SetPathWatchingEnabled(bool enable)
 				watch_node(&ref, B_WATCH_NAME, this);
 			} while (err == B_OK);
 
-			fIsWatchingPath = err == B_OK;
+			// also when the walk up ended with an error (there is nothing
+			// above the root): the parents it got to are watched
+			fIsWatchingPath = true;
 		} else
 			fIsWatchingPath = false;
 	}

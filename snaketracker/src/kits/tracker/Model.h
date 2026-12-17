@@ -106,6 +106,10 @@ public:
 		// also used to switch from read-only to writable
 	void CloseNode();
 	bool IsNodeOpen() const;
+
+	// Keep only the node's numbers, not a reference to it: a reference holds
+	// the node's volume, which then cannot be unmounted.
+	void Unpin();
 	bool IsNodeOpenForWriting() const;
 
 	status_t UpdateStatAndOpenNode(bool writable = false);
@@ -261,7 +265,10 @@ private:
 	entry_ref fEntryRef;
 	StatStruct fStatBuf;
 	time_t fCreationTime = 0;
+	void _ReadNodeRef();
+
 	node_ref fNodeRef;
+	bool fUnpinned = false;
 	BString fMimeType;
 		// should use string that may be shared for common types
 

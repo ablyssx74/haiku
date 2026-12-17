@@ -33,6 +33,7 @@ public:
 
 	// selects the folder the window is showing, opening the tree down to it
 			void			ShowCurrentFolder();
+			void			ReleaseVolume(dev_t device);
 
 private:
 			void				_QueueSync(const node_ref& folder);
@@ -45,6 +46,8 @@ private:
 			node_ref			fShown;
 			std::vector<node_ref>	fPending;
 			bool				fSyncQueued;
+			dev_t				fReleasedDevice = (dev_t)-1;
+			bigtime_t			fReleasedUntil = 0;
 };
 
 }	// namespace BPrivate

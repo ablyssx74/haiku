@@ -270,6 +270,18 @@ SideFolderBefore(const SideFolder& a, const SideFolder& b)
 
 class SideTree : public BOutlineListView {
 public:
+	// a list view does not delete its lines, and each line holds a reference
+	// to its folder
+	virtual ~SideTree()
+	{
+		std::vector<BListItem*> lines;
+		for (int32 i = 0; i < FullListCountItems(); i++)
+			lines.push_back(FullListItemAt(i));
+		MakeEmpty();
+		for (size_t i = 0; i < lines.size(); i++)
+			delete lines[i];
+	}
+
 	SideTree(BHandler* target)
 		:
 		BOutlineListView("sidetree", B_SINGLE_SELECTION_LIST),
@@ -363,6 +375,23 @@ public:
 			delete old[i];
 		_AddVolumes();
 		Invalidate();
+	}
+
+	// before a volume is unmounted: what is watched or listed of it holds it
+	void ReleaseVolume(dev_t device)
+	{
+		for (int32 i = 0; i < FullListCountItems(); i++) {
+			SideItem* item = dynamic_cast<SideItem*>(FullListItemAt(i));
+			if (item == NULL || !item->HasNode())
+				continue;
+			if (item->Node().device() == device) {
+				item->SetNode(node_ref());
+			} else {
+				node_ref watched = item->Node();
+				watch_node(&watched, B_WATCH_DIRECTORY, BMessenger(fTarget));
+			}
+		}
+		RebuildVolumes();
 	}
 
 	// the lines under a folder are read when it is opened
@@ -932,6 +961,8 @@ private:
 		// (the pill look takes a picture of the screen behind the menu before it opens, like Tracker's other pop-up menus)
 		const BPoint global = ConvertToScreen(where);
 		SnakeSelector::CaptureMenuBackdrop(menu, global);
+		// its items hold references to the folder it is about
+		menu->SetAsyncAutoDestruct(true);
 		menu->Go(global, true, false, true);
 	}
 
@@ -1156,6 +1187,9 @@ TSidePanel::TSidePanel(BContainerWindow* window)
 
 TSidePanel::~TSidePanel()
 {
+	// the folders the tree has opened are watched: a watch outlives the
+	// window, and holds the folder's volume
+	stop_watching(this);
 	delete fFollowRunner;
 	if (fVolumeRoster != NULL) {
 		fVolumeRoster->StopWatching();
@@ -1251,6 +1285,23 @@ TSidePanel::MessageReceived(BMessage* message)
 
 
 void
+TSidePanel::ReleaseVolume(dev_t device)
+{
+	// the window may not have left the volume yet: not to be opened up again
+	fReleasedDevice = device;
+	fReleasedUntil = system_time() + 3000000;
+	fPending.clear();
+	fShown = node_ref();
+	// all watches go, also those of lines that are no longer there; the
+	// tree takes up again those for folders on other volumes
+	stop_watching(this);
+	fTree->ReleaseVolume(device);
+	if (fVolumeRoster != NULL)
+		fVolumeRoster->StartWatching(BMessenger(this));
+}
+
+
+void
 TSidePanel::_QueueSync(const node_ref& folder)
 {
 	for (size_t i = 0; i < fPending.size(); i++) {
@@ -1271,6 +1322,9 @@ TSidePanel::ShowCurrentFolder()
 {
 	const Model* model = fWindow->TargetModel();
 	if (model == NULL)
+		return;
+	if (system_time() < fReleasedUntil
+		&& model->NodeRef()->device() == fReleasedDevice)
 		return;
 	fShown = *model->NodeRef();
 	fTree->ShowFolder(*model->EntryRef());

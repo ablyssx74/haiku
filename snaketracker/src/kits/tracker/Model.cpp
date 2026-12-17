@@ -144,7 +144,7 @@ Model::Model(const Model& other)
 	if (fStatus == B_OK) {
 		ASSERT(fNode);
 		_ReadStat(fNode);
-		fNode->GetNodeRef(&fNodeRef);
+		_ReadNodeRef();
 	}
 	if (!other.IsNodeOpen())
 		CloseNode();
@@ -235,6 +235,24 @@ Model::~Model()
 }
 
 
+void
+Model::_ReadNodeRef()
+{
+	fNode->GetNodeRef(&fNodeRef);
+	if (fUnpinned)
+		fNodeRef = node_ref(fNodeRef.device(), fNodeRef.node());
+}
+
+
+void
+Model::Unpin()
+{
+	CloseNode();
+	fUnpinned = true;
+	fNodeRef = node_ref(fNodeRef.device(), fNodeRef.node());
+}
+
+
 status_t
 Model::_ReadStat(const BStatable* node)
 {
@@ -293,7 +311,7 @@ Model::SetTo(const BEntry* entry, bool open, bool writable)
 
 	fStatus = OpenNode(writable);
 	if (fStatus == B_OK && fNode != NULL)
-		fNode->GetNodeRef(&fNodeRef);
+		_ReadNodeRef();
 	if (!open)
 		CloseNode();
 
@@ -327,7 +345,7 @@ Model::SetTo(const entry_ref* newRef, bool traverse, bool open, bool writable)
 
 	fStatus = OpenNode(writable);
 	if (fStatus == B_OK && fNode != NULL)
-		fNode->GetNodeRef(&fNodeRef);
+		_ReadNodeRef();
 	if (!open)
 		CloseNode();
 
@@ -376,7 +394,7 @@ Model::SetTo(const node_ref* dirNode, const node_ref* nodeRef,
 
 	fStatus = OpenNode(writable);
 	if (fStatus == B_OK && fNode != NULL)
-		fNode->GetNodeRef(&fNodeRef);
+		_ReadNodeRef();
 
 	if (!open)
 		CloseNode();
@@ -610,7 +628,7 @@ Model::OpenNodeCommon(bool writable)
 		}
 	}
 
-	fNode->GetNodeRef(&fNodeRef);
+	_ReadNodeRef();
 
 	fWritable = writable;
 
