@@ -596,6 +596,20 @@ Model::OpenNodeCommon(bool writable)
 		return fStatus;
 	}
 
+	if (fBaseType == kVolumeNode && fNodeRef.device() != B_INVALID_DEV) {
+		// A volume is opened by name, in the directory it is mounted in.
+		// Once it is unmounted that name can still be there, as the empty
+		// mount point directory: taking that over would leave an icon that
+		// no unmount notice matches.
+		node_ref opened;
+		if (fNode->GetNodeRef(&opened) == B_OK
+			&& opened.device() != fNodeRef.device()) {
+			delete fNode;
+			fNode = NULL;
+			return fStatus = B_ENTRY_NOT_FOUND;
+		}
+	}
+
 	fNode->GetNodeRef(&fNodeRef);
 
 	fWritable = writable;

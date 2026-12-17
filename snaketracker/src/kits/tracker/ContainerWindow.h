@@ -150,6 +150,7 @@ public:
 	// shows or hides the side panel
 	// remember: windows opened later follow the choice
 	void ToggleSidePanel(bool remember = true);
+	void LeaveUnmountedVolume();
 
 	virtual void SelectionChanged();
 	virtual void ViewModeChanged(uint32 oldMode, uint32 newMode);

@@ -353,7 +353,7 @@ public:
 		std::vector<BListItem*> old;
 		for (int32 i = 0; i < FullListCountItems(); i++) {
 			SideItem* item = dynamic_cast<SideItem*>(FullListItemAt(i));
-			if (item != NULL && item->OutlineLevel() == 0 && item->Volume() >= 0)
+			if (item != NULL && item->OutlineLevel() == 0 && item->Volume() != (dev_t)-1)
 				old.push_back(item);
 		}
 		// (a folder's line also takes out and deletes the lines under it)
@@ -401,7 +401,7 @@ public:
 		int32 topLength = -1;
 		for (int32 i = 0; i < FullListCountItems(); i++) {
 			SideItem* item = dynamic_cast<SideItem*>(FullListItemAt(i));
-			if (item == NULL || item->OutlineLevel() != 0 || !(item->IsFavorite() || item->Volume() >= 0))
+			if (item == NULL || item->OutlineLevel() != 0 || !(item->IsFavorite() || item->Volume() != (dev_t)-1))
 				continue;
 			const BString favorite(item->Path());
 			const bool holds = target == favorite
@@ -899,7 +899,7 @@ private:
 			// only for disks that were connected: never the boot disk or anything that belongs to the system
 			menu->AddItem(new SnakeSeparatorItem());
 			message = new BMessage(kUnmountVolume);
-			message->AddInt32("device_id", device);
+			message->AddInt64("device_id", (int64)device);
 			menuItem = new SnakeMenuItem("Unmount", message);
 			menuItem->SetTarget(be_app);
 			menu->AddItem(menuItem);

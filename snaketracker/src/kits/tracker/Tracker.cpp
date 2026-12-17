@@ -51,6 +51,9 @@ All rights reserved.
 #include <Autolock.h>
 #include <Catalog.h>
 #include <Debug.h>
+#include <DiskDevice.h>
+#include <DiskDeviceRoster.h>
+#include <Partition.h>
 #include <FindDirectory.h>
 #include <Locale.h>
 #include <MenuItem.h>
@@ -591,7 +594,7 @@ TTracker::MessageReceived(BMessage* message)
 			if (message->FindInt64("device_id", &rawDevice) == B_OK)
 				forceMessage.AddInt64("device_id", rawDevice);
 			forceMessage.AddBool("force", true);
-			MountServer().SendMessage(&forceMessage, BMessenger(be_app));
+			_UnmountVolume(&forceMessage);
 			break;
 		}
 
@@ -1929,7 +1932,42 @@ TTracker::_UnmountVolume(BMessage* message)
 {
 	// mount_server is headless (no app_server connection), so it replies
 	// instead of asking; the alert runs here in the desktop session.
-	MountServer().SendMessage(message, BMessenger(be_app));
+	// The reply has to name the device, to take its icon down. The mount
+	// menu asks by partition; once unmounted, that no longer leads to it.
+	BMessage request(*message);
+	int64 rawId;
+	if (!request.HasInt64("device_id")
+		&& request.FindInt64("id", &rawId) == B_OK) {
+		BDiskDeviceRoster roster;
+		BDiskDevice diskDevice;
+		BPartition* partition = NULL;
+		BVolume volume;
+		if (roster.GetPartitionWithID((partition_id)rawId, &diskDevice,
+				&partition) == B_OK
+			&& partition->GetVolume(&volume) == B_OK) {
+			request.AddInt64("device_id", (int64)volume.Device());
+		}
+	}
+
+	MountServer().SendMessage(&request, BMessenger(be_app));
+}
+
+
+void
+TTracker::_RemoveVolumePoses(dev_t device)
+{
+	// the same notice the mount watcher sends
+	BMessage notice(B_NODE_MONITOR);
+	notice.AddInt32("opcode", B_DEVICE_UNMOUNTED);
+	notice.AddUInt64("device", (uint64)device);
+
+	AutoLock<WindowList> lock(&fWindowList);
+	for (int32 index = fWindowList.CountItems() - 1; index >= 0; index--) {
+		BContainerWindow* window
+			= dynamic_cast<BContainerWindow*>(fWindowList.ItemAt(index));
+		if (window != NULL && window->PoseView() != NULL)
+			window->PostMessage(&notice, window->PoseView());
+	}
 }
 
 
@@ -1938,8 +1976,15 @@ TTracker::_HandleUnmountVolumeReply(const BMessage* message)
 {
 	int32 error = B_OK;
 	message->FindInt32("error", &error);
-	if (error == B_OK)
+	if (error == B_OK) {
+		// Don't count on the mount watcher for this: after a forced
+		// unmount the icon stayed behind, and took the place of the
+		// volume's icon the next time it was mounted.
+		int64 device;
+		if (message->FindInt64("device_id", &device) == B_OK)
+			_RemoveVolumePoses((dev_t)device);
 		return;
+	}
 
 	const char* name = message->FindString("name");
 	if (name == NULL)

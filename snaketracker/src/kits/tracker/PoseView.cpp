@@ -6154,15 +6154,14 @@ BPoseView::FSNotification(const BMessage* message)
 				ScheduleArrange();
 			if (message->FindUInt64("device", &device) == B_OK) {
 				ASSERT(targetModel != NULL);
-				if (targetModel->NodeRef()->vdevice() == device) {
+				// the real device: vdevice() is the same for every volume
+				if (!IsDesktopView() && targetModel->NodeRef()->device() == device) {
 					if (IsFilePanel()) {
 						// reset location to home directory
 						BMessage message(kSwitchToHome);
 						Window()->PostMessage(&message, this);
 					} else {
-						// close the window from a volume that is gone
-						DisableSaveLocation();
-						Window()->Close();
+						ContainerWindow()->LeaveUnmountedVolume();
 					}
 				} else {
 					EachPoseAndModel(fPoseList, &PoseHandleDeviceUnmounted, this, device);

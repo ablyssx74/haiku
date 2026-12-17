@@ -971,6 +971,19 @@ BContainerWindow::NavigateTo(const entry_ref* ref)
 
 
 void
+BContainerWindow::LeaveUnmountedVolume()
+{
+	// with the side panel the window stays, and shows the home folder
+	if (fSidePanel != NULL) {
+		PostMessage('sLuv');
+	} else {
+		PoseView()->DisableSaveLocation();
+		Close();
+	}
+}
+
+
+void
 BContainerWindow::ToggleSidePanel(bool remember)
 {
 	if (fSplitView == NULL)
@@ -1591,6 +1604,17 @@ BContainerWindow::MessageReceived(BMessage* message)
 		case kToggleSidePanel:
 			ToggleSidePanel(true);
 			break;
+
+		case 'sLuv':
+		{
+			BPath homePath;
+			entry_ref home;
+			if (find_directory(B_USER_DIRECTORY, &homePath) == B_OK
+				&& get_ref_for_path(homePath.Path(), &home) == B_OK) {
+				NavigateTo(&home);
+			}
+			break;
+		}
 
 		case kSwitchDirectory:
 		{

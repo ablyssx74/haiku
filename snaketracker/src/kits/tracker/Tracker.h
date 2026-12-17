@@ -218,6 +218,7 @@ private:
 
 	void _UnmountVolume(BMessage* message);
 	void _HandleUnmountVolumeReply(const BMessage* message);
+	void _RemoveVolumePoses(dev_t device);
 
 	BInfoWindow* FindInfoWindow(const node_ref*) const;
 
