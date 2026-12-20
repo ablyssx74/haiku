@@ -396,24 +396,8 @@ TTrackerState::LoadSettingsIfNeeded()
 }
 
 
-// whether the hDesktop dock, which has a Trash of its own, is installed (for the whole system, or for the user)
-static bool
-HDesktopInstalled()
-{
-	static const directory_which kFolders[] = { B_SYSTEM_APPS_DIRECTORY, B_USER_APPS_DIRECTORY };
-	for (size_t i = 0; i < sizeof(kFolders) / sizeof(kFolders[0]); i++) {
-		BPath path;
-		if (find_directory(kFolders[i], &path) == B_OK && path.Append("hdesktop") == B_OK && BEntry(path.Path()).Exists())
-			return true;
-	}
-	return false;
-}
-
-
 // The first time with a separate file: the values SnakeTracker 1.0.67 and older kept in TrackerSettings are taken
-// over, and TrackerSettings is written again without them. Where SnakeTracker was never used before and hDesktop is
-// installed, the Desktop starts without the Trash's icon (the Desktop's menu brings it back); whoever had SnakeTracker
-// keeps what they had.
+// over, and TrackerSettings is written again without them. Whoever had SnakeTracker keeps what they had.
 void
 TTrackerState::_MigrateSnakeSettings()
 {
@@ -462,8 +446,6 @@ TTrackerState::_MigrateSnakeSettings()
 		}
 	}
 
-	if (!usedBefore && HDesktopInstalled())
-		fSnakeHideTrashIcon->SetValue(true);
 	if (!usedBefore) {
 		// (all four are off by default, so none that someone had chosen in Tracker's preferences is undone)
 		fShowFullPathInTitleBar->SetValue(kNewUserShowFullPathInTitleBar);
