@@ -2,6 +2,11 @@
 
 The newest version is also in [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
+## 1.0.103
+
+**Restart keeps the replicants on your desktop** (64-bit and 32-bit)
+- **"Restart SnakeTracker" in the SnakeTracker settings no longer loses the replicants on the desktop** (SuperMusicThingy's mini player, for one). It ended Tracker without letting it quit, so Tracker never saved its desktop and a replicant added since the last clean quit was gone after the restart. Tracker and the Deskbar are now asked to quit; the helper that starts them again waits for them, and ends one that has not quit after ten seconds.
+
 ## 1.0.102
 
 **The Deskbar follows the primary monitor** (64-bit and 32-bit)

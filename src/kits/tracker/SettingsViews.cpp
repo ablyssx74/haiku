@@ -978,8 +978,9 @@ ApplyIconTheme(void* data)
 }
 
 
-// Restarts Tracker and the Deskbar (these builds): a helper that outlives them starts both again, then the Deskbar is told to
-// quit and Tracker ends itself.
+// Restarts Tracker and the Deskbar (these builds): a helper that outlives them waits for both to quit (it ends one that has
+// not after a few seconds), then starts both again. They are asked to quit, not killed: Tracker saves its desktop (the
+// replicants on it) as it quits.
 static void
 RestartSnakeTracker()
 {
@@ -992,19 +993,26 @@ RestartSnakeTracker()
 		return;
 	BPath deskbar(folder.Path(), "Deskbar");
 
+	BMessenger deskbarTeam("application/x-vnd.Be-TSKB");
+	const team_id deskbarId = deskbarTeam.IsValid() ? deskbarTeam.Team() : -1;
+	const team_id trackerId = be_app->Team();
+
 	BString command;
-	command << "(sleep 2; '" << deskbar.Path() << "' >/dev/null 2>&1 & '" << tracker.Path()
+	command << "(n=0; while [ $n -lt 20 ]; do alive=0;"
+		<< " kill -0 " << (int)trackerId << " 2>/dev/null && alive=1;";
+	if (deskbarId >= 0)
+		command << " kill -0 " << (int)deskbarId << " 2>/dev/null && alive=1;";
+	command << " [ $alive = 0 ] && break; sleep 0.5; n=$((n+1)); done;"
+		<< " kill -9 " << (int)trackerId << " 2>/dev/null;";
+	if (deskbarId >= 0)
+		command << " kill -9 " << (int)deskbarId << " 2>/dev/null;";
+	command << " sleep 1; '" << deskbar.Path() << "' >/dev/null 2>&1 & '" << tracker.Path()
 		<< "' >/dev/null 2>&1 &) >/dev/null 2>&1 &";
 	system(command.String());
 
-	BMessenger deskbarTeam("application/x-vnd.Be-TSKB");
-	if (deskbarTeam.IsValid()) {
-		team_id team = deskbarTeam.Team();
+	if (deskbarId >= 0)
 		deskbarTeam.SendMessage(B_QUIT_REQUESTED);
-		snooze(300000);
-		kill_team(team);
-	}
-	kill_team(be_app->Team());
+	be_app->PostMessage(B_QUIT_REQUESTED);
 }
 
 
