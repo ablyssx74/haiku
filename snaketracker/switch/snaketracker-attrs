@@ -1,0 +1,24 @@
+#!/bin/sh
+# SnakeTracker: put back the icons and signatures of its programs when an update has dropped them.
+#
+# A .deb carries no file attributes, so the package's own setup copies each program's embedded resources (icon, signature,
+# file types) to attributes with resattr. An update of another package, or of the system, can replace files or their
+# attributes later, and nothing would copy them again: the programs then show no icon. This runs at every start, before
+# the Deskbar and Tracker, and only touches a file that has no BEOS: attribute at all.
+#
+#   VOS_ATTRS_FILES (a list of files), VOS_ATTRS_NO_WAIT: for tests
+FILES=${VOS_ATTRS_FILES:-"/system/Tracker /system/Deskbar /system/servers/snaketracker_server /usr/lib/snaketracker/SnakeTrackerUpdateHelper"}
+if [ -z "${VOS_ATTRS_NO_WAIT:-}" ]; then
+	# resattr needs nexus: its device can appear a moment after the root is mounted
+	n=0; while [ ! -e /dev/nexus ] && [ "$n" -lt 20 ]; do sleep 0.5; n=$((n + 1)); done
+	[ -e /dev/nexus ] || { echo "snaketracker-attrs: no /dev/nexus, nothing done"; exit 0; }
+fi
+for f in $FILES; do
+	[ -f "$f" ] || continue
+	# (a file that is a mount point is the stock program, chosen with vos-tracker: not ours to change)
+	grep -q " $f " /proc/self/mountinfo 2>/dev/null && continue
+	listattr "$f" 2>/dev/null | grep -q 'BEOS:' && continue
+	echo "snaketracker-attrs: $f has no attributes, copying its resources"
+	resattr -O -o "$f" "$f" 2>/dev/null || echo "snaketracker-attrs: resattr failed on $f"
+done
+exit 0

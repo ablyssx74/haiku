@@ -1,0 +1,11 @@
+#!/bin/sh
+# V\OS: choose Tracker and Deskbar, stock or SnakeTracker (see /usr/libexec/vos-tracker-mode).
+#   vos-tracker stock | snake | status
+# The choice takes effect when the desktop is started again: log out and back in.
+case "${1:-status}" in
+status) exec /usr/libexec/vos-tracker-mode status ;;
+stock|snake)
+	if [ "$(id -u)" = 0 ]; then exec /usr/libexec/vos-tracker-mode "$1"; fi
+	exec pkexec /usr/libexec/vos-tracker-mode "$1" ;;
+*) echo "usage: vos-tracker stock|snake|status" >&2; exit 2 ;;
+esac

@@ -1,0 +1,14 @@
+[Unit]
+Description=SnakeTracker: put back the icons of its programs when an update dropped them
+DefaultDependencies=no
+After=local-fs.target
+Before=vos-tracker-mode.service deskbar.service tracker.service
+RequiresMountsFor=/system
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/snaketracker-attrs
+
+[Install]
+WantedBy=graphical.target

@@ -744,6 +744,10 @@ TTracker::InstallDefaultTemplates()
 void
 TTracker::InstallTemporaryBackgroundImages()
 {
+	// Stock Tracker puts the large logo on a desktop that has no background yet (a first start). Here SnakeTracker's own
+	// wallpaper takes over a moment later, and the logo only showed for that second: so none is installed.
+	return;
+
 	// make the large Haiku Logo the default background
 
 	BPath path;

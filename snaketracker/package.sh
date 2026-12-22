@@ -22,10 +22,18 @@ install -m 755 $OUT/Deskbar "$root/system/Deskbar"
 mkdir -p "$root/system/data/AnimatedWallpapers"
 cp -r tracker-native/animated/. "$root/system/data/AnimatedWallpapers/"
 cp -a $OUT/lib/libtracker.so "$root/usr/lib/snaketracker/"
+# the switch between this Tracker and Deskbar and the stock ones (vos-tracker stock|snake|status): a flag file and a boot job
+mkdir -p "$root/usr/libexec" "$root/usr/bin" "$root/usr/lib/systemd/system"
+install -m 755 switch/vos-tracker-mode "$root/usr/libexec/vos-tracker-mode"
+install -m 755 switch/vos-tracker "$root/usr/bin/vos-tracker"
+install -m 644 switch/vos-tracker-mode.service "$root/usr/lib/systemd/system/vos-tracker-mode.service"
+# puts the icons back when an update dropped the attributes of the programs above
+install -m 755 switch/snaketracker-attrs "$root/usr/libexec/snaketracker-attrs"
+install -m 644 switch/snaketracker-attrs.service "$root/usr/lib/systemd/system/snaketracker-attrs.service"
 # (the resources added to a binary are also kept in its attributes on Vitruvian: the file itself carries them)
 cat > "$root/DEBIAN/control" <<END
 Package: snaketracker
-Version: $ver-28
+Version: $ver-32
 Architecture: $arch
 Depends: vos (>= 0.7.0+git250), vos (<< 0.8~), libcurl4t64, pkexec
 Maintainer: ablyssx74
@@ -57,7 +65,15 @@ for f in /system/Tracker /system/Deskbar /system/servers/snaketracker_server \
 	/usr/lib/snaketracker/SnakeTrackerUpdateHelper; do
 	resattr -O -o "$f" "$f" 2>/dev/null || true
 done
+systemctl enable vos-tracker-mode.service snaketracker-attrs.service >/dev/null 2>&1 || true
 END
-chmod 755 "$root/DEBIAN/preinst" "$root/DEBIAN/postrm" "$root/DEBIAN/postinst"
+cat > "$root/DEBIAN/prerm" <<'END'
+#!/bin/sh
+if [ "$1" = remove ]; then
+	systemctl disable vos-tracker-mode.service snaketracker-attrs.service >/dev/null 2>&1 || true
+fi
+exit 0
+END
+chmod 755 "$root/DEBIAN/preinst" "$root/DEBIAN/postrm" "$root/DEBIAN/postinst" "$root/DEBIAN/prerm"
 chmod -R u=rwX,go=rX "$root"
-dpkg-deb --root-owner-group --build "$root" "snaketracker_${ver}-28_${arch}.deb"
+dpkg-deb --root-owner-group --build "$root" "snaketracker_${ver}-32_${arch}.deb"

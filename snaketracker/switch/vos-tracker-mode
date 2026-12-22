@@ -1,0 +1,68 @@
+#!/bin/sh
+# V\OS: Tracker and Deskbar, stock or SnakeTracker.
+#
+# SnakeTracker takes /system/Tracker and /system/Deskbar over with a dpkg diversion: the stock programs are kept beside
+# them as /system/Tracker.vitruvian and /system/Deskbar.vitruvian. The system files cannot be written, so "stock" is a
+# bind mount of the stock programs over the SnakeTracker ones, done at boot before the Deskbar and Tracker services start,
+# when the flag file /etc/vos/tracker-stock exists (it lives in the /etc layer, so it stays). Nothing is removed.
+#
+#   vos-tracker-mode apply     the boot job: mount the stock programs when the flag is set
+#   vos-tracker-mode stock     set the flag and mount the stock programs now (the desktop uses them from the next login)
+#   vos-tracker-mode snake     remove the flag and unmount them again (SnakeTracker from the next login)
+#   vos-tracker-mode status    "snake" or "stock", and what is mounted now
+#
+# The running Tracker and Deskbar are not touched: they are replaced when the desktop starts again (log out and back in).
+#
+#   VOS_TRACKER_SYSTEM (default /system), VOS_TRACKER_FLAG (default /etc/vos/tracker-stock), VOS_TRACKER_DRY: for tests
+SYSTEM=${VOS_TRACKER_SYSTEM:-/system}
+FLAG=${VOS_TRACKER_FLAG:-/etc/vos/tracker-stock}
+PROGRAMS="Tracker Deskbar"
+
+log() { printf 'vos-tracker-mode: %s\n' "$*"; }
+have_stock() { [ -f "$SYSTEM/Tracker.vitruvian" ] && [ -f "$SYSTEM/Deskbar.vitruvian" ]; }
+mounted() { grep -q " $1 " /proc/self/mountinfo 2>/dev/null; }
+
+# mount the stock programs over the SnakeTracker ones (not twice)
+mount_stock() {
+	for p in $PROGRAMS; do
+		if mounted "$SYSTEM/$p"; then continue; fi
+		if [ -n "${VOS_TRACKER_DRY:-}" ]; then log "would mount $SYSTEM/$p.vitruvian over $SYSTEM/$p"; continue; fi
+		mount --bind "$SYSTEM/$p.vitruvian" "$SYSTEM/$p" || { log "could not mount the stock $p"; return 1; }
+	done
+}
+
+# take them off again (lazily: a running program keeps the file it started from)
+unmount_stock() {
+	for p in $PROGRAMS; do
+		mounted "$SYSTEM/$p" || continue
+		if [ -n "${VOS_TRACKER_DRY:-}" ]; then log "would unmount $SYSTEM/$p"; continue; fi
+		umount -l "$SYSTEM/$p" || log "could not unmount $SYSTEM/$p"
+	done
+}
+
+case "${1:-status}" in
+apply)
+	[ -e "$FLAG" ] || exit 0
+	have_stock || { log "SnakeTracker is not installed (no $SYSTEM/Tracker.vitruvian): nothing to do"; exit 0; }
+	mount_stock && log "stock Tracker and Deskbar"
+	;;
+stock)
+	have_stock || { log "the stock programs are not there ($SYSTEM/Tracker.vitruvian): SnakeTracker is not installed"; exit 1; }
+	mkdir -p "$(dirname "$FLAG")" && : > "$FLAG" || exit 1
+	mount_stock || exit 1
+	log "stock Tracker and Deskbar from the next start of the desktop (log out and back in)"
+	;;
+snake)
+	rm -f "$FLAG" || exit 1
+	unmount_stock
+	log "SnakeTracker from the next start of the desktop (log out and back in)"
+	;;
+status)
+	if [ -e "$FLAG" ]; then echo "stock (set; takes effect at the next start of the desktop)"; else echo "snake"; fi
+	for p in $PROGRAMS; do
+		if mounted "$SYSTEM/$p"; then echo "  $p: the stock program is mounted now"; else echo "  $p: the installed one"; fi
+	done
+	;;
+*)
+	echo "usage: vos-tracker-mode apply|stock|snake|status" >&2; exit 2 ;;
+esac
