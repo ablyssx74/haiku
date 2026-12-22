@@ -61,6 +61,8 @@ All rights reserved.
 #include <fs_attr.h>
 #include <fs_info.h>
 #include <List.h>
+#include <Message.h>
+#include <Messenger.h>
 #include <Locale.h>
 #include <LongAndDragTrackingFilter.h>
 #include <MenuItem.h>
@@ -3928,6 +3930,50 @@ BPoseView::IsValidLocation(const BRect& rect)
 }
 
 
+// The Deskbar's frame, asked with a time limit. The Deskbar's window can be busy asking Tracker for the pixels behind its
+// wallpaper panel while Tracker, placing the icons of the desktop, asks the Deskbar for its frame once for each icon; the
+// system's get_deskbar_frame() waits for the answer without limit, so each icon cost one time-out of the Deskbar and a
+// fresh desktop stood still for minutes. After a miss the last answer is given for a few seconds instead of asking again.
+static bigtime_t sDeskbarFrameSlowUntil = 0;
+static BRect sLastDeskbarFrame;
+static bool sHaveDeskbarFrame = false;
+
+
+static status_t
+TimedDeskbarFrame(BRect* frame)
+{
+	if (system_time() < sDeskbarFrameSlowUntil) {
+		if (!sHaveDeskbarFrame)
+			return B_TIMED_OUT;
+		*frame = sLastDeskbarFrame;
+		return B_OK;
+	}
+
+	BMessenger deskbar("application/x-vnd.Be-TSKB");
+	BMessage request(B_GET_PROPERTY);
+	request.AddSpecifier("Frame");
+	request.AddSpecifier("Window", (int32)0);
+
+	BMessage reply;
+	status_t result = deskbar.SendMessage(&request, &reply, 300000, 300000);
+	if (result == B_OK)
+		result = reply.FindRect("result", frame);
+
+	if (result == B_OK) {
+		sLastDeskbarFrame = *frame;
+		sHaveDeskbarFrame = true;
+	} else if (result == B_TIMED_OUT || result == B_WOULD_BLOCK) {
+		sDeskbarFrameSlowUntil = system_time() + 3000000;
+		if (sHaveDeskbarFrame) {
+			*frame = sLastDeskbarFrame;
+			return B_OK;
+		}
+	}
+
+	return result;
+}
+
+
 status_t
 BPoseView::GetDeskbarFrame(BRect* frame)
 {
@@ -3937,7 +3983,7 @@ BPoseView::GetDeskbarFrame(BRect* frame)
 	bigtime_t now = system_time();
 	if (fLastDeskbarFrameCheckTime + 500000 < now) {
 		// it's time to check the Deskbar frame again
-		result = get_deskbar_frame(&fDeskbarFrame);
+		result = TimedDeskbarFrame(&fDeskbarFrame);
 		fLastDeskbarFrameCheckTime = now;
 	}
 	*frame = fDeskbarFrame;

@@ -2,6 +2,11 @@
 
 The newest version is also in [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
+## 1.0.104
+
+**The desktop no longer stands still for minutes at start-up** (64-bit and 32-bit)
+- **A fresh desktop with icons to place could stand still for a minute or two, and the Deskbar with it.** Tracker asked the Deskbar for its frame once for every icon it placed and waited for the answer without limit, while the Deskbar was waiting (up to two seconds) for Tracker's answer about the picture behind its wallpaper panel. Each icon cost one of those time-outs. Tracker now asks with a time limit of a third of a second, and after a miss uses the last frame it knew for a few seconds instead of asking again.
+
 ## 1.0.103
 
 **Restart keeps the replicants on your desktop** (64-bit and 32-bit)
