@@ -138,40 +138,73 @@ HeaderPanelIsDark()
 
 
 #ifdef __VOS__
-// Vitruvian's header has no picture: its stock Deskbar writes "VitruvianOS" there, the "V" red and the "OS" blue. That is the
-// system's logo here, drawn as the stock Deskbar draws it (at 100%), where the header's settings put it.
+// Vitruvian's header has no picture: its stock Deskbar writes "VitruvianOS" there, the "V" red and the "OS" blue. This is the
+// system's logo here, drawn on two lines: "V\OS", the "V" red and the "OS" blue, and "Unofficial" under it in small letters, as
+// this is an unofficial build of V\OS (Stateless). Kept where the header's settings put it, and shrunk to fit its height and width.
 inline void
 DrawVitruvianWordmark(BView* view, BRect frame, int32 percent, int32 align, int32 valign, rgb_color middle)
 {
 	view->PushState();
-	BFont font(be_bold_font);
-	font.SetSize(floorf(min_c(be_bold_font->Size() * percent / 100.0f, frame.Height() * (percent > 100 ? 0.8f : 0.62f))));
-	const float wanted = font.StringWidth("VitruvianOS"), room = frame.Width() - 8;
-	if (wanted > room && wanted > 0)
-		font.SetSize(floorf(font.Size() * room / wanted));
-	view->SetFont(&font);
-	font_height height;
-	font.GetHeight(&height);
-	const float width = font.StringWidth("VitruvianOS");
-	float x = frame.left + rintf((frame.Width() - width) / 2);
-	if (align == kHeaderAlignLeft)
-		x = frame.left + 6;
-	else if (align == kHeaderAlignRight)
-		x = frame.right - 6 - width;
-	float y = frame.top + rintf((frame.Height() + height.ascent - height.descent) / 2);
+	BFont big(be_bold_font), small(be_plain_font);
+	float bigSize = floorf(min_c(be_bold_font->Size() * percent / 100.0f, frame.Height() * (percent > 100 ? 0.8f : 0.62f)));
+	big.SetSize(bigSize);
+	float smallSize = max_c(floorf(bigSize * 0.55f), 6.0f);
+	small.SetSize(smallSize);
+	font_height bigHeight, smallHeight;
+	big.GetHeight(&bigHeight);
+	small.GetHeight(&smallHeight);
+	// both lines have to fit: first the height, then the width
+	const float room = frame.Width() - 8;
+	float lines = bigHeight.ascent + bigHeight.descent + smallHeight.ascent + smallHeight.descent;
+	if (lines > frame.Height() - 2 && lines > 0) {
+		const float scale = (frame.Height() - 2) / lines;
+		big.SetSize(bigSize = max_c(floorf(bigSize * scale), 6.0f));
+		small.SetSize(smallSize = max_c(floorf(smallSize * scale), 5.0f));
+		big.GetHeight(&bigHeight);
+		small.GetHeight(&smallHeight);
+		lines = bigHeight.ascent + bigHeight.descent + smallHeight.ascent + smallHeight.descent;
+	}
+	const float bigWanted = big.StringWidth("V\\OS");
+	if (bigWanted > room && bigWanted > 0) {
+		big.SetSize(floorf(big.Size() * room / bigWanted));
+		big.GetHeight(&bigHeight);
+	}
+	const float smallWanted = small.StringWidth("Unofficial");
+	if (smallWanted > room && smallWanted > 0) {
+		small.SetSize(floorf(small.Size() * room / smallWanted));
+		small.GetHeight(&smallHeight);
+	}
+	lines = bigHeight.ascent + bigHeight.descent + smallHeight.ascent + smallHeight.descent;
+	const float bigWidth = big.StringWidth("V\\OS"), smallWidth = small.StringWidth("Unofficial");
+	// the block of the two lines goes where the header's alignment puts it
+	float top = frame.top + rintf((frame.Height() - lines) / 2);
 	if (valign == kHeaderAlignTop)
-		y = frame.top + 2 + ceilf(height.ascent);
+		top = frame.top + 2;
 	else if (valign == kHeaderAlignBottom)
-		y = frame.bottom - 2 - ceilf(height.descent);
+		top = frame.bottom - 2 - lines;
+	const float blockWidth = max_c(bigWidth, smallWidth);
+	float left = frame.left + rintf((frame.Width() - blockWidth) / 2);
+	if (align == kHeaderAlignLeft)
+		left = frame.left + 6;
+	else if (align == kHeaderAlignRight)
+		left = frame.right - 6 - blockWidth;
+	// each line is centred on the block
+	float x = left + rintf((blockWidth - bigWidth) / 2);
+	float y = top + ceilf(bigHeight.ascent);
 	view->SetDrawingMode(B_OP_OVER);
+	view->SetFont(&big);
 	view->SetHighColor(210, 0, 0);
 	view->DrawString("V", BPoint(x, y));
-	x += font.StringWidth("V");
+	x += big.StringWidth("V");
 	view->SetHighColor(middle);
-	view->DrawString("itruvian", BPoint(x, y));
-	x += font.StringWidth("itruvian");
+	view->DrawString("\\", BPoint(x, y));
+	x += big.StringWidth("\\");
 	view->SetHighColor(0, 80, 200);
 	view->DrawString("OS", BPoint(x, y));
+	view->SetFont(&small);
+	view->SetHighColor(middle);
+	view->DrawString("Unofficial", BPoint(left + rintf((blockWidth - smallWidth) / 2),
+		y + ceilf(bigHeight.descent) + ceilf(smallHeight.ascent)));
 	view->PopState();
 }
 #endif
