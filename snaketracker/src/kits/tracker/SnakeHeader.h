@@ -25,6 +25,7 @@
 #include <View.h>
 
 #include <math.h>
+#include <unistd.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -138,11 +139,60 @@ HeaderPanelIsDark()
 
 
 #ifdef __VOS__
-// Vitruvian's header has no picture: its stock Deskbar writes "VitruvianOS" there, the "V" red and the "OS" blue. This is the
-// system's logo here, drawn on two lines: "V\OS", the "V" red and the "OS" blue, and "Unofficial" under it in small letters, as
-// this is an unofficial build of V\OS (Stateless). Kept where the header's settings put it, and shrunk to fit its height and width.
+// Vitruvian's header has no picture: its stock Deskbar writes "VitruvianOS" there, the "V" red and the "OS" blue. That is the
+// system's logo here, drawn as the stock Deskbar draws it (at 100%), where the header's settings put it.
 inline void
-DrawVitruvianWordmark(BView* view, BRect frame, int32 percent, int32 align, int32 valign, rgb_color middle)
+DrawStockVitruvianWordmark(BView* view, BRect frame, int32 percent, int32 align, int32 valign, rgb_color middle)
+{
+	view->PushState();
+	BFont font(be_bold_font);
+	font.SetSize(floorf(min_c(be_bold_font->Size() * percent / 100.0f, frame.Height() * (percent > 100 ? 0.8f : 0.62f))));
+	const float wanted = font.StringWidth("VitruvianOS"), room = frame.Width() - 8;
+	if (wanted > room && wanted > 0)
+		font.SetSize(floorf(font.Size() * room / wanted));
+	view->SetFont(&font);
+	font_height height;
+	font.GetHeight(&height);
+	const float width = font.StringWidth("VitruvianOS");
+	float x = frame.left + rintf((frame.Width() - width) / 2);
+	if (align == kHeaderAlignLeft)
+		x = frame.left + 6;
+	else if (align == kHeaderAlignRight)
+		x = frame.right - 6 - width;
+	float y = frame.top + rintf((frame.Height() + height.ascent - height.descent) / 2);
+	if (valign == kHeaderAlignTop)
+		y = frame.top + 2 + ceilf(height.ascent);
+	else if (valign == kHeaderAlignBottom)
+		y = frame.bottom - 2 - ceilf(height.descent);
+	view->SetDrawingMode(B_OP_OVER);
+	view->SetHighColor(210, 0, 0);
+	view->DrawString("V", BPoint(x, y));
+	x += font.StringWidth("V");
+	view->SetHighColor(middle);
+	view->DrawString("itruvian", BPoint(x, y));
+	x += font.StringWidth("itruvian");
+	view->SetHighColor(0, 80, 200);
+	view->DrawString("OS", BPoint(x, y));
+	view->PopState();
+}
+
+// Stateless V\OS is an unofficial build of V\OS, and its image says so (the installer asks the same question: the script that
+// installs it is there). Only there the wordmark is drawn on two lines, "V\OS" and "Unofficial" under it in small letters; on
+// the regular V\OS it stays as the stock Deskbar writes it.
+inline bool
+IsStatelessVOS()
+{
+	static int32 known = -1;
+	if (known < 0)
+		known = (access("/usr/libexec/vos-stateless-install", X_OK) == 0 || access("/usr/bin/vos-stateless-install", X_OK) == 0) ? 1 : 0;
+	return known == 1;
+}
+
+
+// The two-line wordmark: "V\OS", the "V" red and the "OS" blue, and "Unofficial" under it. Kept where the header's settings put
+// it, and shrunk to fit its height and width.
+inline void
+DrawStatelessWordmark(BView* view, BRect frame, int32 percent, int32 align, int32 valign, rgb_color middle)
 {
 	view->PushState();
 	BFont big(be_bold_font), small(be_plain_font);
@@ -206,6 +256,16 @@ DrawVitruvianWordmark(BView* view, BRect frame, int32 percent, int32 align, int3
 	view->DrawString("Unofficial", BPoint(left + rintf((blockWidth - smallWidth) / 2),
 		y + ceilf(bigHeight.descent) + ceilf(smallHeight.ascent)));
 	view->PopState();
+}
+
+
+inline void
+DrawVitruvianWordmark(BView* view, BRect frame, int32 percent, int32 align, int32 valign, rgb_color middle)
+{
+	if (IsStatelessVOS())
+		DrawStatelessWordmark(view, frame, percent, align, valign, middle);
+	else
+		DrawStockVitruvianWordmark(view, frame, percent, align, valign, middle);
 }
 #endif
 
