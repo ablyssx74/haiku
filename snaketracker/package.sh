@@ -33,7 +33,7 @@ install -m 644 switch/snaketracker-attrs.service "$root/usr/lib/systemd/system/s
 # (the resources added to a binary are also kept in its attributes on Vitruvian: the file itself carries them)
 cat > "$root/DEBIAN/control" <<END
 Package: snaketracker
-Version: $ver-34
+Version: $ver-35
 Architecture: $arch
 Depends: vos (>= 0.7.0+git250), vos (<< 0.8~), libcurl4t64, pkexec
 Maintainer: ablyssx74
@@ -76,4 +76,4 @@ exit 0
 END
 chmod 755 "$root/DEBIAN/preinst" "$root/DEBIAN/postrm" "$root/DEBIAN/postinst" "$root/DEBIAN/prerm"
 chmod -R u=rwX,go=rX "$root"
-dpkg-deb --root-owner-group --build "$root" "snaketracker_${ver}-34_${arch}.deb"
+dpkg-deb --root-owner-group --build "$root" "snaketracker_${ver}-35_${arch}.deb"

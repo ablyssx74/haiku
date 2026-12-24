@@ -36,6 +36,23 @@ static const int kRadius = 7;
 // RenkuOS) the corners are pictures of the screen behind. RenkuOS has is_composited_desktop and a flag of its own, and is left
 // alone.
 static const uint32 kCompositeWindowFlag = 0x01000000;
+// V\OS with the vos-compositor package: the same cut-away corners, through its see-through window (the flag hDesktop uses)
+static const uint32 kVosSeeThroughFlag = 0x80000000;
+static uint32 sCompositeFlag = kCompositeWindowFlag;
+
+
+static bool
+VosComposited()
+{
+	void* shim = dlopen("/usr/lib/vos-composite/vos_composite_shim.so", RTLD_NOW | RTLD_LOCAL);
+	if (shim == NULL)
+		return false;
+	typedef bool (*CompositedFunction)();
+	CompositedFunction query = (CompositedFunction)dlsym(shim, "is_composited_desktop");
+	const bool composited = query != NULL && query();
+	dlclose(shim);
+	return composited;
+}
 
 bool
 SnakeCorners::WindowIsComposited()
@@ -48,6 +65,10 @@ SnakeCorners::WindowIsComposited()
 			EnabledFunction enabled = (EnabledFunction)dlsym(RTLD_DEFAULT, "_ZN8BPrivate22is_compositing_enabledEv");
 			if (enabled != NULL && enabled())
 				sAnswer = 1;
+			else if (VosComposited()) {
+				sCompositeFlag = kVosSeeThroughFlag;
+				sAnswer = 1;
+			}
 		}
 	}
 	return sAnswer == 1;
@@ -57,7 +78,7 @@ SnakeCorners::WindowIsComposited()
 uint32
 SnakeCorners::CompositeWindowFlag()
 {
-	return WindowIsComposited() ? kCompositeWindowFlag : 0;
+	return WindowIsComposited() ? sCompositeFlag : 0;
 }
 
 

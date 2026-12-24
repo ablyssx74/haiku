@@ -340,15 +340,46 @@ static bool AllAppsLook();
 static const uint32 kSeeThroughFlag = 0x80000000;
 
 
+typedef bool (*CompositedFunction)();
+
+
+static CompositedFunction
+FindCompositorQuery()
+{
+	// RenkuOS has is_composited_desktop() in its libbe: it is looked up by name, Haiku's doesn't have it.
+	CompositedFunction query = (CompositedFunction)dlsym(RTLD_DEFAULT, "is_composited_desktop");
+	if (query != NULL)
+		return query;
+	// V\OS: the vos-compositor package's library says whether the app_server that is running composites; it is kept only
+	// when it does, so that with the stock app_server everything is as without the package.
+	void* shim = dlopen("/usr/lib/vos-composite/vos_composite_shim.so", RTLD_NOW | RTLD_LOCAL);
+	if (shim == NULL)
+		return NULL;
+	query = (CompositedFunction)dlsym(shim, "is_composited_desktop");
+	if (query != NULL && query())
+		return query;
+	dlclose(shim);
+	return NULL;
+}
+
+
+// NULL when the desktop has no compositor to ask.
+static CompositedFunction
+CompositorQuery()
+{
+	static const CompositedFunction query = FindCompositorQuery();
+	return query;
+}
+
+
 // A composited desktop (RenkuOS, with its compositor on): the corners of a menu can be really see-through, so no picture
 // of the screen behind it is needed. Asked again and again, since the compositor can be switched on and off.
 static bool
 SeeThroughDesktop()
 {
-	// RenkuOS's is_composited_desktop() is looked up by name: Haiku's libbe doesn't have it. It asks the server, and this is
-	// asked for every row that is drawn, so an answer is kept for a moment.
-	typedef bool (*CompositedFunction)();
-	static CompositedFunction function = (CompositedFunction)dlsym(RTLD_DEFAULT, "is_composited_desktop");
+	// is_composited_desktop() asks the server, and this is asked for every row that is drawn, so an answer is kept for a
+	// moment.
+	const CompositedFunction function = CompositorQuery();
 	static bool composited = false;
 	static bigtime_t asked = 0;
 	if (function == NULL)
@@ -1726,7 +1757,7 @@ SeeThroughWindow(BWindow* window)
 {
 	// (the system is asked first: on Haiku the flag's bit means nothing of this)
 	return window != NULL && window->Look() == B_NO_BORDER_WINDOW_LOOK && (window->Flags() & kSeeThroughFlag) != 0
-		&& dlsym(RTLD_DEFAULT, "is_composited_desktop") != NULL;
+		&& CompositorQuery() != NULL;
 }
 
 
@@ -1769,7 +1800,7 @@ static bool
 BorderlessMenuWindow(BWindow* window)
 {
 	return window != NULL && window->Feel() == kMenuFeel && window->Look() == B_NO_BORDER_WINDOW_LOOK
-		&& dlsym(RTLD_DEFAULT, "is_composited_desktop") == NULL;
+		&& CompositorQuery() == NULL;
 }
 
 
@@ -1780,7 +1811,7 @@ MakeBorderless(BWindow* window)
 	if (BorderlessMenuWindow(window))
 		return true;
 	if (window == NULL || window->Feel() != kMenuFeel || window->Look() != B_BORDERED_WINDOW_LOOK
-		|| dlsym(RTLD_DEFAULT, "is_composited_desktop") != NULL)
+		|| CompositorQuery() != NULL)
 		return false;
 	SetMenuLook(window, B_NO_BORDER_WINDOW_LOOK);
 	return true;
