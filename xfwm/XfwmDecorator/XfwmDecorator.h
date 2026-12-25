@@ -27,6 +27,8 @@ public:
 								XfwmDecorAddOn(image_id id, const char* name);
 
 	virtual status_t			InitCheck() const;
+	virtual void				AllocateDesktopListeners(Desktop* desktop,
+									DesktopListenerList& listeners);
 
 protected:
 	virtual Decorator*			_AllocateDecorator(DesktopSettings& settings, BRect rect, Desktop* desktop);

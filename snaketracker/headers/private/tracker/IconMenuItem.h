@@ -97,6 +97,7 @@ class ModelMenuItem : public SnakeMenuItem {
 		virtual	void GetContentSize(float* width, float* height);
 
 		const Model* TargetModel() const;
+		Model* TargetModel();
 
 	protected:
 		virtual status_t Invoke(BMessage* = NULL);
@@ -123,6 +124,13 @@ inline const Model*
 ModelMenuItem::TargetModel() const
 {
 	 return &fModel;
+}
+
+
+inline Model*
+ModelMenuItem::TargetModel()
+{
+	return &fModel;
 }
 
 

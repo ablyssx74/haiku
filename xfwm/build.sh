@@ -4,7 +4,7 @@
 # Vitruvian's source headers).
 set -e
 cd "$(dirname "$0")"
-src=vos
+src=${VOS_SRC:-vos}
 mkdir -p out
 inc=""
 for d in headers headers/build headers/build/config_headers headers/config headers/private headers/private/shared \
@@ -26,6 +26,7 @@ done
 g++ -shared -Wl,-soname=Xfwm-decorator -o out/Xfwm-base out/XfwmDecorator.o out/XfwmTheme.o -lbe
 # what app_server must supply when it loads the add-on: everything named here has to be one of its symbols
 nm -D --undefined-only out/Xfwm-base | awk '{print $NF}' | sort > out/undefined
-(for l in /system/servers/app_server $(ldd /system/servers/app_server | awk '/=>/{print $3}'); do
+srv=${APP_SERVER:-/system/servers/app_server}
+(for l in $srv $(ldd $srv | awk '/=>/{print $3}'); do
 	nm -D --defined-only $l | awk '{print $NF}'; done) | sort -u > out/defined
 echo "symbols app_server does not supply:"; comm -23 out/undefined out/defined | grep -v '^__gmon\|^_ITM\|^__cxa_finalize\|@GLIBC' || true

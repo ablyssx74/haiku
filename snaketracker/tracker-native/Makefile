@@ -12,7 +12,8 @@ SCSRCS := BitFieldTesters CommandActuators CommandExecutor KeyCommandMap KeyInfo
 OBJS := $(addprefix $(OUT)/kit/,$(addsuffix .o,$(SRCS))) $(addprefix $(OUT)/sc/,$(addsuffix .o,$(SCSRCS))) $(OUT)/InputServerFilter.o
 
 # Vitruvian's compile flags (vos.pc), with this tree's private headers (Vitruvian's) ahead of the system's
-VOS := $(shell PKG_CONFIG_PATH=$$(dirname $$(find /usr/lib /usr/share -name vos.pc | head -1)) pkg-config --cflags vos)
+# (without the system's private headers, which newer V\OS adds: this tree has its own copies)
+VOS := $(shell PKG_CONFIG_PATH=$$(dirname $$(find /usr/lib /usr/share -name vos.pc | head -1)) pkg-config --cflags vos | tr ' ' '\n' | grep -v /private)
 PRIVATE := $(patsubst %,-idirafter %,$(TOP)/headers/private $(wildcard $(TOP)/headers/private/*))
 SNAKE_BUILD := $(shell cat snaketracker_server.cpp $(KIT)/SnakeWallpaper.h | cksum | cut -d' ' -f1)
 SNAKE_BUILD_ID := $(shell sed -n 's/.*\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' VERSION | head -1)-$(SNAKE_BUILD)

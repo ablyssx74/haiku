@@ -3,7 +3,7 @@
 # /system/add-ons/decorators (chosen in Appearance, or with `setdecor`), the pictures in /system/data/xfwm4-themes.
 set -e
 cd "$(dirname "$0")"
-ver=1.0.22
+ver=1.0.22-3
 vos=$(dpkg-query -W -f='${Version}' vos)
 arch=$(dpkg --print-architecture)
 root=$(mktemp -d)
@@ -27,7 +27,7 @@ cat > "$root/DEBIAN/control" <<END
 Package: xfwm-themes-vitruvian
 Version: $ver
 Architecture: $arch
-Depends: vos (= $vos)
+Depends: vos (>= 0.7.0), vos-abi-2
 Maintainer: ablyssx74
 Section: x11
 Priority: optional

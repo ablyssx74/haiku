@@ -240,14 +240,20 @@ XfwmDecorAddOn::XfwmDecorAddOn(image_id id, const char* name)
 	if (themeName.IFindFirst("xfwm-") == 0)
 		themeName.Remove(0, 5);
 	fTheme.Load(themeName.String());
+}
 
+
+// app_server asks each Desktop's decorator for that desktop's listeners
+void
+XfwmDecorAddOn::AllocateDesktopListeners(Desktop* desktop,
+	DesktopListenerList& listeners)
+{
 	// The hover listener reads app_server's Window and ServerWindow objects through the inline functions of the headers
 	// this add-on was built with. An app_server with its own compositor (Looncraz's, which has
 	// BPrivate::is_compositing_enabled() in libbe) lays those objects out differently, and the listener crashed it
 	// when a window moved. There the buttons do not light up under the pointer, but nothing crashes.
 	if (dlsym(RTLD_DEFAULT, "_ZN8BPrivate22is_compositing_enabledEv") == NULL)
-		fDesktopListeners.AddItem(new(std::nothrow) XfwmHoverListener());
-
+		listeners.AddItem(new(std::nothrow) XfwmHoverListener());
 }
 
 
