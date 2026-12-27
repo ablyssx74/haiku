@@ -3,7 +3,7 @@
 # /system/add-ons/decorators (chosen in Appearance, or with `setdecor`), the pictures in /system/data/xfwm4-themes.
 set -e
 cd "$(dirname "$0")"
-ver=1.0.22-3
+ver=1.0.22-4
 vos=$(dpkg-query -W -f='${Version}' vos)
 arch=$(dpkg --print-architecture)
 root=$(mktemp -d)

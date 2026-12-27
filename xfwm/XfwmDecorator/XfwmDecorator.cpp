@@ -7,8 +7,11 @@
 
 #include <WindowPrivate.h>
 
+#include <Autolock.h>
+
 #include <Entry.h>
 #include <FindDirectory.h>
+#include <Locker.h>
 #include <Path.h>
 #include <Region.h>
 
@@ -311,11 +314,16 @@ XfwmDecorator::GetSettings(BMessage* settings) const
 
 // a dark desktop gets dark borders: the theme's symbolic colours come from the desktop's, and the pictures are
 // loaded again when those changed
+static BLocker sPaletteLock("xfwm palette");
+
+
 static void
 UpdatePalette(XfwmTheme* theme, DesktopSettings& settings)
 {
 	rgb_color panel = settings.UIColor(B_PANEL_BACKGROUND_COLOR);
 	bool dark = (panel.red * 299 + panel.green * 587 + panel.blue * 114) / 1000 < 128;
+	// (windows of several programs can be made at once: only one of them loads the shared pictures, the others wait)
+	BAutolock locker(sPaletteLock);
 	if (XfwmTheme::SetDarkPalette(dark, settings.UIColor(B_WINDOW_TAB_COLOR),
 			settings.UIColor(B_WINDOW_INACTIVE_TAB_COLOR), panel)) {
 		theme->Reload();
