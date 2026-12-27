@@ -32,6 +32,7 @@
 
 #include <BufferAllocator.h>
 #include <PortFds.h>
+#include <NexusNamespace.h>
 
 #include "BitmapManager.h"
 #include "Desktop.h"
@@ -779,11 +780,6 @@ ViewSwapChain::ViewSwapChain(ServerApp* app, ServerWindow* window, View* view)
 	fSerial(0),
 	fPeriod(0),
 	fPeriodAt(0),
-	fLead(6000),
-	fLatency(0),
-	fWakeAt(0),
-	fDeadline(0),
-	fFlushShown(false),
 	fCounted(false),
 	fUsage(0),
 	fRequestedCount(0),
@@ -799,6 +795,11 @@ ViewSwapChain::ViewSwapChain(ServerApp* app, ServerWindow* window, View* view)
 	fReadTime(0),
 	fGpuTime(0),
 	fDeferSince(0),
+	fLead(6000),
+	fLatency(0),
+	fWakeAt(0),
+	fDeadline(0),
+	fFlushShown(false),
 	fCopies(0),
 	fPump(-1),
 	fPumpWake(false),
@@ -1080,6 +1081,7 @@ ViewSwapChain::Allocate(int32 width, int32 height, int32 count, bool resize)
 		if (generation->stateArea < 0)
 			status = generation->stateArea;
 		else {
+			_kern_area_set_visible(generation->stateArea, 1);
 			generation->state = (swap_chain_state*)address;
 			memset(generation->state, 0, sizeof(swap_chain_state));
 		}

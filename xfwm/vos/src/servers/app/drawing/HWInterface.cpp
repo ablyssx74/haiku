@@ -210,18 +210,6 @@ HWInterface::SetCursorVisible(bool visible)
 }
 
 
-bool
-HWInterface::IsCursorVisible()
-{
-	bool visible = true;
-	if (fFloatingOverlaysLock.Lock()) {
-		visible = fCursorVisible;
-		fFloatingOverlaysLock.Unlock();
-	}
-	return visible;
-}
-
-
 void
 HWInterface::ObscureCursor()
 {
@@ -1393,7 +1381,7 @@ HWInterface::_AdoptDragBitmap()
 				uint32 height = bitmapFrame.IntegerHeight() + 1;
 
 				for (uint32 y = 0; y < height; y++) {
-					memcpy(dst, src, srcBPR);
+					memcpy(dst, src, min_c(srcBPR, width * 4));
 					dst += dstBPR;
 					src += srcBPR;
 				}

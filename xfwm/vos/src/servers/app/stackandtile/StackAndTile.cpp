@@ -401,6 +401,8 @@ StackAndTile::WindowWorkspacesChanged(Window* window, uint32 workspaces)
 		if (area->WindowList().HasItem(satWindow))
 			continue;
 		SATWindow* topWindow = area->TopWindow();
+		if (topWindow == NULL || topWindow->GetWindow() == NULL)
+			continue;
 		desktop->SetWindowWorkspaces(topWindow->GetWindow(), workspaces);
 	}
 }
@@ -544,7 +546,7 @@ StackAndTile::GetSATWindow(Window* window)
 
 
 SATWindow*
-StackAndTile::FindSATWindow(uint64 id)
+StackAndTile::FindSATWindow(uint64 id) const
 {
 	for (SATWindowMap::const_iterator it = fSATWindowMap.begin();
 		it != fSATWindowMap.end(); it++) {

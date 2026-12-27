@@ -49,8 +49,13 @@ typedef pid_t thread_id;
 typedef int32 vref_id;
 typedef uint64 vref_key;
 
-#if defined(__cplusplus)
+#if defined(__cplusplus) && __cplusplus >= 201103L
   #define TYPE_ASSERT(expr, msg) static_assert((expr), msg)
+#elif defined(__cplusplus)
+  #define TYPE_ASSERT_JOIN_(a, b) TYPE_ASSERT_JOIN2_(a, b)
+  #define TYPE_ASSERT_JOIN2_(a, b) a##b
+  #define TYPE_ASSERT(expr, msg) \
+	typedef char TYPE_ASSERT_JOIN_(type_assert_, __LINE__)[(expr) ? 1 : -1]
 #else
   #define TYPE_ASSERT(expr, msg) _Static_assert((expr), msg)
 #endif
@@ -105,8 +110,25 @@ typedef struct area_info {
 extern area_id		create_area(const char *name, void **startAddress,
 						uint32 addressSpec, size_t size, uint32 lock,
 						uint32 protection);
+/* Creates an area backed by an already existing file descriptor (for
+   example a dma-buf exported by a buffer object) instead of allocating
+   fresh shared memory. The descriptor stays owned by the caller; the
+   area holds its own reference. The size is rounded up to a page
+   multiple; a size of 0 creates a descriptor-only carrier area with no
+   mapping, used to hand non-mmapable descriptors (sync_file fences)
+   across teams. */
+extern area_id		create_area_from_fd(const char *name,
+						void **startAddress, uint32 addressSpec,
+						size_t size, uint32 lock, uint32 protection,
+						int fd);
 extern area_id		clone_area(const char *name, void **destAddress,
 						uint32 addressSpec, uint32 protection, area_id source);
+/* Like clone_area(), but also returns a duplicate of the area's backing
+   descriptor, so callers that need the raw fd (dma-buf PRIME import,
+   sync_file wait) get it without giving up the shared mapping. */
+extern area_id		clone_area_with_fd(const char *name, void **destAddress,
+						uint32 addressSpec, uint32 protection,
+						area_id source, int* _backingFd);
 extern area_id		find_area(const char *name);
 extern area_id		area_for(void *address);
 extern status_t		delete_area(area_id id);
@@ -405,7 +427,7 @@ extern status_t		convert_to_pthread(thread_id thread, pthread_t *_thread);
 /* Time */
 
 extern uint64_t real_time_clock(void);
-extern void			set_real_time_clock(uint64_t secsSinceJan1st1970);
+extern status_t		set_real_time_clock(uint64_t secsSinceJan1st1970);
 extern bigtime_t	real_time_clock_usecs(void);
 extern bigtime_t	system_time(void);
 						/* time since booting in microseconds */

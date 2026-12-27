@@ -53,6 +53,8 @@
 #include <PortLink.h>
 #include <ShapePrivate.h>
 #include <ServerProtocolStructs.h>
+#include <NexusNamespace.h>
+#include <DataIO.h>
 #include <StackOrHeapArray.h>
 #include <ViewPrivate.h>
 #include <WindowInfo.h>
@@ -85,6 +87,10 @@
 
 
 using std::nothrow;
+
+
+static const int32 kMaxClientArrayCount = 1 << 20;
+static const int32 kMaxClientStringLength = 1 << 20;
 
 
 //#define TRACE_SERVER_WINDOW
@@ -282,6 +288,7 @@ ServerWindow::Init(BRect frame, window_look look, window_feel feel,
 	fMessagePort = create_port(100, fTitle);
 	if (fMessagePort < B_OK)
 		return fMessagePort;
+	_kern_port_set_visible(fMessagePort, 1);
 
 	fLink.SetSenderPort(fClientReplyPort);
 	fLink.SetReceiverPort(fMessagePort);
@@ -465,7 +472,7 @@ ServerWindow::NotifyZoom()
 
 
 void
-ServerWindow::GetInfo(window_info& info)
+ServerWindow::GetInfo(window_info& info) const
 {
 	info.team = PresentedTeam();
 	info.server_token = ServerToken();
@@ -992,11 +999,13 @@ ServerWindow::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				Title()));
 
 			int32 size;
-			if (fWindow.IsSet() && link.Read<int32>(&size) == B_OK) {
-				char buffer[size];
-				if (link.Read(buffer, size) == B_OK) {
+			if (fWindow.IsSet() && link.Read<int32>(&size) == B_OK
+				&& size > 0 && size <= 64 * 1024) {
+				BStackOrHeapArray<char, 1024> buffer(size);
+				if (buffer.IsValid() && link.Read(buffer, size) == B_OK) {
 					BMessage settings;
-					if (settings.Unflatten(buffer) == B_OK)
+					BMemoryIO stream(buffer, size);
+					if (settings.Unflatten(&stream) == B_OK)
 						fDesktop->SetWindowDecoratorSettings(
 							fWindow.Get(), settings);
 				}
@@ -2283,18 +2292,25 @@ fDesktop->LockSingleWindow();
 			shape_data shape;
 			link.Read<int32>(&shape.opCount);
 			link.Read<int32>(&shape.ptCount);
+			if (shape.opCount <= 0 || shape.opCount > kMaxClientArrayCount
+				|| shape.ptCount <= 0 || shape.ptCount > kMaxClientArrayCount) {
+				break;
+			}
 			shape.opSize = shape.opCount * sizeof(uint32);
 			shape.ptSize = shape.ptCount * sizeof(BPoint);
-			shape.opList = new(nothrow) uint32[shape.opCount];
-			shape.ptList = new(nothrow) BPoint[shape.ptCount];
+			ArrayDeleter<uint32> opListDeleter(
+				new(nothrow) uint32[shape.opCount]);
+			ArrayDeleter<BPoint> ptListDeleter(
+				new(nothrow) BPoint[shape.ptCount]);
+			shape.opList = opListDeleter.Get();
+			shape.ptList = ptListDeleter.Get();
+			if (shape.opList == NULL || shape.ptList == NULL)
+				break;
 			if (link.Read(shape.opList, shape.opSize) >= B_OK
 				&& link.Read(shape.ptList, shape.ptSize) >= B_OK) {
 				fCurrentView->ClipToShape(&shape, inverse);
 				_UpdateDrawState(fCurrentView);
 			}
-
-			delete[] shape.opList;
-			delete[] shape.ptList;
 			break;
 		}
 
@@ -2382,10 +2398,11 @@ fDesktop->LockSingleWindow();
 			link.Read<BPoint>(&offset);
 			link.Read<int32>(&bufferSize);
 
-			if (bufferSize > 0) {
+			if (bufferSize > 0 && bufferSize <= 1024 * 1024) {
 				char* buffer = new (nothrow) char[bufferSize];
 				BMessage dragMessage;
-				if (link.Read(buffer, bufferSize) == B_OK) {
+				if (buffer != NULL
+					&& link.Read(buffer, bufferSize) == B_OK) {
 					// Adopt any vref caps attached by the client.
 					port_cap_out* caps = NULL;
 					size_t capCount = 0;
@@ -2452,10 +2469,11 @@ fDesktop->LockSingleWindow();
 			link.Read<BPoint>(&offset);
 			link.Read<int32>(&bufferSize);
 
-			if (bufferSize > 0) {
+			if (bufferSize > 0 && bufferSize <= 1024 * 1024) {
 				char* buffer = new (nothrow) char[bufferSize];
 				BMessage dragMessage;
-				if (link.Read(buffer, bufferSize) == B_OK) {
+				if (buffer != NULL
+					&& link.Read(buffer, bufferSize) == B_OK) {
 					port_cap_out* caps = NULL;
 					size_t capCount = 0;
 					link.TakeVRefCaps(&caps, &capCount);
@@ -3238,7 +3256,13 @@ ServerWindow::_DispatchViewDrawingMessage(int32 code,
 
 			const SimpleTransform transform =
 				fCurrentView->PenToScreenTransform();
-			BPoint* pointList = new(nothrow) BPoint[pointCount];
+			if (pointCount <= 0 || pointCount > kMaxClientArrayCount)
+				break;
+			ArrayDeleter<BPoint> pointListDeleter(
+				new(nothrow) BPoint[pointCount]);
+			BPoint* pointList = pointListDeleter.Get();
+			if (pointList == NULL)
+				break;
 			if (link.Read(pointList, pointCount * sizeof(BPoint)) >= B_OK) {
 				for (int32 i = 0; i < pointCount; i++)
 					transform.Apply(&pointList[i]);
@@ -3247,7 +3271,6 @@ ServerWindow::_DispatchViewDrawingMessage(int32 code,
 				drawingEngine->DrawPolygon(pointList, pointCount, polyFrame,
 					code == AS_FILL_POLYGON, isClosed && pointCount > 2);
 			}
-			delete[] pointList;
 			break;
 		}
 		case AS_STROKE_POLYGON_GRADIENT:
@@ -3266,10 +3289,17 @@ ServerWindow::_DispatchViewDrawingMessage(int32 code,
 
 			const SimpleTransform transform =
 				fCurrentView->PenToScreenTransform();
-			BPoint* pointList = new(nothrow) BPoint[pointCount];
-			BGradient* gradient;
+			if (pointCount <= 0 || pointCount > kMaxClientArrayCount)
+				break;
+			ArrayDeleter<BPoint> pointListDeleter(
+				new(nothrow) BPoint[pointCount]);
+			BPoint* pointList = pointListDeleter.Get();
+			if (pointList == NULL)
+				break;
+			BGradient* gradient = NULL;
 			if (link.Read(pointList, pointCount * sizeof(BPoint)) == B_OK
 				&& link.ReadGradient(&gradient) == B_OK) {
+				ObjectDeleter<BGradient> gradientDeleter(gradient);
 				for (int32 i = 0; i < pointCount; i++)
 					transform.Apply(&pointList[i]);
 				transform.Apply(&polyFrame);
@@ -3278,9 +3308,7 @@ ServerWindow::_DispatchViewDrawingMessage(int32 code,
 				drawingEngine->DrawPolygon(pointList, pointCount,
 					polyFrame, code == AS_FILL_POLYGON_GRADIENT, isClosed && pointCount > 2,
 					*gradient);
-				delete gradient;
 			}
-			delete[] pointList;
 			break;
 		}
 		case AS_STROKE_SHAPE:
@@ -3297,8 +3325,16 @@ ServerWindow::_DispatchViewDrawingMessage(int32 code,
 			link.Read<int32>(&opCount);
 			link.Read<int32>(&ptCount);
 
-			uint32* opList = new(nothrow) uint32[opCount];
-			BPoint* ptList = new(nothrow) BPoint[ptCount];
+			if (opCount <= 0 || opCount > kMaxClientArrayCount
+				|| ptCount <= 0 || ptCount > kMaxClientArrayCount) {
+				break;
+			}
+			ArrayDeleter<uint32> opListDeleter(new(nothrow) uint32[opCount]);
+			ArrayDeleter<BPoint> ptListDeleter(new(nothrow) BPoint[ptCount]);
+			uint32* opList = opListDeleter.Get();
+			BPoint* ptList = ptListDeleter.Get();
+			if (opList == NULL || ptList == NULL)
+				break;
 			if (link.Read(opList, opCount * sizeof(uint32)) >= B_OK &&
 				link.Read(ptList, ptCount * sizeof(BPoint)) >= B_OK) {
 
@@ -3318,8 +3354,6 @@ ServerWindow::_DispatchViewDrawingMessage(int32 code,
 					fCurrentView->Scale());
 			}
 
-			delete[] opList;
-			delete[] ptList;
 			break;
 		}
 		case AS_STROKE_SHAPE_GRADIENT:
@@ -3336,12 +3370,21 @@ ServerWindow::_DispatchViewDrawingMessage(int32 code,
 			link.Read<int32>(&opCount);
 			link.Read<int32>(&ptCount);
 
-			uint32* opList = new(nothrow) uint32[opCount];
-			BPoint* ptList = new(nothrow) BPoint[ptCount];
-			BGradient* gradient;
+			if (opCount <= 0 || opCount > kMaxClientArrayCount
+				|| ptCount <= 0 || ptCount > kMaxClientArrayCount) {
+				break;
+			}
+			ArrayDeleter<uint32> opListDeleter(new(nothrow) uint32[opCount]);
+			ArrayDeleter<BPoint> ptListDeleter(new(nothrow) BPoint[ptCount]);
+			uint32* opList = opListDeleter.Get();
+			BPoint* ptList = ptListDeleter.Get();
+			if (opList == NULL || ptList == NULL)
+				break;
+			BGradient* gradient = NULL;
 			if (link.Read(opList, opCount * sizeof(uint32)) == B_OK
 				&& link.Read(ptList, ptCount * sizeof(BPoint)) == B_OK
 				&& link.ReadGradient(&gradient) == B_OK) {
+				ObjectDeleter<BGradient> gradientDeleter(gradient);
 
 				// this might seem a bit weird, but under R5, the shapes
 				// are always offset by the current pen location
@@ -3357,11 +3400,8 @@ ServerWindow::_DispatchViewDrawingMessage(int32 code,
 				drawingEngine->DrawShape(shapeFrame, opCount, opList,
 					ptCount, ptList, code == AS_FILL_SHAPE_GRADIENT, *gradient, screenOffset,
 					fCurrentView->Scale());
-				delete gradient;
 			}
 
-			delete[] opList;
-			delete[] ptList;
 			break;
 		}
 		case AS_FILL_REGION:
@@ -3407,8 +3447,10 @@ ServerWindow::_DispatchViewDrawingMessage(int32 code,
 			// 2) LineArrayData
 
 			int32 lineCount;
-			if (link.Read<int32>(&lineCount) != B_OK || lineCount <= 0)
+			if (link.Read<int32>(&lineCount) != B_OK || lineCount <= 0
+				|| lineCount > kMaxClientArrayCount) {
 				break;
+			}
 
 			// To speed things up, try to use a stack allocation and only
 			// fall back to the heap if there are enough lines...
@@ -3448,7 +3490,8 @@ ServerWindow::_DispatchViewDrawingMessage(int32 code,
 		{
 			ViewDrawStringInfo info;
 			if (link.Read<ViewDrawStringInfo>(&info) != B_OK
-				|| info.stringLength <= 0) {
+				|| info.stringLength <= 0
+				|| info.stringLength > kMaxClientStringLength) {
 				break;
 			}
 
@@ -3486,8 +3529,10 @@ ServerWindow::_DispatchViewDrawingMessage(int32 code,
 		case AS_DRAW_STRING_WITH_OFFSETS:
 		{
 			int32 stringLength;
-			if (link.Read<int32>(&stringLength) != B_OK || stringLength <= 0)
+			if (link.Read<int32>(&stringLength) != B_OK || stringLength <= 0
+				|| stringLength > kMaxClientStringLength) {
 				break;
+			}
 
 			int32 glyphCount;
 			if (link.Read<int32>(&glyphCount) != B_OK || glyphCount <= 0)
@@ -3871,12 +3916,17 @@ ServerWindow::_DispatchPictureMessage(int32 code, BPrivate::LinkReceiver& link)
 				link.Read<bool>(&isClosed);
 			link.Read<int32>(&pointCount);
 
-			BPoint* pointList = new(nothrow) BPoint[pointCount];
+			if (pointCount <= 0 || pointCount > kMaxClientArrayCount)
+				break;
+			ArrayDeleter<BPoint> pointListDeleter(
+				new(nothrow) BPoint[pointCount]);
+			BPoint* pointList = pointListDeleter.Get();
+			if (pointList == NULL)
+				break;
 			if (link.Read(pointList, pointCount * sizeof(BPoint)) >= B_OK) {
 				picture->WriteDrawPolygon(pointCount, pointList,
 					isClosed && pointCount > 2, fill);
 			}
-			delete[] pointList;
 			break;
 		}
 
@@ -4010,8 +4060,12 @@ ServerWindow::_DispatchPictureMessage(int32 code, BPrivate::LinkReceiver& link)
 				link.Read<bool>(&isClosed);
 			link.Read<int32>(&pointCount);
 
+			if (pointCount <= 0 || pointCount > kMaxClientArrayCount)
+				break;
 			ArrayDeleter<BPoint> pointList(new(nothrow) BPoint[pointCount]);
-			if (link.Read(pointList.Get(), pointCount * sizeof(BPoint)) != B_OK)
+			if (!pointList.IsSet()
+				|| link.Read(pointList.Get(),
+					pointCount * sizeof(BPoint)) != B_OK)
 				break;
 
 			BGradient* gradient;
@@ -4035,6 +4089,10 @@ ServerWindow::_DispatchPictureMessage(int32 code, BPrivate::LinkReceiver& link)
 			link.Read<int32>(&opCount);
 			link.Read<int32>(&ptCount);
 
+			if (opCount <= 0 || opCount > kMaxClientArrayCount
+				|| ptCount <= 0 || ptCount > kMaxClientArrayCount) {
+				break;
+			}
 			ArrayDeleter<uint32> opList(new(std::nothrow) uint32[opCount]);
 			ArrayDeleter<BPoint> ptList(new(std::nothrow) BPoint[ptCount]);
 			if (!opList.IsSet() || !ptList.IsSet()
@@ -4116,8 +4174,10 @@ ServerWindow::_DispatchPictureMessage(int32 code, BPrivate::LinkReceiver& link)
 		case AS_STROKE_LINEARRAY:
 		{
 			int32 lineCount;
-			if (link.Read<int32>(&lineCount) != B_OK || lineCount <= 0)
+			if (link.Read<int32>(&lineCount) != B_OK || lineCount <= 0
+				|| lineCount > kMaxClientArrayCount) {
 				break;
+			}
 
 			// To speed things up, try to use a stack allocation and only
 			// fall back to the heap if there are enough lines...
@@ -4175,10 +4235,14 @@ ServerWindow::_DispatchPictureMessage(int32 code, BPrivate::LinkReceiver& link)
 		case AS_DRAW_STRING_WITH_DELTA:
 		{
 			ViewDrawStringInfo info;
-			if (link.Read<ViewDrawStringInfo>(&info) != B_OK)
+			if (link.Read<ViewDrawStringInfo>(&info) != B_OK
+				|| info.stringLength <= 0
+				|| info.stringLength > kMaxClientStringLength) {
 				break;
+			}
 
-			char* string = (char*)malloc(info.stringLength + 1);
+			MemoryDeleter stringDeleter((char*)malloc(info.stringLength + 1));
+			char* string = (char*)stringDeleter.Get();
 			if (string == NULL)
 				break;
 
@@ -4187,10 +4251,8 @@ ServerWindow::_DispatchPictureMessage(int32 code, BPrivate::LinkReceiver& link)
 				info.delta = (escapement_delta){ 0, 0 };
 			}
 
-			if (link.Read(string, info.stringLength) != B_OK) {
-				free(string);
+			if (link.Read(string, info.stringLength) != B_OK)
 				break;
-			}
 			// Terminate the string
 			string[info.stringLength] = '\0';
 
@@ -4210,15 +4272,16 @@ ServerWindow::_DispatchPictureMessage(int32 code, BPrivate::LinkReceiver& link)
 				drawingEngine->UnlockParallelAccess();
 			}
 
-			free(string);
 			break;
 		}
 
 		case AS_DRAW_STRING_WITH_OFFSETS:
 		{
 			int32 stringLength;
-			if (link.Read<int32>(&stringLength) != B_OK || stringLength <= 0)
+			if (link.Read<int32>(&stringLength) != B_OK || stringLength <= 0
+				|| stringLength > kMaxClientStringLength) {
 				break;
+			}
 
 			int32 glyphCount;
 			if (link.Read<int32>(&glyphCount) != B_OK || glyphCount <= 0)
@@ -4395,18 +4458,25 @@ ServerWindow::_DispatchPictureMessage(int32 code, BPrivate::LinkReceiver& link)
 			shape_data shape;
 			link.Read<int32>(&shape.opCount);
 			link.Read<int32>(&shape.ptCount);
+			if (shape.opCount <= 0 || shape.opCount > kMaxClientArrayCount
+				|| shape.ptCount <= 0 || shape.ptCount > kMaxClientArrayCount) {
+				break;
+			}
 			shape.opSize = shape.opCount * sizeof(uint32);
 			shape.ptSize = shape.ptCount * sizeof(BPoint);
-			shape.opList = new(nothrow) uint32[shape.opCount];
-			shape.ptList = new(nothrow) BPoint[shape.ptCount];
+			ArrayDeleter<uint32> opListDeleter(
+				new(nothrow) uint32[shape.opCount]);
+			ArrayDeleter<BPoint> ptListDeleter(
+				new(nothrow) BPoint[shape.ptCount]);
+			shape.opList = opListDeleter.Get();
+			shape.ptList = ptListDeleter.Get();
+			if (shape.opList == NULL || shape.ptList == NULL)
+				break;
 			if (link.Read(shape.opList, shape.opSize) >= B_OK
 				&& link.Read(shape.ptList, shape.ptSize) >= B_OK) {
 				picture->WriteClipToShape(shape.opCount, shape.opList,
 					shape.ptCount, shape.ptList, inverse);
 			}
-
-			delete[] shape.opList;
-			delete[] shape.ptList;
 			break;
 		}
 
@@ -4552,6 +4622,8 @@ ServerWindow::_MessageLooper()
 	PortWaiter waiter;
 	bool waiterTried = false;
 	HWInterface* hw = fDesktop->HWInterface();
+	// a bad message is skipped; only a dead port or a run of errors quits
+	int32 readErrors = 0;
 
 	while (!quitLoop) {
 		//STRACE(("info: ServerWindow::MonitorWin listening on port %ld.\n",
@@ -4588,15 +4660,22 @@ ServerWindow::_MessageLooper()
 		} else
 			status = receiver.GetNextMessage(code);
 		if (status != B_OK) {
-			if (batchHeld)
+			if (batchHeld) {
 				_EndDrawBatch();
-			// that shouldn't happen, it's our port
+				batchHeld = false;
+			}
+			if (status != B_BAD_PORT_ID && ++readErrors < 16) {
+				printf("ServerWindow %s: skipping unreadable message: %s\n",
+					Title(), strerror(status));
+				continue;
+			}
 			printf("Someone deleted our message port!\n");
 
 			// try to let our client die happily
 			NotifyQuitRequested();
 			break;
 		}
+		readErrors = 0;
 
 #ifdef PROFILE_MESSAGE_LOOP
 		bigtime_t start = system_time();
@@ -4736,15 +4815,20 @@ ServerWindow::_MessageLooper()
 			}
 			status_t status = receiver.GetNextMessage(code);
 			if (status != B_OK) {
-				// that shouldn't happen, it's our port
-				printf("Someone deleted our message port!\n");
 				if (lockedDesktopSingleWindow)
 					fDesktop->UnlockSingleWindow();
+				if (status != B_BAD_PORT_ID && ++readErrors < 16) {
+					printf("ServerWindow %s: skipping unreadable message: %s\n",
+						Title(), strerror(status));
+					break;
+				}
+				printf("Someone deleted our message port!\n");
 
 				// try to let our client die happily
 				NotifyQuitRequested();
 				break;
 			}
+			readErrors = 0;
 		}
 
 		Unlock();

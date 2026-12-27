@@ -54,12 +54,18 @@ class LinkReceiver {
 		void SetCapAware(bool aware) { fCapAware = aware; }
 		bool IsCapAware() const { return fCapAware; }
 		size_t HasVRefCaps() const { return fReceivedCapCount; }
+
+		// Identity of the writer of the message last read from the port,
+		// attested by the kernel; -1 when unknown.
+		uid_t SenderUid() const { return fSenderUid; }
+		team_id SenderTeam() const { return fSenderTeam; }
 		status_t TakeVRefCaps(port_cap_out** outCaps, size_t* outCount);
 
 	protected:
 		virtual status_t ReadFromPort(bigtime_t timeout);
 		virtual status_t AdjustReplyBuffer(bigtime_t timeout);
 		void ResetBuffer();
+		bool StringFits(int32 length) const;
 
 		port_id fReceivePort;
 
@@ -77,6 +83,9 @@ class LinkReceiver {
 		port_cap_out* fReceivedCaps;
 		size_t fReceivedCapCount;
 		size_t fReceivedCapCapacity;
+
+		uid_t fSenderUid;
+		team_id fSenderTeam;
 };
 
 }	// namespace BPrivate

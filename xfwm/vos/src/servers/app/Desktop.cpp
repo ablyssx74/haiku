@@ -77,6 +77,7 @@
 
 #include <LaunchDaemonDefs.h>
 #include <kernel/util/KMessage.h>
+#include <NexusNamespace.h>
 #include <PanelOrientationTransform.h>
 
 #if TEST_MODE
@@ -196,13 +197,16 @@ KeyboardFilter::_UpdateFocus(int32 key, uint32 modifiers, EventTarget** _target)
 }
 
 
-// Legacy Haiku keycodes (hybrid space, key <= 0x7f); not evdev codes.
+// Legacy keycodes (hybrid space, key <= 0x7f); not evdev codes.
 static const int32 kEscapeKey = 0x01;
 static const int32 kBacktickKey = 0x11;
 
 // Lock/unlock requests posted from AppServer onto this Desktop's looper.
 static const int32 kMsgLockScreen = 'lksS';
 static const int32 kMsgUnlockScreen = 'ulks';
+// Saves the screen configuration once a brightness or temperature burst
+// settles.
+static const int32 kMsgStoreScreenConfiguration = 'sscf';
 
 
 filter_result
@@ -529,16 +533,14 @@ Desktop::Desktop(uid_t userID, const char* targetScreen)
 	fMessagePort = create_port(DEFAULT_MONITOR_PORT_SIZE, name);
 	if (fMessagePort < B_OK)
 		return;
+	_kern_port_set_visible(fMessagePort, 1);
 
 	fLink.SetReceiverPort(fMessagePort);
 
 	// register listeners
 	RegisterListener(&fStackAndTile);
 
-	const DesktopListenerList& newListeners
-		= gDecorManager.GetDesktopListeners();
-	for (int i = 0; i < newListeners.CountItems(); i++)
- 		RegisterListener(newListeners.ItemAt(i));
+	_RegisterDecorListeners();
 }
 
 
@@ -560,6 +562,8 @@ Desktop::~Desktop()
 		delete_sem(fScreenChangeWakeup);
 	}
 
+	_UnregisterDecorListeners();
+
 	delete fPowerManager;
 	delete_area(fSharedReadOnlyArea);
 	delete_port(fMessagePort);
@@ -572,6 +576,24 @@ void
 Desktop::RegisterListener(DesktopListener* listener)
 {
 	DesktopObservable::RegisterListener(listener, this);
+}
+
+
+void
+Desktop::_RegisterDecorListeners()
+{
+	gDecorManager.AllocateDesktopListeners(this, fDecorListeners);
+	for (int i = 0; i < fDecorListeners.CountItems(); i++)
+		RegisterListener(fDecorListeners.ItemAt(i));
+}
+
+
+void
+Desktop::_UnregisterDecorListeners()
+{
+	for (int i = 0; i < fDecorListeners.CountItems(); i++)
+		UnregisterListener(fDecorListeners.ItemAt(i));
+	fDecorListeners.MakeEmpty();
 }
 
 
@@ -598,6 +620,7 @@ Desktop::Init()
 		B_ANY_ADDRESS, areaSize, B_NO_LOCK, B_READ_AREA | B_WRITE_AREA | B_CLONEABLE_AREA);
 	if (fSharedReadOnlyArea < B_OK)
 		return fSharedReadOnlyArea;
+	_kern_area_set_visible(fSharedReadOnlyArea, 1);
 
 	fSettings.SetTo(new DesktopSettingsPrivate(fServerReadOnlyMemory));
 
@@ -755,6 +778,7 @@ Desktop::Init()
 		syslog(LOG_WARNING, "app_server: no event stream yet, waiting for "
 			"input_server\n");
 		_LaunchInputServer();
+		_ScheduleInputServerRetry();
 	}
 
 	fEventDispatcher.SetHWInterface(fVirtualScreen.HWInterface());
@@ -804,6 +828,20 @@ Desktop::BroadcastToAllApps(int32 code)
 }
 
 
+/*!	\brief Send a message with attachments to all applications.
+*/
+void
+Desktop::BroadcastMessageToAllApps(const BMessage& message)
+{
+	BAutolock locker(fApplicationsLock);
+
+	for (int32 i = fApplications.CountItems(); i-- > 0;) {
+		fApplications.ItemAt(i)->SendMessageToClient(
+			const_cast<BMessage*>(&message));
+	}
+}
+
+
 /*!	\brief Send a quick (no attachments) message to all windows.
 */
 void
@@ -815,34 +853,6 @@ Desktop::BroadcastToAllWindows(int32 code)
 			window = window->NextWindow(kAllWindowList)) {
 		window->ServerWindow()->PostMessage(code);
 	}
-}
-
-
-int32
-Desktop::GetAllWindowTargets(DelayedMessage& message)
-{
-	AutoReadLocker _(fWindowLock);
-	int32 count = 0;
-
-	for (Window* window = fAllWindows.FirstWindow(); window != NULL;
-			window = window->NextWindow(kAllWindowList)) {
-		message.AddTarget(window->ServerWindow()->MessagePort());
-		++count;
-	}
-
-	return count;
-}
-
-
-int32
-Desktop::GetAllAppTargets(DelayedMessage& message)
-{
-	BAutolock _(fApplicationsLock);
-
-	for (int32 index = 0; index < fApplications.CountItems(); ++index)
-		message.AddTarget(fApplications.ItemAt(index)->MessagePort());
-
-	return fApplications.CountItems();
 }
 
 
@@ -1139,7 +1149,7 @@ Desktop::SetBrightness(int32 id, float brightness)
 				current->mode);
 			fWorkspaces[0].StoredScreenConfiguration().SetBrightness(id,
 				brightness);
-			StoreWorkspaceConfiguration(0);
+			_ScheduleStoreScreenConfiguration();
 		}
 	}
 
@@ -1594,7 +1604,7 @@ Desktop::SetTemperature(int32 id, float kelvin)
 				current->frame, current->mode);
 		}
 		stored.SetTemperature(id, kelvin);
-		StoreWorkspaceConfiguration(0);
+		_ScheduleStoreScreenConfiguration();
 	}
 
 	return result;
@@ -2005,6 +2015,18 @@ Desktop::StoreWorkspaceConfiguration(int32 index)
 
 	fSettings->SetWorkspacesMessage(index, settings);
 	fSettings->Save(kWorkspacesSettings);
+}
+
+
+//!	Coalesces the saves of a slider drag into one every half second.
+void
+Desktop::_ScheduleStoreScreenConfiguration()
+{
+	DelayedMessage delayed(kMsgStoreScreenConfiguration,
+		DM_HALF_SECOND_DELAY);
+	delayed.AddTarget(MessagePort());
+	delayed.SetMerge(DM_MERGE_CANCEL);
+	delayed.Flush();
 }
 
 
@@ -3270,14 +3292,6 @@ Desktop::KeyboardGrabTarget()
 
 
 void
-Desktop::SetSecureAttentionTeam(team_id team)
-{
-	BAutolock _(fGrabLock);
-	input_grab_set_secure_attention_team(&fInputGrabs, team);
-}
-
-
-void
 Desktop::_ReleaseGrabsForTarget(EventTarget* target)
 {
 	team_id pointerTeam = -1;
@@ -3451,7 +3465,7 @@ Desktop::FindWindowByClientToken(int32 token, team_id teamID)
 
 
 ::EventTarget*
-Desktop::FindTarget(BMessenger& messenger)
+Desktop::FindTarget(BMessenger& messenger) const
 {
 	for (Window *window = fAllWindows.FirstWindow(); window != NULL;
 			window = window->NextWindow(kAllWindowList)) {
@@ -3534,12 +3548,7 @@ Desktop::ReloadDecor(DecorAddOn* oldDecor)
 
 	bool returnValue = true;
 
-	if (oldDecor != NULL) {
-		const DesktopListenerList* oldListeners
-			= &oldDecor->GetDesktopListeners();
-		for (int i = 0; i < oldListeners->CountItems(); i++)
-			UnregisterListener(oldListeners->ItemAt(i));
-	}
+	_UnregisterDecorListeners();
 
 	for (Window* window = fAllWindows.FirstWindow(); window != NULL;
 			window = window->NextWindow(kAllWindowList)) {
@@ -3558,11 +3567,7 @@ Desktop::ReloadDecor(DecorAddOn* oldDecor)
 		RebuildAndRedrawAfterWindowChange(window, border);
 	}
 
-	// register new listeners
-	const DesktopListenerList& newListeners
-		= gDecorManager.GetDesktopListeners();
-	for (int i = 0; i < newListeners.CountItems(); i++)
- 		RegisterListener(newListeners.ItemAt(i));
+	_RegisterDecorListeners();
 
  	return returnValue;
 }
@@ -3822,35 +3827,72 @@ Desktop::WriteApplicationOrder(int32 workspace, BPrivate::LinkSender& sender)
 }
 
 
+//!	Relaunches input_server every 2 s until a stream is registered.
 void
-Desktop::_LaunchInputServer()
+Desktop::_ScheduleInputServerRetry()
+{
+	if (fEventDispatcher.InitCheck() == B_OK)
+		return;
+
+	DelayedMessage delayed(AS_EVENT_STREAM_CLOSED, 2 * DM_ONE_SECOND_DELAY);
+	delayed.AddTarget(MessagePort());
+	delayed.SetMerge(DM_MERGE_CANCEL);
+	delayed.Flush();
+}
+
+
+static int32 sLaunchingInputServer = 0;
+
+
+static int32
+launch_input_server_entry(void*)
 {
 	BRoster roster;
 	status_t status = roster.Launch("application/x-vnd.Be-input_server");
-	if (status == B_OK || status == B_ALREADY_RUNNING)
+	if (status != B_OK && status != B_ALREADY_RUNNING) {
+		// Could not load input_server by signature, try well-known location
+
+		BEntry entry;
+		BPath inputServerPath;
+		if (find_directory(B_SYSTEM_SERVERS_DIRECTORY, &inputServerPath) == B_OK
+			&& inputServerPath.Append("input_server") == B_OK) {
+			entry.SetTo(inputServerPath.Path());
+		} else
+			entry.SetTo("/system/servers/input_server");
+		entry_ref ref;
+		status_t entryStatus = entry.GetRef(&ref);
+		if (entryStatus == B_OK)
+			entryStatus = roster.Launch(&ref);
+
+		// the registrar is not reachable yet at early boot, so the launch
+		// by signature fails; a successful fallback needs no report
+		if (entryStatus != B_OK && entryStatus != B_ALREADY_RUNNING) {
+			syslog(LOG_ERR, "Failed to launch the input server by signature "
+				"(%s) and by path (%s)!\n", strerror(status),
+				strerror(entryStatus));
+		}
+	}
+
+	atomic_set(&sLaunchingInputServer, 0);
+	return 0;
+}
+
+
+//!	The roster talks to the registrar, so it runs off the desktop thread.
+void
+Desktop::_LaunchInputServer()
+{
+	if (atomic_test_and_set(&sLaunchingInputServer, 1, 0) != 0)
 		return;
 
-	// Could not load input_server by signature, try well-known location
-
-	BEntry entry;
-	BPath inputServerPath;
-	if (find_directory(B_SYSTEM_SERVERS_DIRECTORY, &inputServerPath) == B_OK
-		&& inputServerPath.Append("input_server") == B_OK) {
-		entry.SetTo(inputServerPath.Path());
-	} else
-		entry.SetTo("/system/servers/input_server");
-	entry_ref ref;
-	status_t entryStatus = entry.GetRef(&ref);
-	if (entryStatus == B_OK)
-		entryStatus = roster.Launch(&ref);
-	if (entryStatus == B_OK || entryStatus == B_ALREADY_RUNNING) {
-		// the registrar is not reachable yet at early boot, so the launch
-		// by signature fails; the fallback succeeded, nothing to report
+	thread_id thread = spawn_thread(launch_input_server_entry,
+		"launch input_server", B_NORMAL_PRIORITY, NULL);
+	if (thread < B_OK) {
+		atomic_set(&sLaunchingInputServer, 0);
 		return;
 	}
 
-	syslog(LOG_ERR, "Failed to launch the input server by signature (%s) "
-		"and by path (%s)!\n", strerror(status), strerror(entryStatus));
+	resume_thread(thread);
 }
 
 
@@ -3892,9 +3934,20 @@ void
 Desktop::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 {
 	switch (code) {
+		case kMsgStoreScreenConfiguration:
+			StoreWorkspaceConfiguration(0);
+			break;
+
 		case kMsgLockScreen:
 		case kMsgUnlockScreen:
 		{
+			// Only app_server itself requests screen locking.
+			if (link.SenderTeam() != getpid()) {
+				syslog(LOG_WARNING, "app_server: screen lock request from "
+					"team %d rejected\n", (int)link.SenderTeam());
+				break;
+			}
+
 			// Apply on the Desktop thread and report to the completion target.
 			team_id unlockTeam = -1;
 			team_id completionTeam = -1;
@@ -3948,6 +4001,14 @@ Desktop::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			link.Read<int32>(&htoken);
 			if (link.ReadString(&appSignature) != B_OK)
 				break;
+
+			if (link.SenderTeam() != clientTeamID) {
+				syslog(LOG_WARNING, "app_server: AS_CREATE_APP claiming "
+					"team %d from team %d rejected\n", (int)clientTeamID,
+					(int)link.SenderTeam());
+				free(appSignature);
+				break;
+			}
 
 			ObjectDeleter<ServerApp> app(new (std::nothrow) ServerApp(this, clientReplyPort,
 				clientLooperPort, clientTeamID, htoken, appSignature));
@@ -4066,6 +4127,7 @@ Desktop::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 
 		case AS_EVENT_STREAM_CLOSED:
 			_LaunchInputServer();
+			_ScheduleInputServerRetry();
 			break;
 
 		case B_QUIT_REQUESTED:
@@ -5332,8 +5394,10 @@ Desktop::_SetCurrentWorkspaceConfiguration()
 		fWorkspaces[fCurrentWorkspace].CurrentScreenConfiguration(),
 		&changedScreens);
 
-	for (int32 i = 0; changedScreens != 0; i++, changedScreens /= 2) {
-		if ((changedScreens & (1 << i)) != 0)
+	// Test each screen's bit; shifting the mask while testing bit i meant
+	// only the first screen was ever handled.
+	for (int32 i = 0; i < fVirtualScreen.CountScreens() && i < 32; i++) {
+		if ((changedScreens & (1U << i)) != 0)
 			_ScreenChanged(fVirtualScreen.ScreenAt(i));
 	}
 }

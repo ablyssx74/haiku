@@ -178,7 +178,14 @@ AppServer::MessageReceived(BMessage* message)
 					// TODO: test if the user exists on the system
 					// TODO: maybe have a separate AS_START_DESKTOP_SESSION for
 					// authorizing the user
-					desktop = _CreateDesktop(userID, targetScreen);
+					// A session's app_server serves its own user only: a
+					// desktop for another user would take the screens.
+					if (serverUid != 0 && userID != (int32)serverUid) {
+						syslog(LOG_WARNING, "AS_GET_DESKTOP: refusing a desktop "
+							"for user %" B_PRId32 " (server uid %u)\n", userID,
+							(unsigned)serverUid);
+					} else
+						desktop = _CreateDesktop(userID, targetScreen);
 				}
 			}
 
@@ -408,7 +415,10 @@ signal_handler(int signo)
 {
 	unsigned char byte = signo;
 	int saved = errno;
-	write(sSignalPipe[1], &byte, 1);
+	if (write(sSignalPipe[1], &byte, 1) != 1) {
+		errno = saved;
+		return;
+	}
 	errno = saved;
 }
 

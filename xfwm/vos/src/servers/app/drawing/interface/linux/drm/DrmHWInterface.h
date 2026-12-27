@@ -422,10 +422,11 @@ public:
 	virtual	void				OnSeatEnabled();
 	virtual	void				OnSeatDisabled();
 
-			status_t			CreateLease(uint32_t* connectors, int connCount,
-									uint32_t* crtcs, int crtcCount,
-									int* leaseFd);
-			void				RevokeLease(int leaseFd);
+			// dma-buf import for zero-copy client buffers; the returned
+			// buffer is scanout capable but not CPU mapped
+			status_t			ImportDmaBuf(int dmaBufFd, uint32 fourcc,
+									uint32 width, uint32 height,
+									uint32 stride, DrmBuffer** _buffer);
 
 	virtual	overlay_token		AcquireOverlayChannel();
 	virtual	void				ReleaseOverlayChannel(overlay_token token);
@@ -577,6 +578,14 @@ private:
 			void				_EventThreadMain();
 			void				_RestoreDisplay();
 			void				_RepaintAfterDPMS();
+			status_t			_WriteDPMS(uint32 state);
+			bool				_SetDPMSAtomic(uint32 state);
+			void				_QuiesceForDPMS(uint32 state,
+									std::vector<std::pair<uint32, uint32> >*
+									savedOutputs);
+			void				_RestoreAfterDPMSFailure(uint32 previous,
+									const std::vector<std::pair<uint32,
+										uint32> >& savedOutputs);
 			void				_HandleHotplug();
 			bool				_RescanConnectors();
 			bool				_CheckResume();
@@ -896,6 +905,7 @@ private:
 			bool				fTemperatureSupported;
 
 			bool				fAtomicSupported;
+			bool				fNvidiaDrm;
 			uint32_t			fPrimaryPlaneId;
 			uint32_t			fCursorPlaneId;
 			// Which API armed the cursor plane; set once by _ProbeCursor().

@@ -14,6 +14,7 @@
 
 #include <AppMisc.h>
 #include <MessengerPrivate.h>
+#include <NexusNamespace.h>
 #include <system_info.h>
 
 #include <Autolock.h>
@@ -468,6 +469,7 @@ OutputAddonManager::_HandleAttach(BMessage* message)
 		_SendReply(message, status);
 		return;
 	}
+	_kern_area_set_visible(sub->area, 1);
 
 	sub->header = (output_addon_fb_header*)base;
 	memset(sub->header, 0, sizeof(output_addon_fb_header));
@@ -595,7 +597,7 @@ OutputAddonManager::_HandleTeamDeleted(team_id team)
 		return;
 
 	const char* args[2] = { path.String(), NULL };
-	thread_id thread = load_image(1, args, environ);
+	thread_id thread = load_image(1, args, const_cast<const char**>(environ));
 	if (thread >= B_OK) {
 		resume_thread(thread);
 		syslog(LOG_NOTICE, "output add-on %s respawned", path.String());
@@ -656,7 +658,7 @@ OutputAddonManager::_HandleLaunch(BMessage* message)
 		args[argCount++] = second;
 	args[argCount] = NULL;
 
-	thread_id thread = load_image(argCount, args, environ);
+	thread_id thread = load_image(argCount, args, const_cast<const char**>(environ));
 	if (thread < B_OK) {
 		_SendReply(message, thread);
 		return;
