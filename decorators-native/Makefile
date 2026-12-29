@@ -67,7 +67,11 @@ deactivate: $(OUT)/setdecor
 # A package with the add-on for every theme:
 #   make package    -> out/xfwm_decorators-$(PKG_VERSION)-1-$(ARCH).hpkg
 # /boot/system/add-ons/decorators/Xfwm-<theme> and /boot/system/data/xfwm4-themes/<theme>/
-PKG_VERSION := 1.0.22
+PKG_VERSION := 1.0.23
+# "make package RENKU=4859" makes RenkuOS's own package, for that system revision or newer. It has a name of its own,
+# so that stock Haiku and older RenkuOS are not offered a decorator built for another app_server.
+PKG_NAME := xfwm_decorators$(if $(RENKU),_renku)
+PKG_FILE = $(PKG_NAME)-$(PKG_VERSION)-1-$(ARCH).hpkg
 PKG := $(OUT)/package
 # The add-ons are put in the package last, from Z to A: packagefs lists a directory in the reverse of the
 # order the package has its entries in, so this makes Appearance's decorator menu come out alphabetical.
@@ -89,9 +93,13 @@ package: all
 	cp $(TOP)/ablyss/xfwm4-themes-4.10.0/AUTHORS $(TOP)/ablyss/xfwm4-themes-4.10.0/COPYING \
 		$(PKG)/documentation/packages/xfwm_decorators/
 	sed 's/@VERSION@/$(PKG_VERSION)/; s/@ARCH@/$(ARCH)/' package/PackageInfo.in > $(PKG)/.PackageInfo
-	rm -f $(OUT)/xfwm_decorators-$(PKG_VERSION)-1-$(ARCH).hpkg
-	package create -C $(PKG) $(OUT)/xfwm_decorators-$(PKG_VERSION)-1-$(ARCH).hpkg
-	package add -C $(DECS) $(OUT)/xfwm_decorators-$(PKG_VERSION)-1-$(ARCH).hpkg \
+ifneq ($(RENKU),)
+	sed -i 's/^name\t.*/name\t\t\t$(PKG_NAME)/; s/haiku >= r1~beta6$$/haiku >= r1~beta6_hrev60072_$(RENKU)/; s/\txfwm_decorators = /\t$(PKG_NAME) = /' $(PKG)/.PackageInfo
+	printf 'conflicts {\n\txfwm_decorators\n}\nreplaces {\n\txfwm_decorators\n}\n' >> $(PKG)/.PackageInfo
+endif
+	rm -f $(OUT)/$(PKG_FILE)
+	package create -C $(PKG) $(OUT)/$(PKG_FILE)
+	package add -C $(DECS) $(OUT)/$(PKG_FILE) \
 		$$(cd $(DECS) && ls add-ons/decorators | LC_ALL=C sort -r | sed 's|^|add-ons/decorators/|')
 
 clean:

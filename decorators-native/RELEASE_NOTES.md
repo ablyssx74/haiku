@@ -1,11 +1,21 @@
-# xfwm_decorators 1.0.22
+# xfwm_decorators 1.0.23
 
 Window decorators for Haiku made from xfwm4 themes. One decorator draws any xfwm4 theme, and the package carries 102 of them. Pick one in **Appearance > Decorator** (entries named "xfwm4: <theme>"), for example `xfwm4: b6`.
+
+## What's new in 1.0.23 (RenkuOS)
+- **Frames work on RenkuOS hrev60072+4859 and no longer crash app_server there.** A decorator has to be built against the app_server it runs in, and the older packages were not. The new package is `xfwm_decorators_renku`; it replaces `xfwm_decorators` and needs hrev60072+4859 or newer.
+- Stock Haiku and older RenkuOS stay on 1.0.22: there is nothing new for them.
+
+**Updating RenkuOS** to 4859 or newer with the older package installed: remove it first (`pkgman uninstall xfwm_decorators`), then install the new one. If app_server already crashes, remove the old package from another Terminal or over SSH and restart.
 
 ## What's new in 1.0.22 (32-bit Haiku)
 - **On a dark desktop the frames of themes with fixed border colors are dark on 32-bit Haiku too.** Such a theme's side and bottom pictures name their color after the desktop's ("s active_color_2"), and on a dark desktop that color is the panel's, so the frame follows it. The 32-bit decorators were built with gcc 2, whose `std::string::compare(0, n, "text")` is not a comparison of the first n characters, so no such name was ever recognised and the theme's own fixed color, often a light cream or white, was drawn around a dark window. 64-bit Haiku was not affected. The names are compared with `strncmp` now. No theme has changed.
 
 ## Install
+**RenkuOS hrev60072+4859 or newer:** `xfwm_decorators_renku-1.0.23-1-x86_64.hpkg`.
+
+**Stock Haiku and older RenkuOS:**
+
 `xfwm_decorators-1.0.22-1-x86_gcc2.hpkg` for 32-bit Haiku (gcc 2 / hybrid). The 64-bit package is the `xfwm_decorators-1.0.21-1-x86_64.hpkg` of 1.0.21, which has nothing to fix. Install it **for the whole system**, not for "home". A home install is silently ignored, because app_server only loads decorators from the system location.
 
 ## Tested
