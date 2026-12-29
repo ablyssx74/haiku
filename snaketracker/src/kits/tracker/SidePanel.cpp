@@ -1239,17 +1239,15 @@ TSidePanel::MessageReceived(BMessage* message)
 				fTree->RebuildVolumes();
 				ShowCurrentFolder();
 			} else if (opcode == B_ENTRY_CREATED || opcode == B_ENTRY_REMOVED || opcode == B_ENTRY_MOVED) {
-				// a folder changed: its lines are read again, after the burst of changes (a delete of many)
-				const char* from = opcode == B_ENTRY_MOVED ? "from directory" : "directory";
-				// (Vitruvian's node monitor sends these as unsigned 64 bit numbers)
-				uint64 device;
-				uint64 id;
-				if (message->FindUInt64("device", &device) == B_OK && message->FindUInt64(from, &id) == B_OK)
-					_QueueSync(node_ref((dev_t)device, (ino_t)id));
-				if (opcode == B_ENTRY_MOVED && message->FindUInt64("to directory", &id) == B_OK
-					&& message->FindUInt64("device", &device) == B_OK) {
-					_QueueSync(node_ref((dev_t)device, (ino_t)id));
+				// a folder changed: its lines are read again, after the burst of changes (a delete of many).
+				// Vitruvian's node monitor names the folder only as the directory of an entry_ref
+				entry_ref ref;
+				if (message->FindRef(opcode == B_ENTRY_MOVED ? "virtual:from directory"
+						: "virtual:directory", &ref) == B_OK) {
+					_QueueSync(node_ref(ref.vdevice(), ref.vdirectory()));
 				}
+				if (opcode == B_ENTRY_MOVED && message->FindRef("virtual:to directory", &ref) == B_OK)
+					_QueueSync(node_ref(ref.vdevice(), ref.vdirectory()));
 			}
 			break;
 		}

@@ -6009,13 +6009,15 @@ BPoseView::FSNotification(const BMessage* message)
 	// entries made, removed or renamed in this folder: the icons are put in order again shortly
 	if (targetModel != NULL && ViewMode() != kListMode) {
 		const int32 opcode = message->GetInt32("opcode", 0);
-		uint64 directory = 0, fromDirectory = 0, toDirectory = 0;
-		message->FindUInt64("directory", &directory);
-		message->FindUInt64("from directory", &fromDirectory);
-		message->FindUInt64("to directory", &toDirectory);
-		const ino_t here = targetModel->NodeRef()->node();
-		if (((opcode == B_ENTRY_CREATED || opcode == B_ENTRY_REMOVED) && directory == here)
-			|| (opcode == B_ENTRY_MOVED && (fromDirectory == here || toDirectory == here))) {
+		// (Vitruvian's node monitor names the folders only as the directory of an entry_ref, and one folder can
+		// have more than one vref number: whole node_refs are compared, never the numbers alone)
+		auto here = [&](const char* field) {
+			entry_ref ref;
+			return message->FindRef(field, &ref) == B_OK
+				&& node_ref(ref.vdevice(), ref.vdirectory()) == *targetModel->NodeRef();
+		};
+		if (((opcode == B_ENTRY_CREATED || opcode == B_ENTRY_REMOVED) && here("virtual:directory"))
+			|| (opcode == B_ENTRY_MOVED && (here("virtual:from directory") || here("virtual:to directory")))) {
 			ScheduleArrange();
 		}
 	}
