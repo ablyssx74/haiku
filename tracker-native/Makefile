@@ -222,7 +222,7 @@ uninstall: uninstall-launch
 	rm -f /boot/system/non-packaged/lib/libtracker.so /boot/system/non-packaged/Tracker /boot/system/non-packaged/Deskbar
 
 # A package for people who want to try the look without a source build:
-#   make package    -> out/snaketracker-$(PKG_VERSION)-1-$(ARCH).hpkg
+#   make package    -> out/snaketracker-$(PKG_VERSION)-2-$(ARCH).hpkg
 # It installs next to (not over) the system's Tracker and Deskbar:
 #   /boot/system/apps/SnakeTracker/{Tracker,Deskbar,lib/libtracker.so}
 #   /boot/system/add-ons/control_look/SnakeControlLook
@@ -257,8 +257,8 @@ package: all app look server
 	cp -r animated/* $(PKG)/data/AnimatedWallpapers/
 	$(if $(GCC2),,sh package/check_runtime.sh $(PKG))
 	sed 's/@VERSION@/$(PKG_VERSION)/; s/@ARCH@/$(ARCH)/; s/@CURL@/$(CURL_PKG)/' package/PackageInfo.in > $(PKG)/.PackageInfo
-	rm -f $(OUT)/snaketracker-$(PKG_VERSION)-1-$(ARCH).hpkg
-	package create -C $(PKG) $(OUT)/snaketracker-$(PKG_VERSION)-1-$(ARCH).hpkg
+	rm -f $(OUT)/snaketracker-$(PKG_VERSION)-2-$(ARCH).hpkg
+	package create -C $(PKG) $(OUT)/snaketracker-$(PKG_VERSION)-2-$(ARCH).hpkg
 
 clean:
 	rm -rf $(OUT)

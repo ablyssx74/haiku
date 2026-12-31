@@ -1,5 +1,5 @@
 name			snaketracker
-version			@VERSION@-1
+version			@VERSION@-2
 architecture	@ARCH@
 summary			"Tracker, Deskbar and menus with the hDesktop snake-trail look"
 description		"Tracker and Deskbar built with a rounded, beveled menu selector and a
